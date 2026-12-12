@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.0 — AI 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v2.1 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -11,32 +11,43 @@
   <div class="app-shell">
     <!-- Top Command Bar -->
     <header class="topbar">
-      <div class="topbar-brand">
-        <img src="/assets/logo.png" alt="Recap Studio Logo" class="brand-logo" />
-        <div class="brand-meta">
-          <div class="brand-title-row">
-            <span class="brand-title">Recap Studio</span>
-            <span class="brand-ver">v2.0</span>
+      <div class="topbar-left">
+        <div class="topbar-brand">
+          <img src="/assets/logo.png" alt="Recap Studio Logo" class="brand-logo" />
+          <div class="brand-meta">
+            <div class="brand-title-row">
+              <span class="brand-title">Recap Studio</span>
+              <span class="brand-ver">v2.1</span>
+            </div>
+            <span class="brand-path" id="workspacePath" title="작업 폴더 경로">로딩 중...</span>
           </div>
-          <span class="brand-path" id="workspacePath" title="작업 폴더 경로">로딩 중...</span>
         </div>
+
+        <button
+          type="button"
+          class="project-pill-btn"
+          id="btnOpenProjectModal"
+          title="프로젝트 전환 · 새 프로젝트 만들기 · 일괄 관리"
+        >
+          <span class="project-dot"></span>
+          <span class="project-name-text" id="activeProjectName">기본 회고 프로젝트</span>
+          <span class="project-caret">▾</span>
+        </button>
       </div>
 
-      <!-- Craft Anything Installed Agent Selector -->
-      <div class="agent-bar" role="group" aria-label="에이전트 선택">
-        <span class="agent-bar-label">에이전트</span>
-        <div class="agent-pills" id="agentPills">
-          <!-- Populated dynamically by /api/agents -->
-        </div>
+      <!-- Installed Agent Selector -->
+      <div class="agent-bar" role="group" aria-label="AI 에이전트 선택">
+        <span class="agent-bar-label">AI 에이전트</span>
+        <div class="agent-pills" id="agentPills"></div>
       </div>
 
-      <!-- Quick Pipeline Controls -->
+      <!-- Plain-Korean Quick Actions -->
       <div class="topbar-actions">
-        <button class="btn btn-ghost btn-sm" id="btnLoadDemo" title="샘플 사진 및 100BPM BGM 생성">데모</button>
-        <button class="btn btn-secondary btn-sm" id="btnAnalyzeAll" title="Rust SIMD 미디어 인덱싱 + 오디오 비트 분석">소재 분석</button>
-        <button class="btn btn-secondary btn-sm" id="btnRenderDraft" title="720p 빠른 프리뷰 렌더링">720p 드래프트</button>
-        <button class="btn btn-primary btn-sm" id="btnRenderFinal" title="1080p 60fps 고화질 최종 렌더링 (RTX NVENC 지원)">1080p 최종</button>
-        <button class="btn btn-ghost btn-sm" id="btnOpenStudio" title="Remotion Studio 타임라인 디버거 열기">Studio</button>
+        <button class="btn btn-ghost btn-sm" id="btnLoadDemo" title="샘플 사진과 음악으로 바로 체험">데모 체험</button>
+        <button class="btn btn-secondary btn-sm" id="btnAnalyzeAll" title="올린 사진·영상·음악을 자동으로 분석하고 정리">소재 정리</button>
+        <button class="btn btn-secondary btn-sm" id="btnRenderDraft" title="720p 화질로 빠르게 미리보기 영상 만들기">빠른 미리보기 (720p)</button>
+        <button class="btn btn-primary btn-sm" id="btnRenderFinal" title="1080p 60fps 고화질 최종 영상 저장">고화질 저장 (1080p)</button>
+        <button class="btn btn-ghost btn-sm" id="btnOpenStudio" title="Remotion 고급 편집기 열기">고급 편집기</button>
         <button class="btn btn-ghost btn-sm btn-danger-subtle" id="btnShutdownApp" title="로컬 서버 종료">종료</button>
       </div>
     </header>
@@ -46,20 +57,20 @@
       <!-- Left Rail: Project Inputs -->
       <aside class="pane pane-left">
         <div class="pane-tabs" role="tablist" aria-label="입력 패널">
-          <button class="pane-tab active" data-left-tab="brief" role="tab" aria-selected="true">브리프</button>
+          <button class="pane-tab active" data-left-tab="brief" role="tab" aria-selected="true">기본 정보</button>
           <button class="pane-tab" data-left-tab="media" role="tab" aria-selected="false">
-            미디어 <span class="tab-count" id="mediaCountBadge">0</span>
+            사진·영상 <span class="tab-count" id="mediaCountBadge">0</span>
           </button>
           <button class="pane-tab" data-left-tab="bgm" role="tab" aria-selected="false">
-            BGM <span class="tab-count" id="bgmCountBadge">0</span>
+            배경음악 <span class="tab-count" id="bgmCountBadge">0</span>
           </button>
         </div>
 
-        <!-- Tab 1: Brief Editor -->
+        <!-- Tab 1: Basic Info / Brief -->
         <section class="left-section active" id="leftTab-brief">
           <div class="panel-scroll">
             <div class="form-group">
-              <label for="briefTitle">주제 / 이벤트명</label>
+              <label for="briefTitle">주제 / 행사 이름</label>
               <input type="text" id="briefTitle" placeholder="예: 2026 여름 제주 수련회 & 여행 회고" />
             </div>
 
@@ -75,12 +86,12 @@
             </div>
 
             <div class="form-group">
-              <label for="briefSubTitle">한글 서브타이틀</label>
+              <label for="briefSubTitle">한글 부제목</label>
               <input type="text" id="briefSubTitle" placeholder="우리가 함께 걸었던 여름의 기록" />
             </div>
 
             <div class="form-group">
-              <label>감성 테마 프리셋</label>
+              <label>감성 색감 테마</label>
               <div class="theme-grid" id="themePickerGrid">
                 <button type="button" class="theme-card" data-theme="blue-letter">
                   <img src="/assets/theme_blue_letter.jpg" alt="Blue Letter" />
@@ -113,75 +124,134 @@
               </div>
             </div>
 
+            <!-- Video Target Duration (Works even shorter than BGM) -->
             <div class="form-group">
-              <label for="briefOpening">오프닝 문구</label>
+              <label for="briefDurationMode">목표 영상 길이</label>
+              <select id="briefDurationMode">
+                <option value="auto">배경음악 전체 길이에 자동 맞춤</option>
+                <option value="custom">원하는 길이로 직접 설정 (음악이 길어도 맞춤 종료)</option>
+              </select>
+              <div class="duration-custom-box" id="briefDurationCustomBox" hidden>
+                <div class="quick-dur-chips">
+                  <button type="button" class="chip-btn dur-preset" data-sec="30">30초</button>
+                  <button type="button" class="chip-btn dur-preset" data-sec="60">1분</button>
+                  <button type="button" class="chip-btn dur-preset" data-sec="90">1분 30초</button>
+                  <button type="button" class="chip-btn dur-preset" data-sec="120">2분</button>
+                  <button type="button" class="chip-btn dur-preset" data-sec="180">3분</button>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="briefTargetMin">분</label>
+                    <input type="number" id="briefTargetMin" min="0" max="30" value="1" />
+                  </div>
+                  <div class="form-group">
+                    <label for="briefTargetSec">초</label>
+                    <input type="number" id="briefTargetSec" min="0" max="59" value="0" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Plain Korean Video Audio Mode -->
+            <div class="form-group">
+              <label for="briefAudioMode">영상 속 현장 소리 (웃음·찬양) 처리</label>
+              <select id="briefAudioMode">
+                <option value="duck">현장음 살리고 배경음악 살짝 줄이기 (추천)</option>
+                <option value="mute">영상 소리 끄고 배경음악만 깔끔하게 재생</option>
+                <option value="keep">원본 현장 소리 크게 유지</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="briefOpening">첫 화면 오프닝 문구</label>
               <input type="text" id="briefOpening" placeholder="기억나? 우리가 함께 웃던 그 여름." />
             </div>
 
             <div class="form-group">
-              <label for="briefEnding">엔딩 문구</label>
+              <label for="briefEnding">마지막 엔딩 인사말</label>
               <input type="text" id="briefEnding" placeholder="내년에도, 같은 마음으로 함께 걷자." />
             </div>
 
             <div class="form-group">
-              <label for="briefTone">톤앤매너 / 분위기</label>
+              <label for="briefTone">영상 분위기 메모</label>
               <textarea id="briefTone" rows="2" placeholder="따뜻하고 서정적이며..."></textarea>
             </div>
 
             <div class="form-group">
-              <label for="briefKeyScenes">꼭 들어갈 핵심 장면 메모</label>
-              <textarea id="briefKeyScenes" rows="3" placeholder="- 1일차 출발 및 해변&#10;- 저녁 찬양 및 나눔&#10;- 단체 사진"></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="briefAudioNote">원본 현장음 안내</label>
-              <input type="text" id="briefAudioNote" placeholder="웃음소리나 찬양 현장음은 duckBgm: true" />
+              <label for="briefKeyScenes">꼭 넣고 싶은 장면 메모</label>
+              <textarea id="briefKeyScenes" rows="2" placeholder="- 1일차 출발 및 해변&#10;- 저녁 찬양 및 단체 사진"></textarea>
             </div>
           </div>
 
           <div class="panel-footer">
-            <button class="btn btn-primary btn-block" id="btnSaveBrief">브리프 저장 (input/brief.md)</button>
+            <button class="btn btn-primary btn-block" id="btnSaveBrief">기본 정보 저장</button>
           </div>
         </section>
 
-        <!-- Tab 2: Media Upload & Library -->
+        <!-- Tab 2: Media Upload & Bulk Manager -->
         <section class="left-section" id="leftTab-media">
           <div class="panel-scroll">
             <div class="dropzone" id="mediaDropzone">
               <input type="file" id="mediaFileInput" multiple accept="image/*,video/*" hidden />
               <div class="dropzone-title">사진 · 동영상 끌어다 놓기</div>
-              <div class="dropzone-sub">JPG, PNG, WEBP, MP4, MOV · 대용량 스트리밍 업로드</div>
+              <div class="dropzone-sub">JPG, PNG, WEBP, MP4, MOV 지원</div>
               <button type="button" class="btn btn-secondary btn-xs" id="btnPickMedia">파일 선택</button>
             </div>
 
             <div class="toolbar-row">
-              <button class="btn btn-secondary btn-xs" id="btnIndexMedia">Rust 인덱싱 + 시트</button>
+              <button class="btn btn-secondary btn-xs" id="btnIndexMedia">사진·영상 정리</button>
               <button class="btn btn-ghost btn-xs" id="btnOpenMediaFolder">폴더 열기</button>
             </div>
 
-            <div class="media-grid" id="mediaList">
-              <!-- Populated by /api/media -->
+            <div class="bulk-bar" id="mediaBulkBar">
+              <label class="toggle-inline">
+                <input type="checkbox" id="chkMediaSelectAll" />
+                <span>전체 선택</span>
+              </label>
+              <div class="bulk-btns">
+                <button type="button" class="btn btn-ghost btn-xs" id="btnMediaDeleteSelected" disabled>선택 삭제</button>
+                <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle" id="btnMediaClearAll">모두 비우기</button>
+              </div>
             </div>
+
+            <div class="media-grid" id="mediaList"></div>
           </div>
         </section>
 
-        <!-- Tab 3: BGM & Beat Map -->
+        <!-- Tab 3: Multi-BGM & YouTube (yt-dlp) -->
         <section class="left-section" id="leftTab-bgm">
           <div class="panel-scroll">
-            <div class="dropzone" id="bgmDropzone">
-              <input type="file" id="bgmFileInput" accept="audio/*,.lrc" hidden />
-              <div class="dropzone-title">BGM 오디오 · 가사(.lrc) 업로드</div>
-              <div class="dropzone-sub">MP3, WAV, M4A, FLAC, OGG 지원</div>
-              <button type="button" class="btn btn-secondary btn-xs" id="btnPickBgm">오디오 선택</button>
+            <div class="dropzone dropzone-compact" id="bgmDropzone">
+              <input type="file" id="bgmFileInput" multiple accept="audio/*,.lrc" hidden />
+              <div class="dropzone-title">내 컴퓨터에서 음악 올리기</div>
+              <div class="dropzone-sub">MP3, WAV, M4A, FLAC · 여러 곡 가능</div>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnPickBgm">음악 파일 선택</button>
             </div>
+
+            <!-- YouTube Link & Search -->
+            <div class="yt-box">
+              <div class="section-mini-title">유튜브에서 배경음악 가져오기</div>
+              <div class="yt-url-row">
+                <input type="text" id="ytUrlInput" placeholder="유튜브 링크 붙여넣기 (https://youtu.be/...)" />
+                <button type="button" class="btn btn-secondary btn-xs" id="btnYtDownloadUrl">가져오기</button>
+              </div>
+              <button type="button" class="btn btn-ghost btn-xs btn-block" id="btnOpenYtModal">🔍 유튜브에서 검색해서 영상 클릭으로 선택</button>
+              <div class="yt-install-banner" id="ytdlpInstallBanner" hidden>
+                <span>유튜브 추출 도구(yt-dlp)가 아직 설치되지 않았습니다.</span>
+                <button type="button" class="btn btn-primary btn-xs" id="btnInstallYtdlp">1초 자동 설치</button>
+              </div>
+            </div>
+
+            <div class="bulk-bar">
+              <span class="section-mini-title">배경음악 목록 · 순서 (체크 후 순서 조정)</span>
+              <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle" id="btnBgmClearAll">모두 비우기</button>
+            </div>
+
+            <div class="bgm-list" id="bgmList"></div>
 
             <div class="toolbar-row">
-              <button class="btn btn-secondary btn-xs" id="btnAnalyzeAudio">Rust 비트 분석</button>
-              <button class="btn btn-ghost btn-xs" id="btnOpenBgmFolder">폴더 열기</button>
-            </div>
-
-            <div class="bgm-list" id="bgmList">
-              <!-- Populated by /api/bgm -->
+              <button class="btn btn-primary btn-xs flex-1" id="btnApplyBgmPlaylist">선택 음악 순서 적용 & 박자 분석</button>
+              <button class="btn btn-ghost btn-xs" id="btnOpenBgmFolder">폴더</button>
             </div>
 
             <div class="audio-player-box" id="bgmPlayerBox" hidden>
@@ -190,19 +260,19 @@
             </div>
 
             <div class="audio-map-card" id="audioMapCard">
-              <div class="section-mini-title">BGM 비트 & 구간 분석</div>
-              <div id="audioMapBody" class="muted-note">아직 분석되지 않았습니다. 'Rust 비트 분석'을 눌러주세요.</div>
+              <div class="section-mini-title">음악 속도 · 구간 분석</div>
+              <div id="audioMapBody" class="muted-note">음악을 선택하고 '적용 & 박자 분석'을 눌러주세요.</div>
             </div>
           </div>
         </section>
       </aside>
 
-      <!-- Center Stage: Preview / Storyboard / Nano Banana 3 -->
+      <!-- Center Stage: Preview / Visual Storyboard / Nano Banana 3 -->
       <section class="pane pane-center">
         <div class="center-header">
-          <div class="center-tabs" role="tablist" aria-label="스튜디오 작업 뷰">
-            <button class="center-tab active" data-center-tab="preview" role="tab" aria-selected="true">프리뷰</button>
-            <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false">스토리보드 & 시트</button>
+          <div class="center-tabs" role="tablist" aria-label="스튜디오 작업 화면">
+            <button class="center-tab active" data-center-tab="preview" role="tab" aria-selected="true">미리보기</button>
+            <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false">장면 편집 & 사진표</button>
             <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false">나노 바나나 3 스튜디오</button>
           </div>
           <div class="center-meta">
@@ -210,35 +280,47 @@
           </div>
         </div>
 
-        <!-- Center Tab 1: Video & Still Preview -->
+        <!-- Center Tab 1: Video Preview & Output Storage Picker -->
         <div class="center-section active" id="centerTab-preview">
+          <div class="storage-bar">
+            <div class="storage-path-group">
+              <span class="storage-label">저장 위치</span>
+              <input type="text" id="outputDirInput" class="storage-dir-input" title="완성된 영상이 저장되는 폴더 경로" />
+              <button type="button" class="btn btn-ghost btn-xs" id="btnPickOutputFolder">폴더 찾아보기</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnOpenOutFolder">열기</button>
+            </div>
+            <div class="storage-name-group">
+              <label for="outputNameInput">파일명</label>
+              <input type="text" id="outputNameInput" class="storage-name-input" placeholder="기본 이름 (final_recap)" />
+              <button type="button" class="btn btn-secondary btn-xs" id="btnSaveOutputSettings">저장</button>
+            </div>
+          </div>
+
           <div class="preview-toolbar" id="previewToolbar" hidden>
             <div class="preview-select-group">
-              <label for="outputSelect">결과물</label>
+              <label for="outputSelect">완성 파일</label>
               <select id="outputSelect"></select>
               <span class="output-info" id="outputInfo"></span>
             </div>
             <div class="preview-btn-group">
-              <button class="btn btn-ghost btn-xs" id="btnCaptureStill">현재 프레임 스틸</button>
-              <button class="btn btn-ghost btn-xs" id="btnOpenOutFolder">출력 폴더 열기</button>
+              <button class="btn btn-ghost btn-xs" id="btnCaptureStill">현재 화면 사진 저장</button>
             </div>
           </div>
 
           <div class="preview-stage" id="previewStage">
-            <!-- Empty state uses Nano Banana 3 studio hero photography -->
             <div class="hero-empty" id="previewEmptyState">
               <img src="/assets/studio_hero.jpg" alt="Recap Studio Workspace" class="hero-empty-img" />
               <div class="hero-empty-overlay">
-                <h2>사진과 음악을 넣으면, 에이전트가 한편의 회고영상으로 엮어냅니다</h2>
-                <p>좌측에서 브리프와 미디어/BGM을 준비한 뒤 우측 워크벤치에서 에이전트에게 제작을 요청하거나 데모를 바로 체험해보세요.</p>
+                <h2>사진과 음악을 고르면, AI가 한편의 회고영상으로 엮어냅니다</h2>
+                <p>좌측에서 기본 정보 · 사진/영상 · 배경음악(또는 유튜브 링크)을 준비하고, 우측에서 원하는 옵션을 체크해 바로 제작하세요.</p>
                 <div class="hero-steps">
-                  <span>1. 소재/BGM 업로드</span>
-                  <span>2. Rust 고속 분석</span>
-                  <span>3. 에이전트 연출 & 60fps 렌더</span>
+                  <span>1. 사진·배경음악 선택</span>
+                  <span>2. 원하는 길이·옵션 체크</span>
+                  <span>3. 장면 화면 확인 & 고화질 저장</span>
                 </div>
                 <div class="hero-empty-cta">
-                  <button class="btn btn-primary" id="btnHeroDemo">데모 18초 영상 자동 생성하기</button>
-                  <button class="btn btn-secondary" id="btnHeroFullAuto">현재 프로젝트 원클릭 제작</button>
+                  <button class="btn btn-primary" id="btnHeroDemo">데모 18초 영상 바로 만들기</button>
+                  <button class="btn btn-secondary" id="btnHeroFullAuto">현재 프로젝트 자동 제작 시작</button>
                 </div>
               </div>
             </div>
@@ -250,50 +332,112 @@
           </div>
         </div>
 
-        <!-- Center Tab 2: Storyboard Editor & Contact Sheets -->
+        <!-- Center Tab 2: Single-Scene Visual WYSIWYG Storyboard & Sheets -->
         <div class="center-section" id="centerTab-storyboard">
           <div class="storyboard-toolbar">
             <div class="subtab-pills">
-              <button class="subtab-pill active" data-sb-view="timeline">타임라인 씬 편집</button>
-              <button class="subtab-pill" data-sb-view="sheets">컨택트 시트 보기</button>
+              <button class="subtab-pill active" data-sb-view="timeline">장면 화면 편집</button>
+              <button class="subtab-pill" data-sb-view="sheets">전체 사진표 보기</button>
             </div>
-            <div class="sb-stats">
-              <span id="sbStatsText">씬 0개 · 0.0초</span>
-              <button class="btn btn-primary btn-xs" id="btnSaveTimeline">저장 + Rust 검증</button>
+
+            <div class="scene-nav-controls" id="sceneNavControls">
+              <button type="button" class="btn btn-ghost btn-xs" id="btnPrevScene" title="이전 장면">◀</button>
+              <div class="scene-jump-wrap">
+                <span>장면</span>
+                <input type="number" id="sceneJumpInput" min="1" value="1" class="scene-jump-input" aria-label="장면 번호 입력" />
+                <span id="sceneTotalSpan">/ 0</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnNextScene" title="다음 장면">▶</button>
+              <span class="sb-total-dur" id="sbStatsText">0.0초</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnFitDuration" title="기본 정보에 적은 목표 영상 길이에 맞춰 모든 장면 시간 자동 비례 조정">목표 길이 맞춤</button>
+              <button type="button" class="btn btn-primary btn-xs" id="btnSaveTimeline">저장 & 검증</button>
             </div>
           </div>
 
+          <div class="scene-pills-strip" id="scenePillsStrip"></div>
           <div class="validation-banner" id="validationBanner" hidden></div>
 
-          <div class="storyboard-body" id="sbTimelineView">
-            <div id="sceneList" class="scene-list">
-              <!-- Populated from video-engine/src/data/timeline.json -->
+          <!-- Single-Scene Visual Preview + Dedicated Property Inspector -->
+          <div class="storyboard-editor-wrap" id="sbTimelineView">
+            <div class="visual-stage-col">
+              <div class="scene-canvas-box" id="sceneCanvasBox">
+                <div class="scene-canvas-viewport" id="sceneCanvasViewport">
+                  <div class="scene-stage-1080" id="sceneStage1080">
+                    <!-- Populated live at 1920x1080 scale by renderSceneCanvas() -->
+                  </div>
+                </div>
+
+                <!-- Floating Inline Click-to-Edit Popover -->
+                <div class="inline-edit-popover" id="inlineEditPopover" hidden>
+                  <div class="inline-edit-head">
+                    <span id="inlineEditLabel">문구 수정</span>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btnCloseInlineEdit">닫기</button>
+                  </div>
+                  <textarea id="inlineEditInput" rows="2"></textarea>
+                  <div class="inline-edit-sub" id="inlineEditSubWrap" hidden>
+                    <input type="text" id="inlineEditSubInput" placeholder="보조 문구 / 서명" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="canvas-quickbar">
+                <span class="canvas-tip">화면의 제목·자막을 클릭하면 바로 글자를 수정할 수 있고, 사진을 클릭하면 겹침/위치를 조절할 수 있습니다.</span>
+                <div class="canvas-quick-btns">
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditTitle">제목 편집</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditCaption">자막 편집</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickRenderSceneStill">실제 화질로 이 장면 확인</button>
+                </div>
+              </div>
             </div>
+
+            <!-- Right Inspector Menu for Current Scene -->
+            <aside class="scene-inspector" id="sceneInspector">
+              <!-- Populated cleanly for the active scene -->
+            </aside>
           </div>
 
+          <!-- Contact Sheets Subview -->
           <div class="storyboard-body" id="sbSheetsView" hidden>
-            <div id="sheetsGrid" class="sheets-grid">
-              <!-- Populated from work/sheets/ -->
-            </div>
+            <div id="sheetsGrid" class="sheets-grid"></div>
           </div>
         </div>
 
-        <!-- Center Tab 3: Nano Banana 3 Image Generator (Optional BYOK) -->
+        <!-- Center Tab 3: Nano Banana 3 Studio (Antigravity Pro Google Login OR API Key) -->
         <div class="center-section" id="centerTab-nanobanana">
           <div class="nb-container">
             <div class="nb-header-card">
               <div>
-                <h3>나노 바나나 3 이미지 스튜디오 (선택 기능)</h3>
-                <p>오프닝 삽화, 스티커 누끼용 소품, 배경 일러스트를 Gemini Image 모델로 생성해 프로젝트에 바로 추가합니다. 핵심 회고영상 제작은 API 키 없이 100% 무료로 동작합니다.</p>
+                <h3>나노 바나나 3 (네온 바나나 3) 이미지 스튜디오</h3>
+                <p>Antigravity Pro 이상 계정을 Google 로그인으로 연결하거나 Gemini API 키로 최신 나노 바나나 3 이미지를 직접 생성해 영상에 넣습니다.</p>
               </div>
-              <button class="btn btn-ghost btn-xs" id="btnToggleNbSettings">API 키 설정</button>
+              <div class="nb-auth-mode-switch" role="group" aria-label="나노 바나나 연결 방식">
+                <button type="button" class="subtab-pill active" data-nb-auth="antigravity">안티그래비티 Pro 구글 계정</button>
+                <button type="button" class="subtab-pill" data-nb-auth="apikey">Gemini API 키 연결</button>
+              </div>
             </div>
 
-            <div class="nb-settings-drawer" id="nbSettingsDrawer" hidden>
+            <!-- Antigravity Pro Google Login Box -->
+            <div class="nb-auth-card" id="nbAgyAuthCard">
+              <div class="nb-auth-left">
+                <span class="agent-dot" id="agyAuthDot"></span>
+                <div>
+                  <div class="nb-auth-title" id="agyAuthTitle">안티그래비티 CLI 연결 확인 중...</div>
+                  <div class="muted-note" id="agyAuthSub">Antigravity Pro 이상 구독 계정이 Google 로그인되어 있으면 API 키 없이 공식 나노 바나나 3(네온 바나나 3)가 동작합니다.</div>
+                </div>
+              </div>
+              <div class="nb-auth-btns">
+                <button type="button" class="btn btn-primary btn-xs" id="btnAgyLogin">Google 계정 로그인</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnAgyRefresh">새로고침</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnAgyLogout">로그아웃</button>
+              </div>
+            </div>
+
+            <!-- API Key Box -->
+            <div class="nb-settings-drawer" id="nbApiKeyDrawer" hidden>
               <div class="form-row-align">
                 <div class="form-group flex-1">
-                  <label for="geminiApiKeyInput">Gemini API Key (로컬 work/.studio_settings.json 에만 안전 저장)</label>
-                  <input type="password" id="geminiApiKeyInput" placeholder="AIza... (미입력 시 기존 키 또는 GEMINI_API_KEY 환경변수 사용)" />
+                  <label for="geminiApiKeyInput">Gemini API Key (내 PC에만 안전하게 저장됨)</label>
+                  <input type="password" id="geminiApiKeyInput" placeholder="AIza... (미입력 시 기존 키 또는 GEMINI_API_KEY 사용)" />
                 </div>
                 <button class="btn btn-secondary btn-sm" id="btnSaveApiKey">키 저장</button>
                 <button class="btn btn-ghost btn-sm" id="btnClearApiKey">삭제</button>
@@ -303,28 +447,29 @@
 
             <div class="nb-controls">
               <div class="form-group">
-                <label for="nbPrompt">이미지 생성 프롬프트 (한국어 / 영어 모두 가능)</label>
-                <textarea id="nbPrompt" rows="3" placeholder="예: 따뜻한 햇살이 비치는 여름 제주 바다 위를 날아가는 하얀 종이비행기, 35mm 필름 감성 일러스트, 텍스트 없음"></textarea>
+                <label for="nbPrompt">만들고 싶은 이미지 설명 (한국어 / 영어)</label>
+                <textarea id="nbPrompt" rows="2" placeholder="예: 따뜻한 햇살이 비치는 여름 제주 바다 위를 날아가는 하얀 종이비행기, 35mm 필름 감성 일러스트, 텍스트 없음"></textarea>
               </div>
 
               <div class="nb-chip-row">
                 <button type="button" class="chip-btn nb-preset" data-prompt="Warm editorial illustration of a folded cream paper airplane gliding above a bright sunlit sea horizon, gentle cloud wisps, clean watercolor gouache warmth, zero text">종이비행기 타이틀 삽화</button>
-                <button type="button" class="chip-btn nb-preset" data-prompt="Cozy warm wooden church chapel interior bathed in golden afternoon sunbeams through arched windows, acoustic guitar, Kodak Portra 400 feel, zero text">수련회 따뜻한 채플 배경</button>
-                <button type="button" class="chip-btn nb-preset" data-prompt="Minimalist cute hand-drawn yellow wildflower daisy and camera sticker icon isolated on clean pure white background, thick clean sticker outline, zero text">누끼용 데이지 꽃 스티커</button>
-                <button type="button" class="chip-btn nb-preset" data-prompt="Nostalgic vintage airmail postcard frame on sunlit linen texture with tiny golden sparkle stars, soft blue border stripes, zero text">빈티지 엽서 카드 배경</button>
+                <button type="button" class="chip-btn nb-preset" data-prompt="Cozy warm wooden church chapel interior bathed in golden afternoon sunbeams through arched windows, acoustic guitar, Kodak Portra 400 feel, zero text">수련회 채플 배경</button>
+                <button type="button" class="chip-btn nb-preset" data-prompt="Minimalist cute hand-drawn yellow wildflower daisy and camera sticker icon isolated on transparent background, clean sticker outline, zero text">투명 배경 데이지 스티커</button>
+                <button type="button" class="chip-btn nb-preset" data-prompt="Nostalgic vintage airmail postcard frame on sunlit linen texture with tiny golden sparkle stars, soft blue border stripes, zero text">빈티지 엽서 카드</button>
               </div>
 
-              <div class="nb-options-row">
-                <div class="form-group">
-                  <label for="nbModel">모델</label>
+              <div class="nb-options-row-4">
+                <div class="form-group" id="nbModelGroup">
+                  <label for="nbModel">모델 (나노 바나나 3)</label>
                   <select id="nbModel">
-                    <option value="gemini-2.5-flash-image">Nano Banana (gemini-2.5-flash-image)</option>
-                    <option value="gemini-3.1-flash-image-preview">Nano Banana 3 Preview (gemini-3.1-flash-image-preview)</option>
-                    <option value="gemini-3-pro-image-preview">Nano Banana Pro (gemini-3-pro-image-preview)</option>
+                    <option value="gemini-nano-banana-3">나노 바나나 3 / 네온 바나나 3 (공식)</option>
+                    <option value="gemini-nano-banana-2.1">나노 바나나 2.1 (고효율)</option>
+                    <option value="gemini-3-pro-image">나노 바나나 Pro (고화질 정밀)</option>
+                    <option value="gemini-3.1-flash-lite-image">나노 바나나 Lite (초고속)</option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label for="nbAspect">비율</label>
+                  <label for="nbAspect">화면 비율</label>
                   <select id="nbAspect">
                     <option value="16:9">16:9 (영상 풀화면)</option>
                     <option value="1:1">1:1 (정사각형 스티커)</option>
@@ -333,101 +478,189 @@
                   </select>
                 </div>
                 <div class="form-group">
+                  <label for="nbSize">해상도</label>
+                  <select id="nbSize">
+                    <option value="1K">1K (빠름)</option>
+                    <option value="2K" selected>2K (추천 선명도)</option>
+                    <option value="4K">4K (초고해상도)</option>
+                  </select>
+                </div>
+                <div class="form-group">
                   <label for="nbTarget">저장 위치</label>
                   <select id="nbTarget">
-                    <option value="media">input/media (장면 소재)</option>
-                    <option value="cutouts">public/cutouts (누끼/오버레이)</option>
+                    <option value="media">사진·영상 (장면 사진)</option>
+                    <option value="cutouts">스티커·누끼 에셋</option>
                   </select>
                 </div>
               </div>
-              <div class="nb-submit-row">
+
+              <div class="nb-submit-row nb-submit-between">
+                <label class="toggle-inline">
+                  <input type="checkbox" id="chkNbTransparent" />
+                  <span>투명 배경 PNG로 바로 생성 (배경 제거 불필요)</span>
+                </label>
                 <button class="btn btn-primary" id="btnNbGenerate">이미지 생성</button>
               </div>
             </div>
 
             <div class="nb-gallery-wrap">
-              <div class="section-mini-title">생성된 나노 바나나 이미지 & 누끼 에셋</div>
-              <div class="nb-gallery" id="nbGallery">
-                <!-- Populated dynamically -->
-              </div>
+              <div class="section-mini-title">생성된 나노 바나나 3 이미지 & 스티커 목록</div>
+              <div class="nb-gallery" id="nbGallery"></div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Right Dock: Craft Anything Agent Workbench -->
+      <!-- Right Dock: Plain-Korean AI Workbench -->
       <aside class="pane pane-right">
         <div class="workbench-head">
           <div class="wb-title-block">
-            <span class="wb-title">에이전트 워크벤치</span>
+            <span class="wb-title">AI 영상 제작 도우미</span>
             <span class="wb-agent-active" id="wbAgentSummary">에이전트 확인 중...</span>
           </div>
           <div class="wb-head-actions">
-            <label class="toggle-inline" title="에이전트가 확인 질문 없이 바로 timeline.json 을 수정하도록 허용">
+            <label class="toggle-inline" title="AI가 질문 없이 바로 영상을 구성하고 저장하도록 허용">
               <input type="checkbox" id="chkAutoApprove" checked />
-              <span>자동 편집</span>
+              <span>바로 적용</span>
             </label>
-            <button class="btn btn-ghost btn-xs" id="btnOpenTerminal" title="Windows 터미널 / PowerShell 직접 열기">외부 터미널</button>
+            <button class="btn btn-ghost btn-xs" id="btnOpenTerminal" title="직접 터미널 창 열기">터미널</button>
           </div>
         </div>
 
         <div class="custom-agent-dock" id="customAgentWrap" hidden>
-          <label for="customAgentInput" class="custom-agent-label">커스텀 에이전트 CLI 템플릿</label>
+          <label for="customAgentInput" class="custom-agent-label">커스텀 에이전트 CLI 명령어</label>
           <input
             type="text"
             id="customAgentInput"
             class="custom-agent-input"
             placeholder='예: my-agent -p "{prompt}"'
-            aria-label="커스텀 에이전트 CLI 템플릿"
           />
         </div>
 
         <!-- 4-Step Pipeline Readiness -->
         <div class="readiness-strip" id="readinessStrip">
-          <div class="ready-pill" id="pillBrief"><span class="dot"></span>브리프</div>
-          <div class="ready-pill" id="pillMedia"><span class="dot"></span>미디어</div>
-          <div class="ready-pill" id="pillAudio"><span class="dot"></span>BGM 분석</div>
-          <div class="ready-pill" id="pillTimeline"><span class="dot"></span>타임라인</div>
+          <div class="ready-pill" id="pillBrief"><span class="dot"></span>기본 정보</div>
+          <div class="ready-pill" id="pillMedia"><span class="dot"></span>사진·영상</div>
+          <div class="ready-pill" id="pillAudio"><span class="dot"></span>배경음악</div>
+          <div class="ready-pill" id="pillTimeline"><span class="dot"></span>영상 구성</div>
         </div>
 
         <!-- Streaming Job Status & Console -->
         <div class="console-header">
-          <div class="job-indicator" id="jobIndicator">
+          <div class="job-indicator">
             <span class="job-dot idle" id="jobDot"></span>
-            <span id="jobLabel">대기 중</span>
+            <span id="jobLabel">준비 완료</span>
           </div>
           <div class="console-tools">
             <span class="elapsed-text" id="jobElapsed"></span>
-            <button class="btn btn-ghost btn-xs" id="btnClearLogs">지우기</button>
+            <button class="btn btn-ghost btn-xs" id="btnClearLogs">화면 비우기</button>
           </div>
         </div>
 
         <div class="console-log" id="consoleLog" aria-live="polite">
-          <div class="log-line info">Recap Studio v2.0 준비 완료. 좌측에서 브리프·사진·BGM을 확인하거나 아래에서 에이전트를 실행하세요.</div>
+          <div class="log-line info">Recap Studio v2.1 준비 완료! 왼쪽에서 사진·음악을 넣은 뒤 아래 옵션을 체크해 자동 제작을 시작하세요.</div>
         </div>
 
-        <!-- Prompt Composer (Craft Anything Style) -->
+        <!-- Friendly Non-Technical Checkboxes + Composer -->
         <div class="composer-box">
+          <div class="ai-options-card">
+            <div class="ai-options-grid">
+              <label class="toggle-inline"><input type="checkbox" id="optBeatSync" checked /><span>음악 박자 맞춤</span></label>
+              <label class="toggle-inline"><input type="checkbox" id="optAutoCaptions" checked /><span>한글 자막 자동</span></label>
+              <label class="toggle-inline"><input type="checkbox" id="optDecorations" checked /><span>엽서·비행기 꾸미기</span></label>
+              <label class="toggle-inline"><input type="checkbox" id="optCutoutHighlight" /><span>인물 누끼 강조</span></label>
+            </div>
+            <div class="ai-pace-row">
+              <label for="optPaceSelect">편집 템포</label>
+              <select id="optPaceSelect">
+                <option value="balanced">보통 (기승전결 균형)</option>
+                <option value="calm">여유롭고 서정적으로</option>
+                <option value="energetic">경쾌하고 리듬감 있게</option>
+              </select>
+            </div>
+          </div>
+
           <div class="quick-prompts">
-            <button type="button" class="chip-btn" data-quick="full">✨ 원클릭 전체 자동 제작</button>
-            <button type="button" class="chip-btn" data-quick="direct">🎬 AI 스토리보드 연출</button>
-            <button type="button" class="chip-btn" data-quick="captions">💬 감성 자막 다듬기</button>
-            <button type="button" class="chip-btn" data-quick="tempo">⚡ 비트 맞춰 컷 템포 업</button>
+            <button type="button" class="chip-btn chip-accent" data-quick="full">✨ 처음부터 끝까지 자동 제작</button>
+            <button type="button" class="chip-btn" data-quick="direct">🪄 장면 구성 새로 짜기</button>
+            <button type="button" class="chip-btn" data-quick="captions">💬 자막·문구 다듬기</button>
           </div>
 
           <textarea
             id="agentPromptInput"
-            rows="3"
-            placeholder="선택한 에이전트에게 지시할 내용을 입력하세요 (예: 제주 수련회 느낌으로 따뜻한 자막과 종이비행기 오프닝을 넣고 1절 클라이맥스에 단체사진을 배치해줘) · Ctrl+Enter 실행"
+            rows="2"
+            placeholder="원하는 요청을 편하게 적어주세요 (예: 수련회 찬양 사진이 잘 보이게 넣고 마지막엔 단체 사진으로 따뜻하게 마무리해줘) · Ctrl+Enter"
           ></textarea>
 
           <div class="composer-actions">
-            <button class="btn btn-primary flex-1" id="btnRunAgent">에이전트 실행</button>
+            <button class="btn btn-primary flex-1" id="btnRunAgent">AI에게 요청 실행</button>
             <button class="btn btn-danger" id="btnStopJob" disabled>중지</button>
           </div>
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- Project Manager Modal (Premiere Pro Style) -->
+  <div class="modal-backdrop" id="projectModal" hidden>
+    <div class="modal-card modal-md">
+      <div class="modal-top">
+        <span>프로젝트 관리 (Premiere 스타일 작업 공간 전환)</span>
+        <button type="button" class="btn btn-ghost btn-xs" id="btnCloseProjectModal">닫기 (Esc)</button>
+      </div>
+      <div class="modal-body project-modal-body">
+        <div class="new-project-card">
+          <div class="section-mini-title">+ 새 회고영상 프로젝트 만들기 (기존 프로젝트는 자동 안전 보관됩니다)</div>
+          <div class="new-project-grid">
+            <div class="form-group">
+              <label for="newProjName">프로젝트 이름</label>
+              <input type="text" id="newProjName" placeholder="예: 2026 가을 수련회 회고" />
+            </div>
+            <div class="form-group">
+              <label for="newProjTheme">기본 테마</label>
+              <select id="newProjTheme">
+                <option value="warm-retreat">Warm Retreat (따뜻한 수련회)</option>
+                <option value="blue-letter">Blue Letter (맑은 하늘 편지)</option>
+                <option value="sunny-travel">Sunny Travel (여름 바다 여행)</option>
+                <option value="autumn-memory">Autumn Memory (가을 감성 필름)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="newProjDur">목표 길이</label>
+              <select id="newProjDur">
+                <option value="">배경음악 길이 자동</option>
+                <option value="30">30초 하이라이트</option>
+                <option value="60">1분 요약</option>
+                <option value="90">1분 30초</option>
+                <option value="120">2분 풀영상</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btnCreateProject">새 프로젝트 시작</button>
+          </div>
+        </div>
+
+        <div class="section-mini-title">저장된 프로젝트 목록</div>
+        <div class="project-list" id="projectList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- YouTube BGM Search & Click Modal -->
+  <div class="modal-backdrop" id="ytModal" hidden>
+    <div class="modal-card modal-lg">
+      <div class="modal-top">
+        <span>유튜브 배경음악 검색 & 클릭 선택 (yt-dlp 연동)</span>
+        <button type="button" class="btn btn-ghost btn-xs" id="btnCloseYtModal">닫기 (Esc)</button>
+      </div>
+      <div class="modal-body yt-modal-body">
+        <div class="yt-search-bar">
+          <input type="text" id="ytSearchInput" placeholder="노래 제목, 가수, 분위기 (예: 여행 브이로그 잔잔한 피아노 BGM) 또는 유튜브 링크" />
+          <button type="button" class="btn btn-primary btn-sm" id="btnRunYtSearch">유튜브 검색</button>
+        </div>
+        <div id="ytResultsStatus" class="muted-note">검색어를 입력하면 유튜브 영상을 찾아 바로 목록에 보여드립니다. 원하는 영상을 클릭하면 음악만 추출해 배경음악으로 추가합니다.</div>
+        <div id="ytResultsGrid" class="yt-results-grid"></div>
+      </div>
+    </div>
   </div>
 
   <!-- Lightbox Modal for Contact Sheets / Stills -->
@@ -443,7 +676,6 @@
     </div>
   </div>
 
-  <!-- Toast Stack -->
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/app.js"></script>

@@ -83,6 +83,16 @@ fn round3(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
 }
 
+fn configure_no_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
 fn find_ffmpeg_tool(name: &str, root: &Path) -> Option<(String, Vec<String>)> {
     let exe_name = if cfg!(windows) {
         format!("{}.exe", name)
@@ -97,12 +107,20 @@ fn find_ffmpeg_tool(name: &str, root: &Path) -> Option<(String, Vec<String>)> {
             }
         }
     }
-    if root.join("video-engine/node_modules").is_dir() {
-        let npx = if cfg!(windows) { "npx.cmd" } else { "npx" };
-        return Some((
-            npx.to_string(),
-            vec!["remotion".to_string(), name.to_string()],
-        ));
+    let cli_js = root.join("video-engine/node_modules/@remotion/cli/remotion-cli.js");
+    if cli_js.is_file() {
+        let node_name = if cfg!(windows) { "node.exe" } else { "node" };
+        if let Ok(path_var) = std::env::var("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                let cand = dir.join(node_name);
+                if cand.is_file() {
+                    return Some((
+                        cand.to_string_lossy().to_string(),
+                        vec![cli_js.to_string_lossy().to_string(), name.to_string()],
+                    ));
+                }
+            }
+        }
     }
     None
 }
@@ -248,6 +266,7 @@ fn probe_video_meta(video_path: &Path, root: &Path) -> (u32, u32, f64, f64, bool
     if !prefix.is_empty() {
         cmd.current_dir(root.join("video-engine"));
     }
+    configure_no_window(&mut cmd);
 
     let Ok(out) = cmd.output() else {
         return (1920, 1080, 5.0, 30.0, true, None);
@@ -370,6 +389,7 @@ fn convert_heic_to_temp_jpg(src: &Path, dest: &Path, root: &Path) -> Result<()> 
             cmd.current_dir(root.join("video-engine"));
         }
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        configure_no_window(&mut cmd);
         if let Ok(st) = cmd.status() {
             if st.success() && dest.is_file() {
                 return Ok(());
@@ -379,13 +399,15 @@ fn convert_heic_to_temp_jpg(src: &Path, dest: &Path, root: &Path) -> Result<()> 
     // Python pillow-heif fallback
     let py = if cfg!(windows) { "python" } else { "python3" };
     let code = "import sys; from PIL import Image, ImageOps; from pillow_heif import register_heif_opener; register_heif_opener(); im=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert('RGB'); im.save(sys.argv[2], quality=92)";
-    let st = Command::new(py)
+    let mut py_cmd = Command::new(py);
+    py_cmd
         .args(["-c", code])
         .arg(src)
         .arg(dest)
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .stderr(Stdio::null());
+    configure_no_window(&mut py_cmd);
+    let st = py_cmd.status();
     if let Ok(s) = st {
         if s.success() && dest.is_file() {
             return Ok(());
@@ -667,6 +689,7 @@ pub fn run_index_media(
                         if !prefix.is_empty() {
                             cmd.current_dir(root.join("video-engine"));
                         }
+                        configure_no_window(&mut cmd);
                         if let Ok(st) = cmd.status() {
                             if st.success() && kf_path.is_file() {
                                 kfs.push((ts, kf_path));

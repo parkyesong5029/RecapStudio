@@ -40,6 +40,16 @@ pub struct LyricLine {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BgmTrackSummary {
+    pub file_name: String,
+    pub public_src: String,
+    pub duration_sec: f64,
+    pub offset_sec: f64,
+    pub bpm: f64,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioMap {
@@ -55,6 +65,8 @@ pub struct AudioMap {
     pub energy_curve: Vec<EnergyPoint>,
     pub sections: Vec<SongSection>,
     pub lyrics: Vec<LyricLine>,
+    #[serde(default)]
+    pub tracks: Vec<BgmTrackSummary>,
 }
 
 fn round_to(val: f64, decimals: i32) -> f64 {
@@ -468,6 +480,296 @@ fn analyze_signal(
     (duration, bpm, beats_sec, downbeats_sec, energy_curve, sections)
 }
 
+pub fn sync_timeline_bgm(root: &Path, tracks: &[BgmTrackSummary], beat_times: &[f64]) {
+    if tracks.is_empty() {
+        return;
+    }
+    let tl_path = root.join("video-engine/src/data/timeline.json");
+    let Ok(raw) = fs::read_to_string(&tl_path) else {
+        return;
+    };
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
+    let Some(obj) = val.as_object_mut() else {
+        return;
+    };
+
+    if let Some(bgm_obj) = obj.get_mut("bgm").and_then(|v| v.as_object_mut()) {
+        bgm_obj.insert("src".into(), serde_json::json!(tracks[0].public_src));
+    } else {
+        obj.insert(
+            "bgm".into(),
+            serde_json::json!({
+                "src": tracks[0].public_src,
+                "startFromSec": 0,
+                "volume": 0.85,
+                "fadeInSec": 0.8,
+                "fadeOutSec": 1.5
+            }),
+        );
+    }
+
+    if tracks.len() > 1 {
+        let track_vals: Vec<serde_json::Value> = tracks
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "src": t.public_src,
+                    "title": t.file_name,
+                    "startFromSec": 0,
+                    "durationSec": round_to(t.duration_sec, 2),
+                    "volume": 0.85
+                })
+            })
+            .collect();
+        obj.insert("bgmTracks".into(), serde_json::Value::Array(track_vals));
+    } else {
+        obj.remove("bgmTracks");
+    }
+
+    if !beat_times.is_empty() {
+        obj.insert("beatTimesSec".into(), serde_json::json!(beat_times));
+    }
+
+    if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+        let _ = fs::write(&tl_path, pretty);
+    }
+}
+
+fn load_playlist_from_settings(root: &Path) -> Vec<PathBuf> {
+    let settings_path = root.join("work/.studio_settings.json");
+    let Ok(raw) = fs::read_to_string(&settings_path) else {
+        return Vec::new();
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("bgmPlaylist").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let bgm_dir = root.join("input/bgm");
+    arr.iter()
+        .filter_map(|v| v.as_str())
+        .map(|name| bgm_dir.join(name))
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+pub fn run_analyze_playlist(
+    root: &Path,
+    ordered_files: &[PathBuf],
+    out_arg: Option<PathBuf>,
+    sync_public: bool,
+    transcribe: bool,
+    whisper_model: &str,
+) -> Result<AudioMap> {
+    if ordered_files.is_empty() {
+        bail!("분석할 BGM 오디오 파일이 없습니다.");
+    }
+    let t0 = Instant::now();
+    let public_bgm_dir = root.join("video-engine/public/bgm");
+    if sync_public {
+        fs::create_dir_all(&public_bgm_dir)?;
+        for entry in fs::read_dir(&public_bgm_dir)? {
+            let p = entry?.path();
+            if p.is_file() && p.file_name().and_then(|n| n.to_str()) != Some(".gitkeep") {
+                let _ = fs::remove_file(&p);
+            }
+        }
+    }
+
+    let mut total_duration = 0.0f64;
+    let mut all_beats = Vec::new();
+    let mut all_downbeats = Vec::new();
+    let mut all_energy = Vec::new();
+    let mut all_sections = Vec::new();
+    let mut all_lyrics = Vec::new();
+    let mut track_summaries = Vec::new();
+
+    for (idx, bgm_path) in ordered_files.iter().enumerate() {
+        if !bgm_path.is_file() {
+            bail!("BGM file not found: {}", bgm_path.display());
+        }
+        let file_name = bgm_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| format!("track_{:02}.wav", idx + 1));
+
+        println!(
+            "[INFO] Analyzing BGM track {}/{} with Rust: {}",
+            idx + 1,
+            ordered_files.len(),
+            file_name
+        );
+        let (mono, sr) = decode_audio_mono(bgm_path)?;
+        let (duration, bpm, beats_sec, downbeats_sec, energy_curve, sections) =
+            analyze_signal(&mono, sr);
+
+        let offset = total_duration;
+        for b in beats_sec {
+            all_beats.push(round_to(offset + b, 3));
+        }
+        for db in downbeats_sec {
+            all_downbeats.push(round_to(offset + db, 3));
+        }
+        for ep in energy_curve {
+            all_energy.push(EnergyPoint {
+                time_sec: round_to(offset + ep.time_sec, 2),
+                energy: ep.energy,
+            });
+        }
+        for sec in sections {
+            all_sections.push(SongSection {
+                start_sec: round_to(offset + sec.start_sec, 2),
+                end_sec: round_to(offset + sec.end_sec, 2),
+                avg_energy: sec.avg_energy,
+                label: if ordered_files.len() > 1 {
+                    format!("T{} {}", idx + 1, sec.label)
+                } else {
+                    sec.label
+                },
+            });
+        }
+
+        // LRC or Whisper per track
+        let lrc_same = bgm_path.with_extension("lrc");
+        let lrc_path = if lrc_same.is_file() {
+            Some(lrc_same)
+        } else if ordered_files.len() == 1 {
+            bgm_path.parent().and_then(|dir| {
+                fs::read_dir(dir).ok().and_then(|rd| {
+                    rd.filter_map(|e| e.ok().map(|v| v.path()))
+                        .find(|p| p.extension().and_then(|x| x.to_str()) == Some("lrc"))
+                })
+            })
+        } else {
+            None
+        };
+
+        if let Some(lp) = lrc_path {
+            println!("[INFO] Parsing LRC lyrics: {}", lp.display());
+            for ll in parse_lrc(&lp) {
+                all_lyrics.push(LyricLine {
+                    start_sec: round_to(offset + ll.start_sec, 2),
+                    end_sec: round_to(offset + ll.end_sec, 2),
+                    text: ll.text,
+                });
+            }
+        } else if transcribe && idx == 0 {
+            println!("[INFO] --transcribe requested; invoking local Python faster-whisper helper...");
+            let py_exe = if cfg!(windows) { "python" } else { "python3" };
+            let script = root.join("scripts/analyze_audio.py");
+            let tmp_out = root.join("work/.whisper_tmp.json");
+            let _ = fs::create_dir_all(root.join("work"));
+            let status = Command::new(py_exe)
+                .arg(&script)
+                .arg("--python-fallback")
+                .arg("--bgm")
+                .arg(bgm_path)
+                .arg("--out")
+                .arg(&tmp_out)
+                .arg("--transcribe")
+                .arg("--whisper-model")
+                .arg(whisper_model)
+                .current_dir(root)
+                .status();
+            if let Ok(st) = status {
+                if st.success() && tmp_out.is_file() {
+                    if let Ok(txt) = fs::read_to_string(&tmp_out) {
+                        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&txt) {
+                            if let Some(arr) = parsed.get("lyrics").and_then(|v| v.as_array()) {
+                                for item in arr {
+                                    if let Ok(ll) = serde_json::from_value::<LyricLine>(item.clone()) {
+                                        all_lyrics.push(ll);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let _ = fs::remove_file(&tmp_out);
+                }
+            }
+        }
+
+        let ext = bgm_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("wav")
+            .to_ascii_lowercase();
+        let mut public_src = format!("bgm/{}", file_name);
+        if sync_public {
+            let safe_name = if ordered_files.len() == 1 {
+                format!("bgm.{}", ext)
+            } else {
+                format!("track_{:02}.{}", idx + 1, ext)
+            };
+            let dest = public_bgm_dir.join(&safe_name);
+            fs::copy(bgm_path, &dest)?;
+            if idx == 0 && ordered_files.len() > 1 {
+                // Keep bgm.<ext> alias too so single-track fallbacks always resolve
+                let _ = fs::copy(bgm_path, public_bgm_dir.join(format!("bgm.{}", ext)));
+            }
+            public_src = format!("bgm/{}", safe_name);
+            println!("[INFO] Synced BGM -> video-engine/public/{}", public_src);
+        }
+
+        track_summaries.push(BgmTrackSummary {
+            file_name,
+            public_src,
+            duration_sec: round_to(duration, 2),
+            offset_sec: round_to(offset, 2),
+            bpm,
+        });
+        total_duration += duration;
+    }
+
+    if sync_public {
+        sync_timeline_bgm(root, &track_summaries, &all_beats);
+    }
+
+    let first = &ordered_files[0];
+    let first_summary = &track_summaries[0];
+    let out_path = out_arg.unwrap_or_else(|| root.join("work/audio_map.json"));
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let elapsed_ms = round_to(t0.elapsed().as_secs_f64() * 1000.0, 2);
+    let payload = AudioMap {
+        source_file: first.to_string_lossy().replace('\\', "/"),
+        file_name: if track_summaries.len() > 1 {
+            format!("{} 외 {}곡", first_summary.file_name, track_summaries.len() - 1)
+        } else {
+            first_summary.file_name.clone()
+        },
+        public_src: first_summary.public_src.clone(),
+        engine: "rust-symphonia-fft".to_string(),
+        elapsed_ms,
+        duration_sec: round_to(total_duration, 3),
+        bpm: first_summary.bpm,
+        beats_sec: all_beats,
+        downbeats_sec: all_downbeats,
+        energy_curve: all_energy,
+        sections: all_sections,
+        lyrics: all_lyrics,
+        tracks: track_summaries,
+    };
+
+    fs::write(&out_path, serde_json::to_string_pretty(&payload)?)?;
+    println!(
+        "[OK] Saved {} in {:.1}ms | tracks={}, duration={:.2}s, bpm={}, beats={}, sections={}",
+        out_path.display(),
+        elapsed_ms,
+        payload.tracks.len(),
+        payload.duration_sec,
+        payload.bpm,
+        payload.beats_sec.len(),
+        payload.sections.len()
+    );
+    Ok(payload)
+}
+
 pub fn run_analyze_audio(
     root: &Path,
     bgm_arg: Option<PathBuf>,
@@ -476,131 +778,17 @@ pub fn run_analyze_audio(
     transcribe: bool,
     whisper_model: &str,
 ) -> Result<()> {
-    let t0 = Instant::now();
-    let bgm_path = match bgm_arg {
-        Some(p) => fs::canonicalize(&p).unwrap_or(p),
-        None => find_bgm(&root.join("input/bgm"))?,
-    };
-    if !bgm_path.is_file() {
-        bail!("BGM file not found: {}", bgm_path.display());
-    }
-    let file_name = bgm_path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "bgm.wav".to_string());
-
-    println!("[INFO] Analyzing BGM with Rust (symphonia + rustfft): {}", file_name);
-    let (mono, sr) = decode_audio_mono(&bgm_path)?;
-    let (duration, bpm, beats_sec, downbeats_sec, energy_curve, sections) =
-        analyze_signal(&mono, sr);
-
-    // Check .lrc lyrics first
-    let mut lyrics = Vec::new();
-    let lrc_same = bgm_path.with_extension("lrc");
-    let lrc_path = if lrc_same.is_file() {
-        Some(lrc_same)
-    } else {
-        bgm_path.parent().and_then(|dir| {
-            fs::read_dir(dir)
-                .ok()
-                .and_then(|rd| {
-                    rd.filter_map(|e| e.ok().map(|v| v.path()))
-                        .find(|p| p.extension().and_then(|x| x.to_str()) == Some("lrc"))
-                })
-        })
-    };
-
-    if let Some(lp) = lrc_path {
-        println!("[INFO] Parsing LRC lyrics: {}", lp.display());
-        lyrics = parse_lrc(&lp);
-    } else if transcribe {
-        println!("[INFO] --transcribe requested; invoking local Python faster-whisper helper...");
-        let py_exe = if cfg!(windows) { "python" } else { "python3" };
-        let script = root.join("scripts/analyze_audio.py");
-        let tmp_out = root.join("work/.whisper_tmp.json");
-        let _ = fs::create_dir_all(root.join("work"));
-        let status = Command::new(py_exe)
-            .arg(&script)
-            .arg("--python-fallback")
-            .arg("--bgm")
-            .arg(&bgm_path)
-            .arg("--out")
-            .arg(&tmp_out)
-            .arg("--transcribe")
-            .arg("--whisper-model")
-            .arg(whisper_model)
-            .current_dir(root)
-            .status();
-        if let Ok(st) = status {
-            if st.success() && tmp_out.is_file() {
-                if let Ok(txt) = fs::read_to_string(&tmp_out) {
-                    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&txt) {
-                        if let Some(arr) = parsed.get("lyrics").and_then(|v| v.as_array()) {
-                            for item in arr {
-                                if let Ok(ll) = serde_json::from_value::<LyricLine>(item.clone()) {
-                                    lyrics.push(ll);
-                                }
-                            }
-                        }
-                    }
-                }
-                let _ = fs::remove_file(&tmp_out);
+    let files = match bgm_arg {
+        Some(p) => vec![fs::canonicalize(&p).unwrap_or(p)],
+        None => {
+            let playlist = load_playlist_from_settings(root);
+            if !playlist.is_empty() {
+                playlist
+            } else {
+                vec![find_bgm(&root.join("input/bgm"))?]
             }
         }
-    }
-
-    let mut public_src = format!("bgm/{}", file_name);
-    if sync_public {
-        let public_bgm_dir = root.join("video-engine/public/bgm");
-        fs::create_dir_all(&public_bgm_dir)?;
-        for entry in fs::read_dir(&public_bgm_dir)? {
-            let p = entry?.path();
-            if p.is_file() && p.file_name().and_then(|n| n.to_str()) != Some(".gitkeep") {
-                let _ = fs::remove_file(&p);
-            }
-        }
-        let ext = bgm_path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("wav")
-            .to_ascii_lowercase();
-        let safe_name = format!("bgm.{}", ext);
-        let dest = public_bgm_dir.join(&safe_name);
-        fs::copy(&bgm_path, &dest)?;
-        public_src = format!("bgm/{}", safe_name);
-        println!("[INFO] Synced BGM -> video-engine/public/{}", public_src);
-    }
-
-    let out_path = out_arg.unwrap_or_else(|| root.join("work/audio_map.json"));
-    if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    let elapsed_ms = round_to(t0.elapsed().as_secs_f64() * 1000.0, 2);
-    let payload = AudioMap {
-        source_file: bgm_path.to_string_lossy().replace('\\', "/"),
-        file_name,
-        public_src,
-        engine: "rust-symphonia-fft".to_string(),
-        elapsed_ms,
-        duration_sec: round_to(duration, 3),
-        bpm,
-        beats_sec,
-        downbeats_sec,
-        energy_curve,
-        sections,
-        lyrics,
     };
-
-    fs::write(&out_path, serde_json::to_string_pretty(&payload)?)?;
-    println!(
-        "[OK] Saved {} in {:.1}ms | duration={:.2}s, bpm={}, beats={}, sections={}",
-        out_path.display(),
-        elapsed_ms,
-        payload.duration_sec,
-        payload.bpm,
-        payload.beats_sec.len(),
-        payload.sections.len()
-    );
+    run_analyze_playlist(root, &files, out_arg, sync_public, transcribe, whisper_model)?;
     Ok(())
 }

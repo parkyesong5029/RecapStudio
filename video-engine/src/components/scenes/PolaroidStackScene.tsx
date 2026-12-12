@@ -21,19 +21,29 @@ export const PolaroidStackScene: React.FC<PolaroidStackSceneProps> = ({
 
   const photos = scene.photos ?? (scene.media ? [scene.media] : []);
 
-  const cards = [
-    { left: 100, top: 230, w: 620, h: 480, rot: -6.5, z: 12, delay: 0.1 },
-    { left: 1190, top: 235, w: 620, h: 480, rot: 6.0, z: 13, delay: 0.3 },
-    { left: 530, top: 155, w: 860, h: 660, rot: -0.6, z: 20, delay: 0.5 },
-  ];
+  const visiblePhotos = photos.slice(0, 3);
+  const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
 
-  // Reorder so center hero photo (index 1 if 3 photos, or 0 if 1) sits in the large center slot
-  const arranged =
-    photos.length >= 3
-      ? [photos[0], photos[2], photos[1]]
-      : photos.length === 2
-        ? [photos[0], photos[1], photos[1]]
-        : [photos[0], photos[0], photos[0]];
+  const cards = isSpread
+    ? visiblePhotos.length === 1
+      ? [{ left: 510, top: 135, w: 900, h: 740, rot: -0.8, z: 20, delay: 0.15 }]
+      : visiblePhotos.length === 2
+        ? [
+            { left: 145, top: 175, w: 740, h: 680, rot: -2.0, z: 14, delay: 0.1 },
+            { left: 1035, top: 175, w: 740, h: 680, rot: 2.0, z: 16, delay: 0.3 },
+          ]
+        : [
+            { left: 65, top: 210, w: 560, h: 620, rot: -2.2, z: 14, delay: 0.1 },
+            { left: 680, top: 155, w: 560, h: 680, rot: 0.0, z: 20, delay: 0.3 },
+            { left: 1295, top: 210, w: 560, h: 620, rot: 2.2, z: 14, delay: 0.5 },
+          ]
+    : [
+        { left: 100, top: 230, w: 620, h: 480, rot: -6.5, z: 12, delay: 0.1 },
+        { left: 530, top: 155, w: 860, h: 660, rot: -0.6, z: 20, delay: 0.3 },
+        { left: 1190, top: 235, w: 620, h: 480, rot: 6.0, z: 13, delay: 0.5 },
+      ];
+
+  const heroIdx = visiblePhotos.length >= 3 ? 1 : 0;
 
   return (
     <div
@@ -61,25 +71,29 @@ export const PolaroidStackScene: React.FC<PolaroidStackSceneProps> = ({
         ))}
       </svg>
 
-      {arranged.map((photo, idx) => {
+      {visiblePhotos.map((photo, idx) => {
         if (!photo) return null;
-        const slot = cards[idx];
+        const slot = cards[idx] ?? cards[0];
         const enter = spring({
           frame: Math.max(0, frame - Math.round(slot.delay * fps)),
           fps,
           config: { damping: 15, stiffness: 95 },
         });
         const yOff = interpolate(enter, [0, 1], [70, 0]);
-        const isHero = idx === 2;
+        const isHero = idx === heroIdx;
         const cardLabel = isHero ? scene.stackCaption ?? photo.label : photo.label;
+        const leftPos = slot.left + (photo.offsetX ?? 0);
+        const topPos = slot.top + (photo.offsetY ?? 0);
+        const rot = photo.rotationDeg ?? slot.rot;
+        const cardScale = photo.cardScale ?? 1;
 
         return (
           <div
             key={idx}
             style={{
               position: 'absolute',
-              left: slot.left,
-              top: slot.top,
+              left: leftPos,
+              top: topPos,
               width: slot.w,
               height: slot.h,
               backgroundColor: '#FFFFFF',
@@ -88,7 +102,8 @@ export const PolaroidStackScene: React.FC<PolaroidStackSceneProps> = ({
               borderRadius: 4,
               boxShadow: '0 24px 60px rgba(5, 10, 26, 0.5)',
               opacity: enter,
-              transform: `translateY(${yOff}px) rotate(${slot.rot}deg)`,
+              transform: `translateY(${yOff}px) rotate(${rot}deg) scale(${cardScale})`,
+              transformOrigin: 'center center',
               zIndex: slot.z,
               display: 'flex',
               flexDirection: 'column',

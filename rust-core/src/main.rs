@@ -13,7 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[derive(Parser)]
 #[command(
     name = "recap-core",
-    version = "2.0.0",
+    version = "2.1.0",
     about = "Native multi-threaded SIMD engine and Desktop Studio GUI for Recap Studio"
 )]
 struct Cli {

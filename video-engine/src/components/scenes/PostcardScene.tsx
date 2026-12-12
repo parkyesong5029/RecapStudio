@@ -30,12 +30,27 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
 
   const flowerRot = (frame / Math.max(1, fps)) * 24;
 
-  // Card slots for 1..3 polaroids on right side
-  const cardLayouts = [
-    { top: 105, left: 820, width: 840, height: 500, rot: -2.2 },
-    { top: 430, left: 950, width: 790, height: 470, rot: 2.6 },
-    { top: 220, left: 720, width: 620, height: 400, rot: -4.5 },
-  ];
+  const visiblePhotos = photos.slice(0, 3);
+  const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
+
+  const cardLayouts = isSpread
+    ? visiblePhotos.length === 1
+      ? [{ top: 140, left: 780, width: 920, height: 660, rot: -1.2 }]
+      : visiblePhotos.length === 2
+        ? [
+            { top: 48, left: 780, width: 910, height: 450, rot: -1.4 },
+            { top: 530, left: 820, width: 910, height: 450, rot: 1.4 },
+          ]
+        : [
+            { top: 48, left: 720, width: 530, height: 445, rot: -1.8 },
+            { top: 48, left: 1290, width: 530, height: 445, rot: 1.8 },
+            { top: 525, left: 930, width: 650, height: 450, rot: -0.8 },
+          ]
+    : [
+        { top: 105, left: 820, width: 840, height: 500, rot: -2.2 },
+        { top: 430, left: 950, width: 790, height: 470, rot: 2.6 },
+        { top: 220, left: 720, width: 620, height: 400, rot: -4.5 },
+      ];
 
   return (
     <div
@@ -141,7 +156,7 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
         </div>
 
         {/* Right Side: Tilted Polaroid Cards */}
-        {photos.slice(0, 3).map((photo, idx) => {
+        {visiblePhotos.map((photo, idx) => {
           const layout = cardLayouts[idx] ?? cardLayouts[0];
           const delay = Math.round((0.25 + idx * 0.35) * fps);
           const cardEnter = spring({
@@ -150,14 +165,18 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
             config: { damping: 16, stiffness: 95 },
           });
           const slideY = interpolate(cardEnter, [0, 1], [60, 0]);
+          const leftPos = layout.left + (photo.offsetX ?? 0);
+          const topPos = layout.top + (photo.offsetY ?? 0);
+          const rot = photo.rotationDeg ?? layout.rot;
+          const cardScale = photo.cardScale ?? 1;
 
           return (
             <div
               key={idx}
               style={{
                 position: 'absolute',
-                left: layout.left,
-                top: layout.top,
+                left: leftPos,
+                top: topPos,
                 width: layout.width,
                 height: layout.height,
                 backgroundColor: '#FFFFFF',
@@ -166,7 +185,8 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
                 borderRadius: 3,
                 boxShadow: '0 16px 40px rgba(18, 28, 52, 0.24)',
                 opacity: cardEnter,
-                transform: `translateY(${slideY}px) rotate(${layout.rot}deg)`,
+                transform: `translateY(${slideY}px) rotate(${rot}deg) scale(${cardScale})`,
+                transformOrigin: 'center center',
                 zIndex: 10 + idx,
                 display: 'flex',
                 flexDirection: 'column',

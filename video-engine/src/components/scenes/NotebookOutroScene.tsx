@@ -22,11 +22,27 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
   const photos = scene.outroPhotos ?? scene.photos ?? [];
   const closingLines = scene.closingLines ?? ['내년에도,', '같은 자리에서 만나.'];
 
-  const slots = [
-    { left: 120, top: 150, w: 620, h: 420, rot: -4.5, z: 10, delay: 0.1 },
-    { left: 165, top: 260, w: 635, h: 430, rot: 2.8, z: 12, delay: 0.3 },
-    { left: 135, top: 345, w: 650, h: 455, rot: -1.4, z: 15, delay: 0.5 },
-  ];
+  const visiblePhotos = photos.slice(0, 3);
+  const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
+
+  const slots = isSpread
+    ? visiblePhotos.length === 1
+      ? [{ left: 155, top: 220, w: 690, h: 520, rot: -1.5, z: 15, delay: 0.15 }]
+      : visiblePhotos.length === 2
+        ? [
+            { left: 140, top: 90, w: 670, h: 420, rot: -1.6, z: 12, delay: 0.1 },
+            { left: 195, top: 545, w: 670, h: 420, rot: 1.5, z: 15, delay: 0.3 },
+          ]
+        : [
+            { left: 95, top: 85, w: 405, h: 385, rot: -2.0, z: 12, delay: 0.1 },
+            { left: 525, top: 105, w: 405, h: 385, rot: 1.8, z: 13, delay: 0.25 },
+            { left: 265, top: 505, w: 495, h: 435, rot: -0.9, z: 16, delay: 0.4 },
+          ]
+    : [
+        { left: 120, top: 150, w: 620, h: 420, rot: -4.5, z: 10, delay: 0.1 },
+        { left: 165, top: 260, w: 635, h: 430, rot: 2.8, z: 12, delay: 0.3 },
+        { left: 135, top: 345, w: 650, h: 455, rot: -1.4, z: 15, delay: 0.5 },
+      ];
 
   // Final soft cream fade out at last 0.9s with spinning flower mark
   const fadeStart = Math.max(20, sceneDurationFrames - Math.round(0.95 * fps));
@@ -67,8 +83,8 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
         }}
       />
 
-      {/* Left stacked polaroids */}
-      {photos.slice(0, 3).map((photo, idx) => {
+      {/* Left stacked / spread polaroids */}
+      {visiblePhotos.map((photo, idx) => {
         const s = slots[idx] ?? slots[0];
         const enter = spring({
           frame: Math.max(0, frame - Math.round(s.delay * fps)),
@@ -76,15 +92,19 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
           config: { damping: 16, stiffness: 95 },
         });
         const slideY = interpolate(enter, [0, 1], [50, 0]);
-        const isTop = idx === Math.min(2, photos.length - 1);
+        const isTop = idx === visiblePhotos.length - 1;
+        const leftPos = s.left + (photo.offsetX ?? 0);
+        const topPos = s.top + (photo.offsetY ?? 0);
+        const rot = photo.rotationDeg ?? s.rot;
+        const cardScale = photo.cardScale ?? 1;
 
         return (
           <div
             key={idx}
             style={{
               position: 'absolute',
-              left: s.left,
-              top: s.top,
+              left: leftPos,
+              top: topPos,
               width: s.w,
               height: s.h,
               backgroundColor: '#FFFFFF',
@@ -93,7 +113,8 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
               borderRadius: 4,
               boxShadow: '0 18px 42px rgba(20, 32, 60, 0.22)',
               opacity: enter,
-              transform: `translateY(${slideY}px) rotate(${s.rot}deg)`,
+              transform: `translateY(${slideY}px) rotate(${rot}deg) scale(${cardScale})`,
+              transformOrigin: 'center center',
               zIndex: s.z,
               display: 'flex',
               flexDirection: 'column',

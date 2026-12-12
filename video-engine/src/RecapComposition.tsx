@@ -200,7 +200,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
   const fadeOutFrames = Math.round(props.bgm.fadeOutSec * fps);
   const duckRamp = Math.max(4, Math.round(0.35 * fps));
 
-  const bgmVolume = (f: number) => {
+  const bgmMultiplierAtGlobalFrame = (f: number) => {
     let mult = 1;
     if (fadeInFrames > 0 && f < fadeInFrames) {
       mult *= interpolate(f, [0, fadeInFrames], [0, 1], { extrapolateRight: 'clamp' });
@@ -226,16 +226,86 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
         mult *= duckFactor;
       }
     }
-    return props.bgm.volume * mult;
+    return mult;
   };
+
+  const bgmVolume = (f: number) => props.bgm.volume * bgmMultiplierAtGlobalFrame(f);
+
+  const trackSchedules: Array<{
+    key: string;
+    src: string;
+    startFrom: number;
+    from: number;
+    dur: number;
+    volume: number;
+    isFirst: boolean;
+    hasNext: boolean;
+  }> = [];
+
+  if (props.bgmTracks && props.bgmTracks.length > 0) {
+    let tCursor = 0;
+    const crossFadeFrames = Math.max(4, Math.round(0.6 * fps));
+    for (let i = 0; i < props.bgmTracks.length; i++) {
+      if (tCursor >= durationInFrames) break;
+      const tr = props.bgmTracks[i];
+      const remaining = durationInFrames - tCursor;
+      const isLast = i === props.bgmTracks.length - 1;
+      const desiredDur =
+        tr.durationSec && tr.durationSec > 0
+          ? Math.max(1, Math.round(tr.durationSec * fps))
+          : remaining;
+      const dur = isLast ? remaining : Math.min(remaining, desiredDur);
+      if (dur <= 0) continue;
+      const startFrom = Math.round((tr.startFromSec ?? 0) * fps);
+      const trVol = tr.volume ?? props.bgm.volume ?? 0.85;
+      trackSchedules.push({
+        key: `bgm-track-${i}-${tr.src}`,
+        src: tr.src,
+        startFrom,
+        from: tCursor,
+        dur,
+        volume: trVol,
+        isFirst: i === 0,
+        hasNext: !isLast && tCursor + dur < durationInFrames,
+      });
+      tCursor += Math.max(1, dur - (isLast ? 0 : Math.min(crossFadeFrames, Math.floor(dur / 3))));
+    }
+  }
 
   return (
     <AbsoluteFill style={{ backgroundColor: palette.cream }}>
-      <Audio
-        src={staticFile(props.bgm.src)}
-        startFrom={Math.round(props.bgm.startFromSec * fps)}
-        volume={bgmVolume}
-      />
+      {trackSchedules.length > 0 ? (
+        trackSchedules.map((ts) => {
+          const cf = Math.max(4, Math.min(Math.round(0.6 * fps), Math.floor(ts.dur / 3)));
+          return (
+            <Sequence key={ts.key} from={ts.from} durationInFrames={ts.dur}>
+              <Audio
+                src={staticFile(ts.src)}
+                startFrom={ts.startFrom}
+                volume={(localF) => {
+                  let localMult = 1;
+                  if (!ts.isFirst && cf > 0 && localF < cf) {
+                    localMult *= interpolate(localF, [0, cf], [0, 1], { extrapolateRight: 'clamp' });
+                  }
+                  if (ts.hasNext && cf > 0 && localF > ts.dur - cf) {
+                    localMult *= interpolate(localF, [ts.dur - cf, ts.dur], [1, 0], {
+                      extrapolateLeft: 'clamp',
+                      extrapolateRight: 'clamp',
+                    });
+                  }
+                  return ts.volume * localMult * bgmMultiplierAtGlobalFrame(ts.from + localF);
+                }}
+              />
+            </Sequence>
+          );
+        })
+      ) : (
+        <Audio
+          src={staticFile(props.bgm.src)}
+          startFrom={Math.round(props.bgm.startFromSec * fps)}
+          volume={bgmVolume}
+        />
+      )}
 
       {scheduled.map((s) => (
         <Sequence

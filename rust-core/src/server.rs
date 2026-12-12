@@ -7,13 +7,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
+use crate::audio::run_analyze_playlist;
 use crate::validate::validate_report;
 
 // Embedded Studio GUI assets (compiled directly into binary)
@@ -104,7 +105,7 @@ impl JobState {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StudioSettings {
     #[serde(default)]
@@ -115,14 +116,66 @@ struct StudioSettings {
     custom_agent_template: String,
     #[serde(default = "default_preferred_agent")]
     preferred_agent: String,
+    #[serde(default)]
+    output_dir: String,
+    #[serde(default)]
+    output_name: String,
+    #[serde(default)]
+    bgm_playlist: Vec<String>,
+    #[serde(default = "default_nb_auth_mode")]
+    nb_auth_mode: String,
+    #[serde(default = "default_project_id")]
+    active_project_id: String,
+    #[serde(default)]
+    target_duration_sec: Option<f64>,
+}
+
+impl Default for StudioSettings {
+    fn default() -> Self {
+        Self {
+            gemini_api_key: String::new(),
+            default_model: default_nb_model(),
+            custom_agent_template: String::new(),
+            preferred_agent: default_preferred_agent(),
+            output_dir: String::new(),
+            output_name: String::new(),
+            bgm_playlist: Vec::new(),
+            nb_auth_mode: default_nb_auth_mode(),
+            active_project_id: default_project_id(),
+            target_duration_sec: None,
+        }
+    }
 }
 
 fn default_nb_model() -> String {
-    "gemini-2.5-flash-image".to_string()
+    "gemini-nano-banana-3".to_string()
 }
 
 fn default_preferred_agent() -> String {
     "claude".to_string()
+}
+
+fn default_nb_auth_mode() -> String {
+    "antigravity".to_string()
+}
+
+fn default_project_id() -> String {
+    "default".to_string()
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ProjectMeta {
+    id: String,
+    name: String,
+    theme: String,
+    target_duration_sec: Option<f64>,
+    bgm_playlist: Vec<String>,
+    output_name: String,
+    media_count: usize,
+    bgm_count: usize,
+    has_timeline: bool,
+    updated_at_ms: u64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -138,6 +191,8 @@ struct BriefData {
     ending_text: String,
     key_scenes: String,
     audio_note: String,
+    audio_mode: String,
+    target_duration_sec: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -153,6 +208,8 @@ struct BriefPatch {
     ending_text: Option<String>,
     key_scenes: Option<String>,
     audio_note: Option<String>,
+    audio_mode: Option<String>,
+    target_duration_sec: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -163,6 +220,21 @@ struct SettingsPatch {
     default_model: Option<String>,
     custom_agent_template: Option<String>,
     preferred_agent: Option<String>,
+    output_dir: Option<String>,
+    output_name: Option<String>,
+    nb_auth_mode: Option<String>,
+    target_duration_sec: Option<Value>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct AgentPromptOptions {
+    beat_sync: Option<bool>,
+    auto_captions: Option<bool>,
+    decorations: Option<bool>,
+    cutout_highlight: Option<bool>,
+    pace: Option<String>,
+    target_duration_sec: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -176,6 +248,7 @@ struct RunJobRequest {
     file: Option<String>,
     sec: Option<f64>,
     nvenc: Option<bool>,
+    options: Option<AgentPromptOptions>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -184,8 +257,34 @@ struct NanoBananaRequest {
     prompt: String,
     model: Option<String>,
     aspect_ratio: Option<String>,
+    image_size: Option<String>,
+    transparent: Option<bool>,
     target: Option<String>,
+    auth_mode: Option<String>,
     api_key: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BulkDeleteRequest {
+    #[serde(default)]
+    names: Vec<String>,
+    #[serde(default)]
+    delete_all: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PlaylistUpdateRequest {
+    playlist: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectCreateRequest {
+    name: String,
+    theme: Option<String>,
+    target_duration_sec: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -209,6 +308,13 @@ struct SharedCtx {
     exe_path: PathBuf,
     jobs: Arc<Mutex<JobState>>,
     shutdown: Arc<AtomicBool>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn strip_ansi(input: &str) -> String {
@@ -297,6 +403,19 @@ fn sanitize_filename(raw: &str) -> Option<String> {
     Some(name)
 }
 
+fn sanitize_project_id(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 fn guess_mime(path: &Path) -> &'static str {
     match path
         .extension()
@@ -352,6 +471,12 @@ fn resolve_cli(name: &str) -> Option<CliLocation> {
             search_dirs.push(lb.join("Programs/Antigravity/bin"));
             search_dirs.push(lb.join("Programs/claude"));
             search_dirs.push(lb.join("Microsoft/WinGet/Links"));
+            search_dirs.push(lb.join("Programs/nodejs"));
+        }
+        for key in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Ok(base) = std::env::var(key) {
+                search_dirs.push(PathBuf::from(&base).join("nodejs"));
+            }
         }
         if let Ok(profile) = std::env::var("USERPROFILE") {
             let pb = PathBuf::from(&profile);
@@ -384,6 +509,33 @@ fn resolve_cli(name: &str) -> Option<CliLocation> {
         }
     }
     None
+}
+
+fn resolve_ytdlp(root: &Path) -> Option<CliLocation> {
+    let exe_name = if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    };
+    let local_bin = root.join("bin").join(exe_name);
+    if local_bin.is_file() {
+        return Some(CliLocation {
+            path: local_bin.to_string_lossy().to_string(),
+            is_cmd_script: false,
+        });
+    }
+    let venv_bin = if cfg!(windows) {
+        root.join(".venv/Scripts/yt-dlp.exe")
+    } else {
+        root.join(".venv/bin/yt-dlp")
+    };
+    if venv_bin.is_file() {
+        return Some(CliLocation {
+            path: venv_bin.to_string_lossy().to_string(),
+            is_cmd_script: false,
+        });
+    }
+    resolve_cli("yt-dlp")
 }
 
 fn build_cli_command(loc: &CliLocation, args: &[String], cwd: &Path) -> Command {
@@ -461,7 +613,16 @@ fn detect_gpu_name() -> Option<String> {
 fn load_settings(root: &Path) -> StudioSettings {
     let path = root.join("work/.studio_settings.json");
     if let Ok(raw) = fs::read_to_string(&path) {
-        if let Ok(s) = serde_json::from_str::<StudioSettings>(&raw) {
+        if let Ok(mut s) = serde_json::from_str::<StudioSettings>(&raw) {
+            if s.default_model.trim().is_empty() {
+                s.default_model = default_nb_model();
+            }
+            if s.nb_auth_mode.trim().is_empty() {
+                s.nb_auth_mode = default_nb_auth_mode();
+            }
+            if s.active_project_id.trim().is_empty() {
+                s.active_project_id = default_project_id();
+            }
             return s;
         }
     }
@@ -475,6 +636,20 @@ fn save_settings(root: &Path, settings: &StudioSettings) -> Result<()> {
     }
     fs::write(&path, serde_json::to_string_pretty(settings)?)?;
     Ok(())
+}
+
+fn resolve_output_dir(root: &Path) -> PathBuf {
+    let settings = load_settings(root);
+    let trimmed = settings.output_dir.trim();
+    if !trimmed.is_empty() {
+        let p = PathBuf::from(trimmed);
+        if fs::create_dir_all(&p).is_ok() {
+            return p;
+        }
+    }
+    let fallback = root.join("out");
+    let _ = fs::create_dir_all(&fallback);
+    fallback
 }
 
 fn mask_key(k: &str) -> String {
@@ -510,10 +685,13 @@ fn extract_md_field(line: &str, marker: &str) -> Option<String> {
 }
 
 fn parse_brief(root: &Path) -> BriefData {
+    let settings = load_settings(root);
     let path = root.join("input/brief.md");
     let raw = fs::read_to_string(&path).unwrap_or_default();
     let mut b = BriefData {
         theme: "warm-retreat".to_string(),
+        audio_mode: "duck".to_string(),
+        target_duration_sec: settings.target_duration_sec,
         ..Default::default()
     };
     let mut in_key_scenes = false;
@@ -542,6 +720,16 @@ fn parse_brief(root: &Path) -> BriefData {
                     break;
                 }
             }
+        } else if let Some(v) = extract_md_field(trimmed, "**목표 영상 길이") {
+            in_key_scenes = false;
+            let digits: String = v.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+            if let Ok(sec) = digits.parse::<f64>() {
+                if sec >= 5.0 {
+                    b.target_duration_sec = Some(sec);
+                }
+            } else if v.contains("자동") || v.contains("BGM") {
+                b.target_duration_sec = None;
+            }
         } else if let Some(v) = extract_md_field(trimmed, "**대상 / 톤앤매너") {
             in_key_scenes = false;
             b.tone = v;
@@ -559,7 +747,14 @@ fn parse_brief(root: &Path) -> BriefData {
             in_key_scenes = true;
         } else if let Some(v) = extract_md_field(trimmed, "**원본 영상 사운드") {
             in_key_scenes = false;
-            b.audio_note = v;
+            b.audio_note = v.clone();
+            if v.contains("끄기") || v.contains("음소거") || v.contains("mute") {
+                b.audio_mode = "mute".to_string();
+            } else if v.contains("크게") || v.contains("그대로") || v.contains("keep") {
+                b.audio_mode = "keep".to_string();
+            } else {
+                b.audio_mode = "duck".to_string();
+            }
         } else if in_key_scenes {
             if trimmed.starts_with("- **") {
                 in_key_scenes = false;
@@ -600,6 +795,21 @@ fn serialize_brief(b: &BriefData) -> String {
         "warm-retreat"
     };
 
+    let dur_line = match b.target_duration_sec {
+        Some(sec) if sec >= 5.0 => format!("{}초 (BGM보다 짧더라도 이 길이에 맞춰 구성)", sec.round()),
+        _ => "자동 (배경음악 길이에 맞춤)".to_string(),
+    };
+
+    let audio_line = if !b.audio_note.trim().is_empty() {
+        b.audio_note.trim().to_string()
+    } else {
+        match b.audio_mode.as_str() {
+            "mute" => "동영상 원본 소리 끄기 (배경음악만 재생)".to_string(),
+            "keep" => "동영상 현장 소리 크게 유지".to_string(),
+            _ => "웃음소리나 찬양 현장음이 좋은 클립만 배경음악을 살짝 줄이고 살려주기 (duckBgm: true)".to_string(),
+        }
+    };
+
     format!(
         "# 회고 영상 브리프 (Brief)\n\n\
          > 아래 항목을 채운 뒤, Recap Studio GUI 또는 에이전트에서 `/recap-maker` 를 실행하세요.\n\n\
@@ -608,9 +818,10 @@ fn serialize_brief(b: &BriefData) -> String {
          - **서브 타이틀 (한글)**: {}\n\
          - **날짜 & 장소**: {}\n\
          - **원하는 분위기 / 테마 프리셋**: `{}` (선택: `blue-letter` | `warm-retreat` | `sunny-travel` | `autumn-memory`)\n\
+         - **목표 영상 길이**: {}\n\
          - **대상 / 톤앤매너**: {}\n\
-         - **특별히 넣고 싶은 문구 / 성경 말씀 / 편지**:\n\
-           - 오프닝: \"{}\"\n\
+         - **특별히 넣고 싶은 문구 / 성경 말씀 / 편지**:\n  \
+           - 오프닝: \"{}\"\n  \
            - 엔딩: \"{}\"\n\
          - **꼭 들어가야 할 핵심 장면 / 사진**:\n\
          {}\n\
@@ -620,11 +831,12 @@ fn serialize_brief(b: &BriefData) -> String {
         b.sub_title.trim(),
         b.date_location.trim(),
         theme,
+        dur_line,
         b.tone.trim(),
         b.opening_text.trim().replace('"', "'"),
         b.ending_text.trim().replace('"', "'"),
         key_scenes_formatted,
-        b.audio_note.trim()
+        audio_line
     )
 }
 
@@ -657,16 +869,268 @@ fn list_dir_files(dir: &Path) -> Vec<(String, u64, u64)> {
     rows
 }
 
+fn clear_dir_non_hidden(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == ".gitkeep" || name == ".studio_settings.json" || name == ".webview-profile" {
+            continue;
+        }
+        if p.is_file() {
+            let _ = fs::remove_file(&p);
+        } else if p.is_dir() {
+            let _ = fs::remove_dir_all(&p);
+        }
+    }
+}
+
+fn move_dir_contents(src: &Path, dst: &Path) {
+    if !src.is_dir() {
+        return;
+    }
+    let _ = fs::create_dir_all(dst);
+    let Ok(entries) = fs::read_dir(src) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let sp = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == ".gitkeep" {
+            continue;
+        }
+        let dp = dst.join(&name);
+        if fs::rename(&sp, &dp).is_err() {
+            if sp.is_file() {
+                if fs::copy(&sp, &dp).is_ok() {
+                    let _ = fs::remove_file(&sp);
+                }
+            }
+        }
+    }
+}
+
+fn move_single_file(src: &Path, dst: &Path) {
+    if !src.is_file() {
+        return;
+    }
+    if let Some(p) = dst.parent() {
+        let _ = fs::create_dir_all(p);
+    }
+    if fs::rename(src, dst).is_err() {
+        if fs::copy(src, dst).is_ok() {
+            let _ = fs::remove_file(src);
+        }
+    }
+}
+
+fn collect_active_project_meta(root: &Path, id: &str, name_override: Option<String>) -> ProjectMeta {
+    let settings = load_settings(root);
+    let brief = parse_brief(root);
+    let p_dir = root.join("projects").join(id);
+    let existing_name = fs::read_to_string(p_dir.join("project.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ProjectMeta>(&raw).ok())
+        .map(|m| m.name)
+        .filter(|n| !n.trim().is_empty());
+
+    let name = name_override
+        .or(existing_name)
+        .unwrap_or_else(|| {
+            if brief.title.trim().is_empty() {
+                "기본 회고 프로젝트".to_string()
+            } else {
+                brief.title.trim().to_string()
+            }
+        });
+
+    ProjectMeta {
+        id: id.to_string(),
+        name,
+        theme: if brief.theme.is_empty() {
+            "warm-retreat".to_string()
+        } else {
+            brief.theme
+        },
+        target_duration_sec: brief.target_duration_sec.or(settings.target_duration_sec),
+        bgm_playlist: settings.bgm_playlist,
+        output_name: settings.output_name,
+        media_count: list_dir_files(&root.join("input/media")).len(),
+        bgm_count: list_dir_files(&root.join("input/bgm")).len(),
+        has_timeline: root.join("video-engine/src/data/timeline.json").is_file(),
+        updated_at_ms: now_ms(),
+    }
+}
+
+fn ensure_default_project(root: &Path) -> StudioSettings {
+    let settings = load_settings(root);
+    let projects_root = root.join("projects");
+    let _ = fs::create_dir_all(&projects_root);
+    let p_dir = projects_root.join(&settings.active_project_id);
+    let _ = fs::create_dir_all(&p_dir);
+    let meta_path = p_dir.join("project.json");
+    if !meta_path.is_file() {
+        let meta = collect_active_project_meta(root, &settings.active_project_id, None);
+        if let Ok(txt) = serde_json::to_string_pretty(&meta) {
+            let _ = fs::write(&meta_path, txt);
+        }
+    }
+    let _ = save_settings(root, &settings);
+    settings
+}
+
+fn stash_active_project(root: &Path, id: &str) {
+    let p_dir = root.join("projects").join(id);
+    let _ = fs::create_dir_all(&p_dir);
+    let meta = collect_active_project_meta(root, id, None);
+    if let Ok(txt) = serde_json::to_string_pretty(&meta) {
+        let _ = fs::write(p_dir.join("project.json"), txt);
+    }
+
+    move_dir_contents(&root.join("input/media"), &p_dir.join("media"));
+    move_dir_contents(&root.join("input/bgm"), &p_dir.join("bgm"));
+    move_dir_contents(&root.join("work/sheets"), &p_dir.join("sheets"));
+    move_dir_contents(&root.join("video-engine/public/media"), &p_dir.join("public_media"));
+    move_dir_contents(&root.join("video-engine/public/bgm"), &p_dir.join("public_bgm"));
+    move_dir_contents(&root.join("video-engine/public/cutouts"), &p_dir.join("public_cutouts"));
+
+    move_single_file(&root.join("input/brief.md"), &p_dir.join("brief.md"));
+    move_single_file(&root.join("work/audio_map.json"), &p_dir.join("audio_map.json"));
+    move_single_file(&root.join("work/media_manifest.json"), &p_dir.join("media_manifest.json"));
+    move_single_file(
+        &root.join("video-engine/src/data/timeline.json"),
+        &p_dir.join("timeline.json"),
+    );
+}
+
+fn clear_active_project_workspace(root: &Path) {
+    clear_dir_non_hidden(&root.join("input/media"));
+    clear_dir_non_hidden(&root.join("input/bgm"));
+    clear_dir_non_hidden(&root.join("work/sheets"));
+    clear_dir_non_hidden(&root.join("video-engine/public/media"));
+    clear_dir_non_hidden(&root.join("video-engine/public/bgm"));
+    clear_dir_non_hidden(&root.join("video-engine/public/cutouts"));
+    let _ = fs::remove_file(root.join("input/brief.md"));
+    let _ = fs::remove_file(root.join("work/audio_map.json"));
+    let _ = fs::remove_file(root.join("work/media_manifest.json"));
+    let _ = fs::remove_file(root.join("video-engine/src/data/timeline.json"));
+}
+
+fn restore_project(root: &Path, id: &str) -> Result<ProjectMeta> {
+    let p_dir = root.join("projects").join(id);
+    if !p_dir.is_dir() {
+        bail!("프로젝트 폴더를 찾을 수 없습니다: {}", id);
+    }
+    clear_active_project_workspace(root);
+
+    let _ = fs::create_dir_all(root.join("input/media"));
+    let _ = fs::create_dir_all(root.join("input/bgm"));
+    let _ = fs::create_dir_all(root.join("work/sheets"));
+    let _ = fs::create_dir_all(root.join("video-engine/public/media"));
+    let _ = fs::create_dir_all(root.join("video-engine/public/bgm"));
+    let _ = fs::create_dir_all(root.join("video-engine/public/cutouts"));
+    let _ = fs::create_dir_all(root.join("video-engine/src/data"));
+
+    move_dir_contents(&p_dir.join("media"), &root.join("input/media"));
+    move_dir_contents(&p_dir.join("bgm"), &root.join("input/bgm"));
+    move_dir_contents(&p_dir.join("sheets"), &root.join("work/sheets"));
+    move_dir_contents(&p_dir.join("public_media"), &root.join("video-engine/public/media"));
+    move_dir_contents(&p_dir.join("public_bgm"), &root.join("video-engine/public/bgm"));
+    move_dir_contents(&p_dir.join("public_cutouts"), &root.join("video-engine/public/cutouts"));
+
+    move_single_file(&p_dir.join("brief.md"), &root.join("input/brief.md"));
+    move_single_file(&p_dir.join("audio_map.json"), &root.join("work/audio_map.json"));
+    move_single_file(&p_dir.join("media_manifest.json"), &root.join("work/media_manifest.json"));
+    move_single_file(
+        &p_dir.join("timeline.json"),
+        &root.join("video-engine/src/data/timeline.json"),
+    );
+
+    let meta: ProjectMeta = fs::read_to_string(p_dir.join("project.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| collect_active_project_meta(root, id, None));
+
+    let mut settings = load_settings(root);
+    settings.active_project_id = id.to_string();
+    settings.bgm_playlist = meta.bgm_playlist.clone();
+    settings.target_duration_sec = meta.target_duration_sec;
+    settings.output_name = meta.output_name.clone();
+    let _ = save_settings(root, &settings);
+
+    if !root.join("input/brief.md").is_file() {
+        let blank = BriefData {
+            title: meta.name.clone(),
+            theme: if meta.theme.is_empty() {
+                "warm-retreat".to_string()
+            } else {
+                meta.theme.clone()
+            },
+            audio_mode: "duck".to_string(),
+            target_duration_sec: meta.target_duration_sec,
+            ..Default::default()
+        };
+        let _ = fs::write(root.join("input/brief.md"), serialize_brief(&blank));
+    }
+
+    Ok(meta)
+}
+
+fn list_all_projects(root: &Path) -> (String, Vec<ProjectMeta>) {
+    let settings = ensure_default_project(root);
+    let active_id = settings.active_project_id.clone();
+    let projects_root = root.join("projects");
+    let mut list = Vec::new();
+
+    if let Ok(entries) = fs::read_dir(&projects_root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let id = entry.file_name().to_string_lossy().to_string();
+            if id == active_id {
+                list.push(collect_active_project_meta(root, &id, None));
+            } else {
+                let mut meta: ProjectMeta = fs::read_to_string(p.join("project.json"))
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_else(|| ProjectMeta {
+                        id: id.clone(),
+                        name: id.clone(),
+                        theme: "warm-retreat".to_string(),
+                        ..Default::default()
+                    });
+                meta.id = id.clone();
+                meta.media_count = list_dir_files(&p.join("media")).len();
+                meta.bgm_count = list_dir_files(&p.join("bgm")).len();
+                meta.has_timeline = p.join("timeline.json").is_file();
+                list.push(meta);
+            }
+        }
+    }
+
+    list.sort_by(|a, b| {
+        (b.id == active_id)
+            .cmp(&(a.id == active_id))
+            .then_with(|| b.updated_at_ms.cmp(&a.updated_at_ms))
+    });
+    (active_id, list)
+}
+
 fn err_boxed(status: u16, msg: &str) -> Response<Box<dyn Read + Send>> {
     let body = serde_json::to_vec(&json!({ "ok": false, "error": msg })).unwrap_or_default();
     let len = body.len();
     Response::new(
         StatusCode(status),
         vec![header("Content-Type", "application/json; charset=utf-8")],
-        Box::new(Cursor::new(body)),
+        Box::new(Cursor::new(body)) as Box<dyn Read + Send>,
         Some(len),
         None,
     )
+    .with_chunked_threshold(usize::MAX)
 }
 
 fn serve_file_with_range(
@@ -720,10 +1184,11 @@ fn serve_file_with_range(
                             header("Accept-Ranges", "bytes"),
                             header("Content-Range", &format!("bytes {}-{}/{}", start, end, total)),
                         ],
-                        Box::new(Cursor::new(Vec::new())),
+                        Box::new(Cursor::new(Vec::new())) as Box<dyn Read + Send>,
                         Some(len as usize),
                         None,
-                    );
+                    )
+                    .with_chunked_threshold(usize::MAX);
                 }
                 if file.seek(SeekFrom::Start(start)).is_ok() {
                     let limited: Box<dyn Read + Send> = Box::new(file.take(len));
@@ -737,7 +1202,8 @@ fn serve_file_with_range(
                         limited,
                         Some(len as usize),
                         None,
-                    );
+                    )
+                    .with_chunked_threshold(usize::MAX);
                 }
             }
         }
@@ -755,12 +1221,10 @@ fn serve_file_with_range(
         Some(total as usize),
         None,
     )
+    .with_chunked_threshold(usize::MAX)
 }
 
-fn spawn_and_stream_command(
-    mut cmd: Command,
-    ctx: &Arc<SharedCtx>,
-) -> Result<i32> {
+fn spawn_and_stream_command(mut cmd: Command, ctx: &Arc<SharedCtx>) -> Result<i32> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child: Child = cmd.spawn().context("Failed spawning child process")?;
     let pid = child.id();
@@ -892,23 +1356,147 @@ fn find_python_bin(root: &Path) -> String {
     if venv_cand.is_file() {
         return venv_cand.to_string_lossy().to_string();
     }
-    if cfg!(windows) {
-        if resolve_cli("python").is_some() {
-            return "python".to_string();
-        }
+    if cfg!(windows) && resolve_cli("python").is_some() {
+        return "python".to_string();
     }
     "python3".to_string()
 }
 
+fn compose_agent_prompt(
+    root: &Path,
+    user_prompt: &str,
+    options: Option<&AgentPromptOptions>,
+) -> String {
+    let settings = load_settings(root);
+    let brief = parse_brief(root);
+    let target_sec = options
+        .and_then(|o| o.target_duration_sec)
+        .or(brief.target_duration_sec)
+        .or(settings.target_duration_sec);
+
+    let mut rules = vec![
+        "대상 파일: video-engine/src/data/timeline.json (작성 후 반드시 recap-core validate 통과 필수).".to_string(),
+        "참고 자료: input/brief.md, work/media_manifest.json, work/audio_map.json, work/sheets/ 이미지를 확인하세요.".to_string(),
+        "다중 사진 씬(postcard, polaroid-stack, notebook-outro)에는 기본적으로 photoLayout: \"spread\" 를 사용하여 사진이 서로 겹쳐 잘리지 않도록 배치하세요.".to_string(),
+    ];
+
+    if let Some(sec) = target_sec {
+        if sec >= 5.0 {
+            rules.push(format!(
+                "중요 - 목표 영상 길이: 배경음악 전체 길이가 더 길더라도 모든 씬 durationSec 의 합계가 약 {:.0}초에 맞게 설계하고, bgm.fadeOutSec 으로 자연스럽게 페이드아웃 마무리하세요.",
+                sec
+            ));
+        }
+    }
+
+    if let Some(opts) = options {
+        if opts.beat_sync.unwrap_or(true) {
+            rules.push("work/audio_map.json 의 박자(beatsSec)와 곡 구간에 맞춰 컷 길이와 전환 타이밍을 조절하세요.".to_string());
+        }
+        if opts.auto_captions.unwrap_or(true) {
+            rules.push("각 장면에 어울리는 1~2줄(20자 내외)의 감성 한국어 손글씨 자막(caption.text)과 오프닝/엔딩 문구를 작성하세요.".to_string());
+        }
+        if opts.decorations.unwrap_or(true) {
+            rules.push("종이비행기(paper-airplane), 반짝이(sparkles), 엽서(postcard), 폴라로이드(polaroid-stack), 노트북 엔딩(notebook-outro) 등 다양한 구성을 자연스럽게 섞어주세요.".to_string());
+        }
+        if opts.cutout_highlight.unwrap_or(false) {
+            rules.push("video-engine/public/cutouts/ 에 누끼 PNG가 있으면 cutout-hero 씬으로 인물 강조 장면을 포함하세요.".to_string());
+        }
+        if let Some(pace) = opts.pace.as_deref() {
+            match pace {
+                "calm" => rules.push("전반적인 컷 길이를 여유롭고 차분하게(평균 3.5~5초) 서정적으로 편집하세요.".to_string()),
+                "energetic" => rules.push("전반적인 컷 템포를 빠르고 경쾌하게(평균 1.8~3초) 리듬감 있게 편집하세요.".to_string()),
+                _ => rules.push("기승전결 흐름에 맞춰 차분한 구간과 경쾌한 구간의 완급을 자연스럽게 조율하세요.".to_string()),
+            }
+        }
+    }
+
+    if !settings.bgm_playlist.is_empty() && settings.bgm_playlist.len() > 1 {
+        rules.push(format!(
+            "선택된 다중 BGM 목록({}곡)이 work/audio_map.json 의 tracks 와 timeline.json bgmTracks 에 반영되어 있으니 곡 전환 분위기에 맞춰 장면을 구성하세요.",
+            settings.bgm_playlist.len()
+        ));
+    }
+
+    format!(
+        "{}\n\n[스튜디오 편집 지침]\n- {}",
+        user_prompt.trim(),
+        rules.join("\n- ")
+    )
+}
+
+fn preflight_timeline_bgm_sync(root: &Path) {
+    let pub_bgm_dir = root.join("video-engine/public/bgm");
+    let tl_path = root.join("video-engine/src/data/timeline.json");
+    if !tl_path.is_file() {
+        return;
+    }
+    let synced = list_dir_files(&pub_bgm_dir);
+    if synced.is_empty() {
+        return;
+    }
+    let Ok(raw) = fs::read_to_string(&tl_path) else {
+        return;
+    };
+    let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+        return;
+    };
+    let cur_src = val
+        .pointer("/bgm/src")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let cur_exists = !cur_src.is_empty() && root.join("video-engine/public").join(cur_src).is_file();
+    if !cur_exists {
+        let pick = synced
+            .iter()
+            .find(|(n, _, _)| n.starts_with("bgm.") || n.starts_with("track_01."))
+            .or_else(|| synced.first())
+            .map(|(n, _, _)| format!("bgm/{}", n));
+        if let Some(new_src) = pick {
+            if let Some(obj) = val.as_object_mut() {
+                if let Some(bgm_obj) = obj.get_mut("bgm").and_then(|v| v.as_object_mut()) {
+                    bgm_obj.insert("src".into(), serde_json::json!(new_src));
+                }
+                if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+                    let _ = fs::write(&tl_path, pretty);
+                }
+            }
+        }
+    }
+}
+
+fn build_output_file_path(root: &Path, default_name: &str, suffix_for_draft: bool) -> PathBuf {
+    let dir = resolve_output_dir(root);
+    let settings = load_settings(root);
+    let custom_base = sanitize_filename(
+        settings
+            .output_name
+            .trim()
+            .strip_suffix(".mp4")
+            .unwrap_or(settings.output_name.trim()),
+    );
+    let file_name = match custom_base {
+        Some(base) => {
+            if suffix_for_draft {
+                format!("{}_preview_720p.mp4", base)
+            } else {
+                format!("{}.mp4", base)
+            }
+        }
+        None => default_name.to_string(),
+    };
+    dir.join(file_name)
+}
+
 fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id: u64) {
-    let self_step = |args: &[&str]| -> Command {
+    let self_step = |args: Vec<String>| -> Command {
         let mut c = Command::new(&ctx.exe_path);
-        c.args(args).current_dir(&ctx.root);
+        c.args(&args).current_dir(&ctx.root);
         configure_no_window(&mut c);
         c
     };
 
-    let mut steps: Vec<(&str, Command)> = Vec::new();
+    let mut steps: Vec<(String, Command)> = Vec::new();
     let settings = load_settings(&ctx.root);
     let agent_id = req
         .agent_id
@@ -924,58 +1512,109 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
     let build_result: Result<()> = (|| {
         match req.action.as_str() {
             "demo" => {
-                steps.push(("샘플 사진 & BGM 생성", self_step(&["demo-assets"])));
-                steps.push(("오디오 비트 분석", self_step(&["analyze-audio", "--sync-public"])));
-                steps.push(("미디어 SIMD 인덱싱", self_step(&["index-media"])));
-                steps.push(("타임라인 검증", self_step(&["validate"])));
-                steps.push(("720p 데모 영상 렌더링", self_step(&["render", "--mode", "draft"])));
+                let out_path = resolve_output_dir(&ctx.root).join("demo_recap_optimized.mp4");
+                steps.push(("샘플 사진 & BGM 생성".into(), self_step(vec!["demo-assets".into()])));
+                steps.push(("오디오 비트 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                steps.push(("미디어 SIMD 인덱싱".into(), self_step(vec!["index-media".into()])));
+                steps.push(("타임라인 검증".into(), self_step(vec!["validate".into()])));
+                steps.push((
+                    "720p 데모 영상 만들기".into(),
+                    self_step(vec![
+                        "render".into(),
+                        "--mode".into(),
+                        "draft".into(),
+                        "--out".into(),
+                        out_path.to_string_lossy().to_string(),
+                    ]),
+                ));
             }
             "analyze" => {
-                steps.push(("미디어 SIMD 인덱싱", self_step(&["index-media"])));
-                steps.push(("오디오 비트 분석", self_step(&["analyze-audio", "--sync-public"])));
+                steps.push(("사진·영상 정리 및 목록 생성".into(), self_step(vec!["index-media".into()])));
+                if !list_dir_files(&ctx.root.join("input/bgm")).is_empty() {
+                    steps.push(("배경음악 박자 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                }
             }
             "index" => {
-                steps.push(("미디어 SIMD 인덱싱", self_step(&["index-media"])));
+                steps.push(("사진·영상 정리 및 목록 생성".into(), self_step(vec!["index-media".into()])));
             }
             "audio" => {
-                steps.push(("오디오 비트 분석", self_step(&["analyze-audio", "--sync-public"])));
+                steps.push(("배경음악 박자 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
             }
             "validate" => {
-                steps.push(("타임라인 검증", self_step(&["validate"])));
+                preflight_timeline_bgm_sync(&ctx.root);
+                steps.push(("영상 구성 검증".into(), self_step(vec!["validate".into()])));
             }
-            "render-draft" => {
-                steps.push(("720p 드래프트 렌더링", self_step(&["render", "--mode", "draft"])));
-            }
-            "render-final" => {
-                if req.nvenc.unwrap_or(true) {
-                    steps.push((
-                        "1080p60 최종 렌더링 (NVENC)",
-                        self_step(&["render", "--mode", "final", "--nvenc"]),
-                    ));
-                } else {
-                    steps.push(("1080p60 최종 렌더링", self_step(&["render", "--mode", "final"])));
+            "render-draft" | "render-final" => {
+                let is_draft = req.action == "render-draft";
+                let has_raw_media = !list_dir_files(&ctx.root.join("input/media")).is_empty();
+                let has_pub_media = !list_dir_files(&ctx.root.join("video-engine/public/media")).is_empty();
+                let has_raw_bgm = !list_dir_files(&ctx.root.join("input/bgm")).is_empty();
+                let has_pub_bgm = !list_dir_files(&ctx.root.join("video-engine/public/bgm")).is_empty();
+                let has_timeline = ctx.root.join("video-engine/src/data/timeline.json").is_file();
+
+                if !has_raw_media && !has_pub_media {
+                    anyhow::bail!("아직 사진이나 동영상이 없습니다. 좌측 '사진·영상' 탭에 파일을 올리거나 상단 '데모 체험' 버튼을 먼저 눌러주세요.");
                 }
+                if has_raw_media && (!has_pub_media || !ctx.root.join("work/media_manifest.json").is_file()) {
+                    steps.push(("소재 자동 정리 (사전 준비)".into(), self_step(vec!["index-media".into()])));
+                }
+                if has_raw_bgm && (!has_pub_bgm || !ctx.root.join("work/audio_map.json").is_file()) {
+                    steps.push(("배경음악 자동 동기화".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                }
+                if !has_timeline {
+                    anyhow::bail!("아직 영상 구성(스토리보드)이 만들어지지 않았습니다. 우측에서 '🪄 AI 영상 구성 만들기' 또는 상단 '데모 체험'을 먼저 실행해주세요.");
+                }
+                preflight_timeline_bgm_sync(&ctx.root);
+
+                let out_path = if is_draft {
+                    build_output_file_path(&ctx.root, "draft_recap.mp4", true)
+                } else {
+                    build_output_file_path(&ctx.root, "final_recap.mp4", false)
+                };
+
+                let mut args = vec![
+                    "render".into(),
+                    "--mode".into(),
+                    if is_draft { "draft".into() } else { "final".into() },
+                    "--out".into(),
+                    out_path.to_string_lossy().to_string(),
+                ];
+                if !is_draft && req.nvenc.unwrap_or(true) {
+                    args.push("--nvenc".into());
+                }
+                steps.push((
+                    if is_draft { "720p 빠른 미리보기 만들기" } else { "1080p 고화질 저장하기" }.into(),
+                    self_step(args),
+                ));
             }
             "render-still" => {
                 let sec_str = format!("{:.2}", req.sec.unwrap_or(2.5));
-                let mut c = Command::new(&ctx.exe_path);
-                c.args(["render", "--mode", "still", "--sec", &sec_str, "--out", "out/still_preview.png"])
-                    .current_dir(&ctx.root);
-                configure_no_window(&mut c);
-                steps.push(("스틸 프레임 캡처", c));
+                let out_path = resolve_output_dir(&ctx.root).join("still_preview.png");
+                steps.push((
+                    "현재 화면 이미지 저장".into(),
+                    self_step(vec![
+                        "render".into(),
+                        "--mode".into(),
+                        "still".into(),
+                        "--sec".into(),
+                        sec_str,
+                        "--out".into(),
+                        out_path.to_string_lossy().to_string(),
+                    ]),
+                ));
             }
             "studio" => {
-                steps.push(("Remotion Studio 실행", self_step(&["render", "--mode", "studio"])));
+                steps.push(("Remotion 고급 편집기 실행".into(), self_step(vec!["render".into(), "--mode".into(), "studio".into()])));
             }
             "cutout" => {
                 let file = req
                     .file
                     .as_deref()
                     .and_then(sanitize_filename)
-                    .context("누끼를 추출할 파일명이 유효하지 않습니다.")?;
+                    .context("배경 제거할 파일명이 올바르지 않습니다.")?;
                 let in_path = ctx.root.join("input/media").join(&file);
                 if !in_path.is_file() {
-                    anyhow::bail!("미디어 파일을 찾을 수 없습니다: {}", in_path.display());
+                    anyhow::bail!("사진 파일을 찾을 수 없습니다: {}", in_path.display());
                 }
                 let py = find_python_bin(&ctx.root);
                 let mut c = Command::new(py);
@@ -988,28 +1627,43 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 ])
                 .current_dir(&ctx.root);
                 configure_no_window(&mut c);
-                steps.push(("RTX GPU 배경 제거 누끼", c));
+                steps.push(("인물 배경 제거(누끼)".into(), c));
             }
             "agent" => {
-                let prompt = req.prompt.as_deref().unwrap_or("").trim();
-                if prompt.is_empty() {
-                    anyhow::bail!("에이전트 프롬프트가 비어 있습니다.");
+                let raw_prompt = req.prompt.as_deref().unwrap_or("").trim();
+                if raw_prompt.is_empty() {
+                    anyhow::bail!("AI에게 요청할 내용이 비어 있습니다.");
                 }
-                let c = make_agent_command(&ctx.root, &agent_id, prompt, &custom_tpl, auto_approve)?;
-                steps.push(("에이전트 작업", c));
+                let full_prompt = compose_agent_prompt(&ctx.root, raw_prompt, req.options.as_ref());
+                let c = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
+                steps.push(("AI 에이전트 영상 연출".into(), c));
             }
             "full-pipeline" => {
-                let prompt = req.prompt.as_deref().unwrap_or(
-                    "input/brief.md, work/media_manifest.json, work/audio_map.json 및 work/sheets/ 를 확인해서 감성 회고영상 video-engine/src/data/timeline.json 을 완성해줘.",
-                );
-                steps.push(("1/5 미디어 인덱싱", self_step(&["index-media"])));
-                if !list_dir_files(&ctx.root.join("input/bgm")).is_empty() {
-                    steps.push(("2/5 BGM 비트 분석", self_step(&["analyze-audio", "--sync-public"])));
+                if list_dir_files(&ctx.root.join("input/media")).is_empty() {
+                    anyhow::bail!("먼저 좌측 '사진·영상' 탭에 회고 영상에 쓸 사진을 올려주세요.");
                 }
-                let c = make_agent_command(&ctx.root, &agent_id, prompt, &custom_tpl, auto_approve)?;
-                steps.push(("3/5 AI 에이전트 연출", c));
-                steps.push(("4/5 타임라인 검증", self_step(&["validate"])));
-                steps.push(("5/5 720p 드래프트 렌더링", self_step(&["render", "--mode", "draft"])));
+                let raw_prompt = req.prompt.as_deref().unwrap_or(
+                    "input/brief.md 와 사진/음악 분석 결과를 바탕으로 감성적인 회고 영상을 구성해주세요.",
+                );
+                let full_prompt = compose_agent_prompt(&ctx.root, raw_prompt, req.options.as_ref());
+                steps.push(("1/5 사진·영상 정리".into(), self_step(vec!["index-media".into()])));
+                if !list_dir_files(&ctx.root.join("input/bgm")).is_empty() {
+                    steps.push(("2/5 배경음악 박자 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                }
+                let c = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
+                steps.push(("3/5 AI 영상 구성 연출".into(), c));
+                steps.push(("4/5 영상 구성 검증".into(), self_step(vec!["validate".into()])));
+                let out_path = build_output_file_path(&ctx.root, "draft_recap.mp4", true);
+                steps.push((
+                    "5/5 720p 미리보기 영상 생성".into(),
+                    self_step(vec![
+                        "render".into(),
+                        "--mode".into(),
+                        "draft".into(),
+                        "--out".into(),
+                        out_path.to_string_lossy().to_string(),
+                    ]),
+                ));
             }
             other => anyhow::bail!("지원하지 않는 작업 타입: {}", other),
         }
@@ -1021,7 +1675,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
 
     if let Err(e) = build_result {
         let mut st = ctx.jobs.lock().unwrap();
-        st.push_log("err", &format!("[ERROR] {}", e));
+        st.push_log("err", &format!("[안내] {}", e));
         final_status = "failed".to_string();
         final_code = Some(-1);
     } else {
@@ -1034,7 +1688,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 ctx.jobs
                     .lock()
                     .unwrap()
-                    .push_log("info", &format!("--- [단계 시작] {} ---", step_name));
+                    .push_log("info", &format!("--- [진행 중] {} ---", step_name));
             }
             match spawn_and_stream_command(cmd, &ctx) {
                 Ok(0) => {
@@ -1049,7 +1703,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         final_status = "failed".to_string();
                         ctx.jobs.lock().unwrap().push_log(
                             "err",
-                            &format!("[ERROR] '{}' 단계가 종료 코드 {} 로 실패했습니다.", step_name, code),
+                            &format!("[오류] '{}' 단계가 종료 코드 {} 로 중단되었습니다.", step_name, code),
                         );
                     }
                     break;
@@ -1060,7 +1714,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     ctx.jobs
                         .lock()
                         .unwrap()
-                        .push_log("err", &format!("[ERROR] '{}' 실행 실패: {}", step_name, e));
+                        .push_log("err", &format!("[오류] '{}' 실행 실패: {}", step_name, e));
                     break;
                 }
             }
@@ -1069,7 +1723,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
 
     let mut st = ctx.jobs.lock().unwrap();
     if final_status == "succeeded" {
-        st.push_log("ok", &format!("[OK] 작업 완료: {}", label));
+        st.push_log("ok", &format!("[OK] 완료: {}", label));
     }
     if let Some(rec) = &mut st.current_job {
         if rec.id == job_id {
@@ -1130,8 +1784,142 @@ fn read_json_body<T: for<'de> Deserialize<'de>>(req: &mut Request) -> Result<T> 
     Ok(parsed)
 }
 
+fn check_antigravity_auth_status() -> Value {
+    let loc = resolve_cli("agy").or_else(|| resolve_cli("antigravity"));
+    let Some(cli) = loc else {
+        return json!({
+            "installed": false,
+            "loggedIn": false,
+            "resolvedPath": "",
+            "statusText": "Antigravity CLI (agy) 미설치"
+        });
+    };
+
+    let mut cmd = build_cli_command(&cli, &["login".into(), "--status".into()], Path::new("."));
+    let output = cmd.output();
+    match output {
+        Ok(out) => {
+            let txt = format!(
+                "{} {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let lower = txt.to_ascii_lowercase();
+            let logged_in = out.status.success()
+                && !lower.contains("not logged")
+                && !lower.contains("logged out")
+                && !lower.contains("sign in");
+            json!({
+                "installed": true,
+                "loggedIn": logged_in,
+                "resolvedPath": cli.path,
+                "statusText": if txt.trim().is_empty() {
+                    if logged_in { "Google 계정 로그인됨" } else { "로그인 필요" }.to_string()
+                } else {
+                    txt.trim().to_string()
+                }
+            })
+        }
+        Err(_) => json!({
+            "installed": true,
+            "loggedIn": false,
+            "resolvedPath": cli.path,
+            "statusText": "로그인 상태 확인 필요"
+        }),
+    }
+}
+
+fn generate_via_antigravity(root: &Path, req: &NanoBananaRequest) -> Result<Value> {
+    let loc = resolve_cli("agy")
+        .or_else(|| resolve_cli("antigravity"))
+        .context("Antigravity CLI (agy) 를 찾을 수 없습니다. 설치 후 'Google 계정 로그인' 을 진행하거나 Gemini API 키 방식을 사용하세요.")?;
+
+    let is_cutout = req.target.as_deref() == Some("cutouts");
+    let (dest_dir, scope) = if is_cutout {
+        (root.join("video-engine/public/cutouts"), "cutouts")
+    } else {
+        (root.join("input/media"), "media")
+    };
+    fs::create_dir_all(&dest_dir)?;
+
+    let before_names: std::collections::HashSet<String> = list_dir_files(&dest_dir)
+        .into_iter()
+        .map(|(n, _, _)| n)
+        .collect();
+
+    let ts = now_ms();
+    let transparent = req.transparent.unwrap_or(is_cutout);
+    let ext_pref = if transparent { "png" } else { "png" };
+    let target_name = format!("nb_{}.{}", ts, ext_pref);
+    let dest_file = dest_dir.join(&target_name);
+    let aspect = req.aspect_ratio.as_deref().unwrap_or("16:9");
+
+    let agent_prompt = format!(
+        "Use your built-in Nano Banana 3 image generation tool right now to generate a high-quality image and save it directly to the exact file path `{}`.\n\
+         - Aspect ratio: {}\n\
+         - Background: {}\n\
+         - Prompt: {}\n\
+         Save the generated image file at `{}` cleanly and finish.",
+        dest_file.to_string_lossy(),
+        aspect,
+        if transparent {
+            "TRANSPARENT RGBA PNG background (no checkerboard, isolated subject)"
+        } else {
+            "Clean full bleed background"
+        },
+        req.prompt.trim(),
+        dest_file.to_string_lossy()
+    );
+
+    let mut cmd = build_cli_command(&loc, &["-p".into(), agent_prompt], root);
+    let out = cmd.output().context("Antigravity(agy) 실행에 실패했습니다.")?;
+    if !out.status.success() {
+        let err_txt = String::from_utf8_lossy(&out.stderr);
+        let out_txt = String::from_utf8_lossy(&out.stdout);
+        anyhow::bail!(
+            "Antigravity 이미지 생성 오류 (Pro 요금제 및 Google 로그인 여부를 확인하세요): {} {}",
+            out_txt.trim(),
+            err_txt.trim()
+        );
+    }
+
+    let final_filename = if dest_file.is_file() {
+        target_name
+    } else {
+        // Fallback: detect any newly created image file inside dest_dir or root
+        let mut newest: Option<(String, u64)> = None;
+        for (n, _, mtime) in list_dir_files(&dest_dir) {
+            if !before_names.contains(&n) {
+                if newest.as_ref().map(|(_, m)| mtime > *m).unwrap_or(true) {
+                    newest = Some((n, mtime));
+                }
+            }
+        }
+        newest
+            .map(|(n, _)| n)
+            .context("Antigravity가 완료되었으나 저장된 이미지 파일을 찾지 못했습니다. 'Google 계정 로그인' 상태를 확인해주세요.")?
+    };
+
+    Ok(json!({
+        "ok": true,
+        "filename": final_filename,
+        "target": scope,
+        "model": "antigravity-nano-banana-3",
+        "url": format!("/api/file/{}/{}", scope, urlencoding::encode(&final_filename))
+    }))
+}
+
 fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Value> {
     let settings = load_settings(root);
+    let auth_mode = req
+        .auth_mode
+        .as_deref()
+        .unwrap_or(&settings.nb_auth_mode);
+
+    if auth_mode == "antigravity" {
+        return generate_via_antigravity(root, &req);
+    }
+
     let api_key = req
         .api_key
         .as_deref()
@@ -1144,7 +1932,7 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
         })
         .or_else(|| std::env::var("GEMINI_API_KEY").ok())
         .or_else(|| std::env::var("GOOGLE_API_KEY").ok())
-        .context("Gemini API 키가 설정되지 않았습니다. 'API 키 설정'을 눌러 입력하거나 환경변수 GEMINI_API_KEY를 지정하세요.")?;
+        .context("Gemini API 키가 설정되지 않았습니다. 'API 키 설정'에 입력하거나 상단에서 '안티그래비티 Pro 계정 사용' 을 선택하세요.")?;
 
     let model = req
         .model
@@ -1152,7 +1940,7 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .unwrap_or(if settings.default_model.is_empty() {
-            "gemini-2.5-flash-image"
+            "gemini-nano-banana-3"
         } else {
             &settings.default_model
         })
@@ -1164,13 +1952,26 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
         .unwrap_or("16:9")
         .trim()
         .to_string();
+    let transparent = req.transparent.unwrap_or(false);
+    let image_size = req.image_size.as_deref().unwrap_or("1K").trim();
 
-    let mut gen_cfg = json!({
-        "responseModalities": ["TEXT", "IMAGE"]
-    });
+    let mut image_cfg = serde_json::Map::new();
     if !aspect_ratio.is_empty() {
-        gen_cfg["imageConfig"] = json!({ "aspectRatio": aspect_ratio });
+        image_cfg.insert("aspectRatio".into(), json!(aspect_ratio));
     }
+    if model.contains("nano-banana-3") || model.contains("gemini-3") {
+        if matches!(image_size, "1K" | "2K" | "4K") {
+            image_cfg.insert("imageSize".into(), json!(image_size));
+        }
+        if transparent && model.contains("nano-banana-3") {
+            image_cfg.insert("background".into(), json!("TRANSPARENT"));
+        }
+    }
+
+    let gen_cfg = json!({
+        "responseModalities": ["TEXT", "IMAGE"],
+        "imageConfig": Value::Object(image_cfg)
+    });
 
     let payload = json!({
         "contents": [{ "parts": [{ "text": req.prompt.trim() }] }],
@@ -1179,16 +1980,13 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
 
     let work_dir = root.join("work");
     fs::create_dir_all(&work_dir)?;
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let ts = now_ms();
     let req_tmp = work_dir.join(format!(".nb_req_{}.json", ts));
     fs::write(&req_tmp, serde_json::to_vec(&payload)?)?;
 
     let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-        model, api_key
+        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+        model
     );
 
     let curl_exe = if cfg!(windows) { "curl.exe" } else { "curl" };
@@ -1196,11 +1994,13 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
     cmd.args([
         "-sS",
         "--max-time",
-        "90",
+        "120",
         "-X",
         "POST",
         "-H",
         "Content-Type: application/json",
+        "-H",
+        &format!("x-goog-api-key: {}", api_key),
         "--data-binary",
         &format!("@{}", req_tmp.to_string_lossy()),
         &url,
@@ -1211,10 +2011,7 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
 
     let out = output.context("Gemini API 호출(curl)에 실패했습니다.")?;
     if !out.status.success() {
-        anyhow::bail!(
-            "curl 실행 실패: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        anyhow::bail!("curl 실행 실패: {}", String::from_utf8_lossy(&out.stderr));
     }
 
     let resp_json: Value = serde_json::from_slice(&out.stdout)
@@ -1225,7 +2022,7 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
             .get("message")
             .and_then(|v| v.as_str())
             .unwrap_or("Unknown Gemini API error");
-        anyhow::bail!("Gemini API 오류: {}", msg);
+        anyhow::bail!("Gemini API 오류 ({}): {}", model, msg);
     }
 
     let parts = resp_json
@@ -1278,6 +2075,252 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
         "model": model,
         "url": format!("/api/file/{}/{}", scope, urlencoding::encode(&filename))
     }))
+}
+
+fn search_youtube_bgm(root: &Path, query: &str) -> Result<Vec<Value>> {
+    let cli = resolve_ytdlp(root)
+        .context("yt-dlp 가 설치되어 있지 않습니다. 상단의 'yt-dlp 자동 설치' 버튼을 눌러주세요.")?;
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        bail!("검색어 또는 유튜브 링크를 입력하세요.");
+    }
+    let target = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("ytsearch8:{}", trimmed)
+    };
+
+    let args = vec![
+        "--flat-playlist".to_string(),
+        "--dump-json".to_string(),
+        "--no-warnings".to_string(),
+        "--encoding".to_string(),
+        "utf-8".to_string(),
+        target,
+    ];
+    let mut cmd = build_cli_command(&cli, &args, root);
+    let out = cmd.output().context("yt-dlp 검색 실행 실패")?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        bail!("유튜브 검색 오류: {}", err.trim());
+    }
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut items = Vec::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let title = v
+            .get("title")
+            .and_then(|x| x.as_str())
+            .unwrap_or("제목 없음")
+            .to_string();
+        let channel = v
+            .get("channel")
+            .or_else(|| v.get("uploader"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("YouTube")
+            .to_string();
+        let duration_sec = v.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let url = v
+            .get("webpage_url")
+            .or_else(|| v.get("url"))
+            .and_then(|x| x.as_str())
+            .map(|u| {
+                if u.starts_with("http") {
+                    u.to_string()
+                } else {
+                    format!("https://www.youtube.com/watch?v={}", id)
+                }
+            })
+            .unwrap_or_else(|| format!("https://www.youtube.com/watch?v={}", id));
+        let thumb = v
+            .get("thumbnail")
+            .and_then(|x| x.as_str())
+            .or_else(|| {
+                v.get("thumbnails")
+                    .and_then(|t| t.as_array())
+                    .and_then(|a| a.last())
+                    .and_then(|o| o.get("url"))
+                    .and_then(|u| u.as_str())
+            })
+            .map(String::from)
+            .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", id));
+
+        items.push(json!({
+            "id": id,
+            "title": title,
+            "channel": channel,
+            "durationSec": duration_sec,
+            "thumbnail": thumb,
+            "url": url
+        }));
+    }
+    Ok(items)
+}
+
+fn download_youtube_bgm(ctx: &Arc<SharedCtx>, url: &str) -> Result<Value> {
+    let cli = resolve_ytdlp(&ctx.root)
+        .context("yt-dlp 가 설치되어 있지 않습니다. 'yt-dlp 자동 설치' 버튼을 눌러주세요.")?;
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        bail!("유튜브 URL을 입력하세요.");
+    }
+    let bgm_dir = ctx.root.join("input/bgm");
+    fs::create_dir_all(&bgm_dir)?;
+
+    let before: std::collections::HashSet<String> = list_dir_files(&bgm_dir)
+        .into_iter()
+        .map(|(n, _, _)| n)
+        .collect();
+
+    let has_ff = resolve_cli("ffmpeg").is_some();
+    let template = bgm_dir
+        .join("%(title).70s [%(id)s].%(ext)s")
+        .to_string_lossy()
+        .to_string();
+
+    let mut args = vec![
+        "--no-playlist".to_string(),
+        "--no-warnings".to_string(),
+        "--restrict-filenames".to_string(),
+    ];
+    if has_ff {
+        args.extend([
+            "-x".to_string(),
+            "--audio-format".to_string(),
+            "mp3".to_string(),
+            "--audio-quality".to_string(),
+            "0".to_string(),
+        ]);
+    } else {
+        args.extend(["-f".to_string(), "bestaudio[ext=m4a]/bestaudio".to_string()]);
+    }
+    args.extend(["-o".to_string(), template, trimmed.to_string()]);
+
+    ctx.jobs
+        .lock()
+        .unwrap()
+        .push_log("info", &format!("[유튜브 BGM] 다운로드 중: {}", trimmed));
+
+    let mut cmd = build_cli_command(&cli, &args, &ctx.root);
+    let out = cmd.output().context("yt-dlp 다운로드 실행 실패")?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        bail!("유튜브 오디오 추출 실패: {}", err.trim());
+    }
+
+    let mut newest: Option<(String, u64)> = None;
+    for (name, _, mtime) in list_dir_files(&bgm_dir) {
+        if !before.contains(&name) {
+            if newest.as_ref().map(|(_, m)| mtime > *m).unwrap_or(true) {
+                newest = Some((name, mtime));
+            }
+        }
+    }
+    let filename = newest
+        .map(|(n, _)| n)
+        .context("다운로드된 오디오 파일을 찾지 못했습니다 (이미 같은 파일이 존재하거나 지원 포맷이 아닙니다).")?;
+
+    let mut settings = load_settings(&ctx.root);
+    if !settings.bgm_playlist.contains(&filename) {
+        settings.bgm_playlist.push(filename.clone());
+        let _ = save_settings(&ctx.root, &settings);
+    }
+
+    // Automatically run playlist sync/analyze cleanly
+    let ordered: Vec<PathBuf> = settings
+        .bgm_playlist
+        .iter()
+        .map(|n| bgm_dir.join(n))
+        .filter(|p| p.is_file())
+        .collect();
+    if !ordered.is_empty() {
+        let _ = run_analyze_playlist(&ctx.root, &ordered, None, true, false, "medium");
+    }
+
+    ctx.jobs
+        .lock()
+        .unwrap()
+        .push_log("ok", &format!("[OK] 유튜브 BGM 추가 및 박자 분석 완료: {}", filename));
+
+    Ok(json!({
+        "ok": true,
+        "filename": filename,
+        "url": format!("/api/file/bgm/{}", urlencoding::encode(&filename))
+    }))
+}
+
+fn install_ytdlp(root: &Path) -> Result<String> {
+    let bin_dir = root.join("bin");
+    fs::create_dir_all(&bin_dir)?;
+    let (dl_url, dest) = if cfg!(windows) {
+        (
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+            bin_dir.join("yt-dlp.exe"),
+        )
+    } else {
+        (
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
+            bin_dir.join("yt-dlp"),
+        )
+    };
+
+    let curl_exe = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let mut cmd = Command::new(curl_exe);
+    cmd.args([
+        "-fSL",
+        "--max-time",
+        "120",
+        "-o",
+        &dest.to_string_lossy(),
+        dl_url,
+    ]);
+    configure_no_window(&mut cmd);
+    let out = cmd.output().context("curl 다운로드 실행 실패")?;
+    if !out.status.success() {
+        let _ = fs::remove_file(&dest);
+        bail!("yt-dlp 다운로드 실패: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = fs::metadata(&dest) {
+            let mut perms = meta.permissions();
+            perms.set_mode(0o755);
+            let _ = fs::set_permissions(&dest, perms);
+        }
+    }
+
+    Ok(dest.to_string_lossy().to_string())
+}
+
+fn pick_output_folder_native() -> Value {
+    if cfg!(windows) {
+        let ps_script = "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; \
+                         $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
+                         $d.Description = '완성된 회고 영상을 저장할 폴더를 선택하세요'; \
+                         $d.ShowNewFolderButton = $true; \
+                         if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }";
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-STA", "-Command", ps_script]);
+        configure_no_window(&mut cmd);
+        if let Ok(out) = cmd.output() {
+            let selected = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !selected.is_empty() {
+                return json!({ "ok": true, "path": selected });
+            }
+            return json!({ "ok": false, "cancelled": true });
+        }
+    }
+    json!({
+        "ok": false,
+        "unsupported": true,
+        "error": "현재 환경에서는 경로를 직접 입력해 저장 위치를 설정할 수 있습니다."
+    })
 }
 
 fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
@@ -1344,10 +2387,11 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 let base = match scope {
                     "media" => Some(ctx.root.join("input/media")),
                     "bgm" => Some(ctx.root.join("input/bgm")),
-                    "outputs" => Some(ctx.root.join("out")),
+                    "outputs" => Some(resolve_output_dir(&ctx.root)),
                     "sheets" => Some(ctx.root.join("work/sheets")),
                     "cutouts" => Some(ctx.root.join("video-engine/public/cutouts")),
                     "public-media" => Some(ctx.root.join("video-engine/public/media")),
+                    "public-bgm" => Some(ctx.root.join("video-engine/public/bgm")),
                     "work" => Some(ctx.root.join("work")),
                     _ => None,
                 };
@@ -1365,21 +2409,28 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.0.0" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.1.0" }))
         }
         (Method::Get, "/api/status") => {
+            let settings = ensure_default_project(&ctx.root);
+            let out_dir = resolve_output_dir(&ctx.root);
             let media_count = list_dir_files(&ctx.root.join("input/media")).len();
             let bgm_count = list_dir_files(&ctx.root.join("input/bgm")).len();
-            let out_count = list_dir_files(&ctx.root.join("out")).len();
+            let out_count = list_dir_files(&out_dir).len();
             let sheet_count = list_dir_files(&ctx.root.join("work/sheets")).len();
             let cutout_count = list_dir_files(&ctx.root.join("video-engine/public/cutouts")).len();
             let active_job = ctx.jobs.lock().unwrap().snapshot();
+            let active_meta = collect_active_project_meta(&ctx.root, &settings.active_project_id, None);
             json_resp(
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.0.0",
+                    "version": "2.1.0",
                     "workspaceRoot": ctx.root.to_string_lossy(),
+                    "outputDir": out_dir.to_string_lossy(),
+                    "outputName": settings.output_name,
+                    "activeProjectId": settings.active_project_id,
+                    "activeProjectName": active_meta.name,
                     "hasBrief": ctx.root.join("input/brief.md").is_file(),
                     "mediaCount": media_count,
                     "bgmCount": bgm_count,
@@ -1390,12 +2441,165 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "cutoutCount": cutout_count,
                     "gpuName": detect_gpu_name(),
                     "hasFfmpeg": resolve_cli("ffmpeg").is_some(),
+                    "hasYtdlp": resolve_ytdlp(&ctx.root).is_some(),
                     "hasNode": resolve_cli("node").is_some() && ctx.root.join("video-engine/node_modules").is_dir(),
                     "activeJob": active_job
                 }),
             )
         }
         (Method::Get, "/api/agents") => json_resp(200, json!({ "agents": list_agents() })),
+        (Method::Get, "/api/projects") => {
+            let (active_id, list) = list_all_projects(&ctx.root);
+            json_resp(200, json!({ "activeId": active_id, "projects": list }))
+        }
+        (Method::Post, "/api/projects/create") => {
+            let is_running = ctx.jobs.lock().unwrap().current_job.as_ref().map(|j| j.status == "running").unwrap_or(false);
+            if is_running {
+                err_resp(409, "작업이 실행 중일 때는 새 프로젝트를 만들 수 없습니다.")
+            } else {
+                match read_json_body::<ProjectCreateRequest>(&mut req) {
+                    Ok(body) => {
+                        let name = body.name.trim();
+                        if name.is_empty() {
+                            err_resp(400, "프로젝트 이름을 입력하세요.")
+                        } else {
+                            let mut settings = ensure_default_project(&ctx.root);
+                            stash_active_project(&ctx.root, &settings.active_project_id);
+                            clear_active_project_workspace(&ctx.root);
+
+                            let new_id = format!("p_{}", now_ms());
+                            let theme = body.theme.unwrap_or_else(|| "warm-retreat".to_string());
+                            let brief = BriefData {
+                                title: name.to_string(),
+                                theme: theme.clone(),
+                                audio_mode: "duck".to_string(),
+                                target_duration_sec: body.target_duration_sec,
+                                ..Default::default()
+                            };
+                            let _ = fs::create_dir_all(ctx.root.join("input/media"));
+                            let _ = fs::create_dir_all(ctx.root.join("input/bgm"));
+                            let _ = fs::write(ctx.root.join("input/brief.md"), serialize_brief(&brief));
+
+                            settings.active_project_id = new_id.clone();
+                            settings.bgm_playlist.clear();
+                            settings.output_name = sanitize_filename(name).unwrap_or_default();
+                            settings.target_duration_sec = body.target_duration_sec;
+                            let _ = save_settings(&ctx.root, &settings);
+
+                            let p_dir = ctx.root.join("projects").join(&new_id);
+                            let _ = fs::create_dir_all(&p_dir);
+                            let meta = collect_active_project_meta(&ctx.root, &new_id, Some(name.to_string()));
+                            if let Ok(txt) = serde_json::to_string_pretty(&meta) {
+                                let _ = fs::write(p_dir.join("project.json"), txt);
+                            }
+                            json_resp(200, json!({ "ok": true, "project": meta }))
+                        }
+                    }
+                    Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+                }
+            }
+        }
+        (Method::Post, "/api/projects/switch") => {
+            let is_running = ctx.jobs.lock().unwrap().current_job.as_ref().map(|j| j.status == "running").unwrap_or(false);
+            if is_running {
+                err_resp(409, "작업이 실행 중일 때는 프로젝트를 전환할 수 없습니다.")
+            } else {
+                match read_json_body::<Value>(&mut req) {
+                    Ok(v) => {
+                        let Some(target_id) = v.get("id").and_then(|x| x.as_str()).and_then(sanitize_project_id) else {
+                            let _ = req.respond(err_resp(400, "유효한 프로젝트 ID가 아닙니다."));
+                            return;
+                        };
+                        let settings = ensure_default_project(&ctx.root);
+                        if settings.active_project_id == target_id {
+                            let meta = collect_active_project_meta(&ctx.root, &target_id, None);
+                            let _ = req.respond(json_resp(200, json!({ "ok": true, "project": meta })));
+                            return;
+                        }
+                        stash_active_project(&ctx.root, &settings.active_project_id);
+                        match restore_project(&ctx.root, &target_id) {
+                            Ok(meta) => json_resp(200, json!({ "ok": true, "project": meta })),
+                            Err(e) => {
+                                // Rollback restore of previous active project cleanly
+                                let _ = restore_project(&ctx.root, &settings.active_project_id);
+                                err_resp(404, &e.to_string())
+                            }
+                        }
+                    }
+                    Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+                }
+            }
+        }
+        (Method::Post, "/api/projects/rename") => match read_json_body::<Value>(&mut req) {
+            Ok(v) => {
+                let id = v.get("id").and_then(|x| x.as_str()).and_then(sanitize_project_id);
+                let name = v.get("name").and_then(|x| x.as_str()).map(|s| s.trim().to_string()).unwrap_or_default();
+                if let (Some(pid), false) = (id, name.is_empty()) {
+                    let meta_path = ctx.root.join("projects").join(&pid).join("project.json");
+                    let mut meta: ProjectMeta = fs::read_to_string(&meta_path)
+                        .ok()
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_else(|| collect_active_project_meta(&ctx.root, &pid, Some(name.clone())));
+                    meta.name = name;
+                    meta.updated_at_ms = now_ms();
+                    let _ = fs::write(&meta_path, serde_json::to_string_pretty(&meta).unwrap_or_default());
+                    json_resp(200, json!({ "ok": true, "project": meta }))
+                } else {
+                    err_resp(400, "유효한 프로젝트 ID와 이름을 입력하세요.")
+                }
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
+        (Method::Delete, p) if p.starts_with("/api/projects/") => {
+            let is_running = ctx.jobs.lock().unwrap().current_job.as_ref().map(|j| j.status == "running").unwrap_or(false);
+            if is_running {
+                err_resp(409, "작업이 실행 중일 때는 프로젝트를 삭제할 수 없습니다.")
+            } else {
+                let raw_id = &p["/api/projects/".len()..];
+                let Some(pid) = sanitize_project_id(raw_id) else {
+                    let _ = req.respond(err_resp(400, "Invalid project ID"));
+                    return;
+                };
+                let mut settings = ensure_default_project(&ctx.root);
+                let target_dir = ctx.root.join("projects").join(&pid);
+                if target_dir.is_dir() {
+                    let _ = fs::remove_dir_all(&target_dir);
+                }
+                if settings.active_project_id == pid {
+                    clear_active_project_workspace(&ctx.root);
+                    let next_existing = fs::read_dir(ctx.root.join("projects"))
+                        .ok()
+                        .and_then(|rd| {
+                            rd.flatten()
+                                .find(|e| e.path().is_dir())
+                                .map(|e| e.file_name().to_string_lossy().to_string())
+                        });
+                    if let Some(next_id) = next_existing {
+                        let _ = restore_project(&ctx.root, &next_id);
+                    } else {
+                        let fresh_id = "default".to_string();
+                        settings.active_project_id = fresh_id.clone();
+                        settings.bgm_playlist.clear();
+                        settings.target_duration_sec = None;
+                        settings.output_name.clear();
+                        let _ = save_settings(&ctx.root, &settings);
+                        let _ = fs::create_dir_all(ctx.root.join("input/media"));
+                        let _ = fs::create_dir_all(ctx.root.join("input/bgm"));
+                        let _ = fs::write(
+                            ctx.root.join("input/brief.md"),
+                            serialize_brief(&BriefData {
+                                title: "새 회고 프로젝트".into(),
+                                theme: "warm-retreat".into(),
+                                audio_mode: "duck".into(),
+                                ..Default::default()
+                            }),
+                        );
+                        ensure_default_project(&ctx.root);
+                    }
+                }
+                json_resp(200, json!({ "ok": true }))
+            }
+        }
         (Method::Get, "/api/brief") => {
             let b = parse_brief(&ctx.root);
             json_resp(200, serde_json::to_value(b).unwrap_or_default())
@@ -1412,11 +2616,37 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 if let Some(v) = patch.opening_text { cur.opening_text = v; }
                 if let Some(v) = patch.ending_text { cur.ending_text = v; }
                 if let Some(v) = patch.key_scenes { cur.key_scenes = v; }
+                let had_audio_note = patch.audio_note.is_some();
                 if let Some(v) = patch.audio_note { cur.audio_note = v; }
+                if let Some(v) = patch.audio_mode {
+                    cur.audio_mode = v;
+                    if !had_audio_note {
+                        cur.audio_note = String::new();
+                    }
+                }
+                if let Some(td) = patch.target_duration_sec {
+                    if td.is_null() {
+                        cur.target_duration_sec = None;
+                    } else if let Some(n) = td.as_f64() {
+                        cur.target_duration_sec = if n >= 5.0 { Some(n) } else { None };
+                    }
+                    let mut settings = load_settings(&ctx.root);
+                    settings.target_duration_sec = cur.target_duration_sec;
+                    let _ = save_settings(&ctx.root, &settings);
+                }
+
                 let md = serialize_brief(&cur);
                 let _ = fs::create_dir_all(ctx.root.join("input"));
                 match fs::write(ctx.root.join("input/brief.md"), md) {
-                    Ok(_) => json_resp(200, json!({ "ok": true })),
+                    Ok(_) => {
+                        let settings = load_settings(&ctx.root);
+                        let p_dir = ctx.root.join("projects").join(&settings.active_project_id);
+                        if p_dir.is_dir() {
+                            let meta = collect_active_project_meta(&ctx.root, &settings.active_project_id, None);
+                            let _ = fs::write(p_dir.join("project.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
+                        }
+                        json_resp(200, json!({ "ok": true }))
+                    }
                     Err(e) => err_resp(500, &format!("Failed writing brief.md: {}", e)),
                 }
             }
@@ -1448,7 +2678,62 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 .collect();
             json_resp(200, json!({ "files": files }))
         }
+        (Method::Get, "/api/public-media") => {
+            let files: Vec<Value> = list_dir_files(&ctx.root.join("video-engine/public/media"))
+                .into_iter()
+                .filter_map(|(name, size, _)| {
+                    let ext = Path::new(&name)
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let kind = if is_video_ext(&ext) {
+                        "video"
+                    } else if is_image_ext(&ext) {
+                        "image"
+                    } else {
+                        return None;
+                    };
+                    Some(json!({
+                        "name": name,
+                        "src": format!("media/{}", name),
+                        "sizeBytes": size,
+                        "kind": kind,
+                        "url": format!("/api/file/public-media/{}", urlencoding::encode(&name))
+                    }))
+                })
+                .collect();
+            json_resp(200, json!({ "files": files }))
+        }
         (Method::Post, "/api/upload/media") => handle_upload(&mut req, &ctx.root.join("input/media")),
+        (Method::Post, "/api/media/bulk-delete") => match read_json_body::<BulkDeleteRequest>(&mut req) {
+            Ok(body) => {
+                let dir = ctx.root.join("input/media");
+                let mut deleted = 0usize;
+                if body.delete_all {
+                    for (name, _, _) in list_dir_files(&dir) {
+                        if fs::remove_file(dir.join(&name)).is_ok() {
+                            deleted += 1;
+                        }
+                    }
+                } else {
+                    for raw in body.names {
+                        if let Some(name) = sanitize_filename(&raw) {
+                            if fs::remove_file(dir.join(&name)).is_ok() {
+                                deleted += 1;
+                            }
+                        }
+                    }
+                }
+                if list_dir_files(&dir).is_empty() {
+                    clear_dir_non_hidden(&ctx.root.join("video-engine/public/media"));
+                    clear_dir_non_hidden(&ctx.root.join("work/sheets"));
+                    let _ = fs::remove_file(ctx.root.join("work/media_manifest.json"));
+                }
+                json_resp(200, json!({ "ok": true, "deleted": deleted }))
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
         (Method::Delete, p) if p.starts_with("/api/media/") => {
             let raw_name = &p["/api/media/".len()..];
             let dec = urlencoding::decode(raw_name).map(|s| s.into_owned()).unwrap_or_default();
@@ -1463,7 +2748,8 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             }
         }
         (Method::Get, "/api/bgm") => {
-            let files: Vec<Value> = list_dir_files(&ctx.root.join("input/bgm"))
+            let settings = load_settings(&ctx.root);
+            let raw_files: Vec<(String, u64)> = list_dir_files(&ctx.root.join("input/bgm"))
                 .into_iter()
                 .filter_map(|(name, size, _)| {
                     let ext = Path::new(&name)
@@ -1471,26 +2757,153 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         .and_then(|s| s.to_str())
                         .unwrap_or("")
                         .to_ascii_lowercase();
-                    if !is_audio_ext(&ext) {
-                        return None;
+                    if is_audio_ext(&ext) {
+                        Some((name, size))
+                    } else {
+                        None
                     }
-                    Some(json!({
-                        "name": name,
-                        "sizeBytes": size,
-                        "url": format!("/api/file/bgm/{}", urlencoding::encode(&name))
-                    }))
                 })
                 .collect();
-            json_resp(200, json!({ "files": files }))
+
+            let mut playlist: Vec<String> = settings
+                .bgm_playlist
+                .into_iter()
+                .filter(|n| raw_files.iter().any(|(f, _)| f == n))
+                .collect();
+            if playlist.is_empty() && !raw_files.is_empty() {
+                playlist.push(raw_files[0].0.clone());
+            }
+
+            let files: Vec<Value> = raw_files
+                .iter()
+                .map(|(name, size)| {
+                    let pos = playlist.iter().position(|x| x == name);
+                    json!({
+                        "name": name,
+                        "sizeBytes": size,
+                        "selected": pos.is_some(),
+                        "order": pos.map(|i| i + 1),
+                        "url": format!("/api/file/bgm/{}", urlencoding::encode(name))
+                    })
+                })
+                .collect();
+            let ytdlp = resolve_ytdlp(&ctx.root);
+            json_resp(
+                200,
+                json!({
+                    "files": files,
+                    "playlist": playlist,
+                    "ytdlpInstalled": ytdlp.is_some(),
+                    "ytdlpPath": ytdlp.map(|y| y.path).unwrap_or_default()
+                }),
+            )
         }
-        (Method::Post, "/api/upload/bgm") => handle_upload(&mut req, &ctx.root.join("input/bgm")),
+        (Method::Post, "/api/bgm/playlist") => match read_json_body::<PlaylistUpdateRequest>(&mut req) {
+            Ok(body) => {
+                let bgm_dir = ctx.root.join("input/bgm");
+                let cleaned: Vec<String> = body
+                    .playlist
+                    .into_iter()
+                    .filter_map(|n| sanitize_filename(&n))
+                    .filter(|n| bgm_dir.join(n).is_file())
+                    .collect();
+
+                let mut settings = load_settings(&ctx.root);
+                settings.bgm_playlist = cleaned.clone();
+                let _ = save_settings(&ctx.root, &settings);
+
+                if cleaned.is_empty() {
+                    clear_dir_non_hidden(&ctx.root.join("video-engine/public/bgm"));
+                    let _ = fs::remove_file(ctx.root.join("work/audio_map.json"));
+                    json_resp(200, json!({ "ok": true, "playlist": cleaned, "audioMap": Value::Null }))
+                } else {
+                    let paths: Vec<PathBuf> = cleaned.iter().map(|n| bgm_dir.join(n)).collect();
+                    match run_analyze_playlist(&ctx.root, &paths, None, true, false, "medium") {
+                        Ok(amap) => json_resp(
+                            200,
+                            json!({
+                                "ok": true,
+                                "playlist": cleaned,
+                                "audioMap": serde_json::to_value(amap).unwrap_or_default()
+                            }),
+                        ),
+                        Err(e) => err_resp(500, &format!("배경음악 적용 실패: {}", e)),
+                    }
+                }
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
+        (Method::Post, "/api/bgm/bulk-delete") => match read_json_body::<BulkDeleteRequest>(&mut req) {
+            Ok(body) => {
+                let dir = ctx.root.join("input/bgm");
+                let mut deleted = 0usize;
+                if body.delete_all {
+                    for (name, _, _) in list_dir_files(&dir) {
+                        if fs::remove_file(dir.join(&name)).is_ok() {
+                            deleted += 1;
+                        }
+                    }
+                } else {
+                    for raw in body.names {
+                        if let Some(name) = sanitize_filename(&raw) {
+                            if fs::remove_file(dir.join(&name)).is_ok() {
+                                deleted += 1;
+                            }
+                        }
+                    }
+                }
+                let mut settings = load_settings(&ctx.root);
+                settings.bgm_playlist.retain(|n| dir.join(n).is_file());
+                let _ = save_settings(&ctx.root, &settings);
+
+                if list_dir_files(&dir).is_empty() {
+                    clear_dir_non_hidden(&ctx.root.join("video-engine/public/bgm"));
+                    let _ = fs::remove_file(ctx.root.join("work/audio_map.json"));
+                }
+                json_resp(200, json!({ "ok": true, "deleted": deleted }))
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
+        (Method::Post, "/api/bgm/youtube-search") => match read_json_body::<Value>(&mut req) {
+            Ok(v) => {
+                let query = v.get("query").and_then(|x| x.as_str()).unwrap_or("");
+                match search_youtube_bgm(&ctx.root, query) {
+                    Ok(results) => json_resp(200, json!({ "ok": true, "results": results })),
+                    Err(e) => err_resp(400, &e.to_string()),
+                }
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
+        (Method::Post, "/api/bgm/youtube-download") => match read_json_body::<Value>(&mut req) {
+            Ok(v) => {
+                let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("");
+                match download_youtube_bgm(ctx, url) {
+                    Ok(res) => json_resp(200, res),
+                    Err(e) => err_resp(400, &e.to_string()),
+                }
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
+        (Method::Post, "/api/tools/install-ytdlp") => match install_ytdlp(&ctx.root) {
+            Ok(path) => json_resp(200, json!({ "ok": true, "path": path })),
+            Err(e) => err_resp(500, &e.to_string()),
+        },
+        (Method::Post, "/api/upload/bgm") => {
+            let res = handle_upload(&mut req, &ctx.root.join("input/bgm"));
+            res
+        }
         (Method::Delete, p) if p.starts_with("/api/bgm/") => {
             let raw_name = &p["/api/bgm/".len()..];
             let dec = urlencoding::decode(raw_name).map(|s| s.into_owned()).unwrap_or_default();
             if let Some(name) = sanitize_filename(&dec) {
                 let target = ctx.root.join("input/bgm").join(&name);
                 match fs::remove_file(&target) {
-                    Ok(_) => json_resp(200, json!({ "ok": true })),
+                    Ok(_) => {
+                        let mut settings = load_settings(&ctx.root);
+                        settings.bgm_playlist.retain(|x| x != &name);
+                        let _ = save_settings(&ctx.root, &settings);
+                        json_resp(200, json!({ "ok": true }))
+                    }
                     Err(e) => err_resp(404, &format!("Delete failed: {}", e)),
                 }
             } else {
@@ -1524,7 +2937,8 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             json_resp(200, json!({ "sheets": sheets }))
         }
         (Method::Get, "/api/outputs") => {
-            let mut rows = list_dir_files(&ctx.root.join("out"));
+            let out_dir = resolve_output_dir(&ctx.root);
+            let mut rows = list_dir_files(&out_dir);
             rows.sort_by(|a, b| b.2.cmp(&a.2));
             let files: Vec<Value> = rows
                 .into_iter()
@@ -1550,8 +2964,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     }))
                 })
                 .collect();
-            json_resp(200, json!({ "files": files }))
+            json_resp(200, json!({ "outputDir": out_dir.to_string_lossy(), "files": files }))
         }
+        (Method::Post, "/api/pick-folder") => json_resp(200, pick_output_folder_native()),
         (Method::Get, "/api/cutouts") => {
             let files: Vec<Value> = list_dir_files(&ctx.root.join("video-engine/public/cutouts"))
                 .into_iter()
@@ -1630,27 +3045,27 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     .map(|j| j.status == "running")
                     .unwrap_or(false);
                 if is_running {
-                    err_resp(409, "이미 실행 중인 작업이 있습니다. 중지 후 다시 시도하세요.")
+                    err_resp(409, "이미 실행 중인 작업이 있습니다. '중지' 후 다시 시도하세요.")
                 } else {
                     let job_id = st.next_job_id;
                     st.next_job_id += 1;
                     st.stop_requested = false;
                     let label = match job_req.action.as_str() {
-                        "demo" => "데모 생성 & 720p 렌더".to_string(),
-                        "analyze" => "Rust 미디어 + BGM 전체 분석".to_string(),
-                        "index" => "Rust SIMD 미디어 인덱싱".to_string(),
-                        "audio" => "Rust BGM 비트 분석".to_string(),
-                        "validate" => "타임라인 검증".to_string(),
-                        "render-draft" => "720p 드래프트 렌더링".to_string(),
-                        "render-final" => "1080p60 최종 렌더링".to_string(),
-                        "render-still" => "현재 프레임 스틸 캡처".to_string(),
-                        "studio" => "Remotion Studio 실행".to_string(),
-                        "cutout" => format!("RTX 누끼 ({})", job_req.file.as_deref().unwrap_or("")),
+                        "demo" => "데모 생성 & 720p 미리보기".to_string(),
+                        "analyze" => "사진·영상 + 배경음악 정리".to_string(),
+                        "index" => "사진·영상 자동 정리".to_string(),
+                        "audio" => "배경음악 박자 분석".to_string(),
+                        "validate" => "영상 구성 검증".to_string(),
+                        "render-draft" => "빠른 미리보기 (720p)".to_string(),
+                        "render-final" => "고화질 저장 (1080p60)".to_string(),
+                        "render-still" => "현재 화면 사진 저장".to_string(),
+                        "studio" => "고급 타임라인 편집기".to_string(),
+                        "cutout" => format!("배경 제거 ({})", job_req.file.as_deref().unwrap_or("")),
                         "agent" => format!(
-                            "에이전트 실행 ({})",
+                            "AI 에이전트 연출 ({})",
                             job_req.agent_id.as_deref().unwrap_or("agent")
                         ),
-                        "full-pipeline" => "원클릭 전체 자동 제작".to_string(),
+                        "full-pipeline" => "원클릭 자동 제작".to_string(),
                         other => other.to_string(),
                     };
                     st.current_job = Some(JobRecord {
@@ -1679,7 +3094,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             let pid_opt = {
                 let mut st = ctx.jobs.lock().unwrap();
                 st.stop_requested = true;
-                st.push_log("err", "[WARN] 사용자가 작업 중지를 요청했습니다.");
+                st.push_log("err", "[안내] 사용자가 작업 중지를 요청했습니다.");
                 st.active_pid
             };
             if let Some(pid) = pid_opt {
@@ -1735,7 +3150,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         "input" => ctx.root.join("input"),
                         "media" => ctx.root.join("input/media"),
                         "bgm" => ctx.root.join("input/bgm"),
-                        "out" => ctx.root.join("out"),
+                        "out" => resolve_output_dir(&ctx.root),
                         _ => ctx.root.clone(),
                     };
                     let _ = fs::create_dir_all(&dir);
@@ -1761,7 +3176,13 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "apiKeyMasked": mask_key(&s.gemini_api_key),
                     "defaultModel": s.default_model,
                     "customAgentTemplate": s.custom_agent_template,
-                    "preferredAgent": s.preferred_agent
+                    "preferredAgent": s.preferred_agent,
+                    "outputDir": s.output_dir,
+                    "effectiveOutputDir": resolve_output_dir(&ctx.root).to_string_lossy(),
+                    "outputName": s.output_name,
+                    "nbAuthMode": s.nb_auth_mode,
+                    "activeProjectId": s.active_project_id,
+                    "targetDurationSec": s.target_duration_sec
                 }),
             )
         }
@@ -1787,13 +3208,83 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 if let Some(a) = patch.preferred_agent {
                     s.preferred_agent = a;
                 }
+                if let Some(od) = patch.output_dir {
+                    let trimmed = od.trim();
+                    if !trimmed.is_empty() {
+                        fs::create_dir_all(trimmed).ok();
+                    }
+                    s.output_dir = trimmed.to_string();
+                }
+                if let Some(on) = patch.output_name {
+                    s.output_name = on.trim().to_string();
+                }
+                if let Some(am) = patch.nb_auth_mode {
+                    if am == "antigravity" || am == "apikey" {
+                        s.nb_auth_mode = am;
+                    }
+                }
+                if let Some(td) = patch.target_duration_sec {
+                    if td.is_null() {
+                        s.target_duration_sec = None;
+                    } else if let Some(n) = td.as_f64() {
+                        s.target_duration_sec = if n >= 5.0 { Some(n) } else { None };
+                    }
+                }
                 match save_settings(&ctx.root, &s) {
-                    Ok(_) => json_resp(200, json!({ "ok": true })),
+                    Ok(_) => json_resp(
+                        200,
+                        json!({
+                            "ok": true,
+                            "effectiveOutputDir": resolve_output_dir(&ctx.root).to_string_lossy()
+                        }),
+                    ),
                     Err(e) => err_resp(500, &format!("설정 저장 실패: {}", e)),
                 }
             }
             Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
         },
+        (Method::Get, "/api/auth/antigravity-status") => {
+            json_resp(200, check_antigravity_auth_status())
+        }
+        (Method::Post, "/api/auth/antigravity-login") => {
+            let loc = resolve_cli("agy").or_else(|| resolve_cli("antigravity"));
+            match loc {
+                Some(cli) => {
+                    let res = if cfg!(windows) {
+                        Command::new("cmd.exe")
+                            .args([
+                                "/C",
+                                "start",
+                                "Google Antigravity Login",
+                                &cli.path,
+                                "login",
+                            ])
+                            .spawn()
+                    } else {
+                        Command::new(&cli.path).arg("login").spawn()
+                    };
+                    match res {
+                        Ok(_) => json_resp(
+                            200,
+                            json!({
+                                "ok": true,
+                                "message": "브라우저에서 Google 계정 로그인을 완료한 뒤 '상태 새로고침' 버튼을 눌러주세요."
+                            }),
+                        ),
+                        Err(e) => err_resp(500, &format!("Antigravity 로그인 실행 실패: {}", e)),
+                    }
+                }
+                None => err_resp(400, "Antigravity CLI ('agy') 가 PC에 설치되어 있지 않습니다."),
+            }
+        }
+        (Method::Post, "/api/auth/antigravity-logout") => {
+            let loc = resolve_cli("agy").or_else(|| resolve_cli("antigravity"));
+            if let Some(cli) = loc {
+                let mut cmd = build_cli_command(&cli, &["logout".into()], &ctx.root);
+                let _ = cmd.output();
+            }
+            json_resp(200, json!({ "ok": true }))
+        }
         (Method::Post, "/api/nanobanana/generate") => {
             match read_json_body::<NanoBananaRequest>(&mut req) {
                 Ok(nb_req) => match handle_nanobanana_generate(&ctx.root, nb_req) {
@@ -1825,13 +3316,15 @@ fn open_browser_url(url: &str) {
 }
 
 pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
+    ensure_default_project(root);
+
     let bind_addr = format!("127.0.0.1:{}", port);
     let server = Arc::new(
         Server::http(&bind_addr)
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.0 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.1 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {

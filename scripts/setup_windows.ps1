@@ -1,4 +1,4 @@
-# Recap Studio v2.0 Windows 11 + RTX 3060 (12GB) Setup Script
+# Recap Studio v2.1 Windows 11 + RTX 3060 (12GB) Setup Script
 # Run inside recap-studio root:
 #   Set-ExecutionPolicy -Scope Process Bypass
 #   .\scripts\setup_windows.ps1 [-Force]
@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "=== Recap Studio v2.0 Environment Setup (Windows 11 + RTX 3060) ===" -ForegroundColor Cyan
+Write-Host "=== Recap Studio v2.1 Environment Setup (Windows 11 + RTX 3060) ===" -ForegroundColor Cyan
 
 # 1. Check Rust Desktop GUI Launcher & Core Engine
 $rustGui = ".\bin\recap-studio.exe"
@@ -40,6 +40,14 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
     Write-Host "       winget install Gyan.FFmpeg" -ForegroundColor White
 } else {
     Write-Host "[OK] FFmpeg detected." -ForegroundColor Green
+}
+
+# 3b. Check yt-dlp (Optional: YouTube BGM search & audio import)
+if ((Test-Path ".\bin\yt-dlp.exe") -or (Get-Command yt-dlp -ErrorAction SilentlyContinue)) {
+    Write-Host "[OK] yt-dlp detected (YouTube BGM search & import ready)." -ForegroundColor Green
+} else {
+    Write-Host "[INFO] yt-dlp not found yet (optional, needed for YouTube BGM)." -ForegroundColor Cyan
+    Write-Host "       You can 1-click install it inside the GUI (BGM tab) or run: winget install yt-dlp.yt-dlp" -ForegroundColor Gray
 }
 
 # 4. Check NVIDIA GPU (RTX 3060)

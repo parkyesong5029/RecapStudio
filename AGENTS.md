@@ -5,15 +5,15 @@
 
 ---
 
-## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`)
+## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.1.0
 
 Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크톱 GUI 런처) 및 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 기본 사용합니다. (Python 스크립트 `scripts/*.py` 역시 `bin/recap-core` 가 있으면 자동으로 Rust 바이너리에 위임합니다.)
 
-- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — 에이전트(`claude`, `agy`, `codex`, `gemini`) 직접 선택 및 실시간 로그/프리뷰/타임라인/선택적 나노 바나나 3 이미지 생성 제공
-- `recap-core analyze-audio --sync-public`: MP3/WAV/M4A/FLAC/OGG 디코딩 + STFT FFT 비트·에너지·구간 분석 + `.lrc` 파싱
+- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — 에이전트(`claude`, `agy`, `codex`, `gemini`) 직접 선택, Premiere 스타일 프로젝트 전환(`projects/`), 유튜브(`yt-dlp`) 다중 BGM 순서 지정, WYSIWYG 단일 씬 편집, 출력 폴더 지정, `agy login` 기반 공식 나노 바나나 3(`gemini-nano-banana-3`) 지원
+- `recap-core analyze-audio --sync-public`: 다중 BGM 플레이리스트 지원 MP3/WAV/M4A/FLAC/OGG 디코딩 + STFT FFT 비트·에너지·구간 분석 + `timeline.bgmTracks` 자동 동기화
 - `recap-core index-media`: 멀티스레드(Rayon) + SIMD(Lanczos3) 이미지 리사이즈, EXIF 정렬, 동영상 키프레임 추출, 4×3 Contact Sheet 생성
-- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마와 모든 에셋 파일 존재 여부 검증
-- `recap-core render --mode draft|final|still|studio`: `--scale=0.6666666666666666` 기반 720p 초고속 드래프트, 자동 코어 수 병렬(`--concurrency`), Windows RTX GPU 가속(`--nvenc`)
+- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마(`bgmTracks`, `photoLayout` 포함)와 모든 에셋 파일 존재 여부 검증
+- `recap-core render --mode draft|final|still|studio`: Windows에서도 `npx.cmd` 대신 `node` + `@remotion/cli/remotion-cli.js` 직접 실행 및 ANGLE 폴백 지원, `--scale=0.6666666666666666` 기반 720p 초고속 드래프트, RTX GPU 가속(`--nvenc`)
 
 > **로컬 GPU AI 옵션 (Python)**: 인물 누끼(`scripts/cutout.py`) 또는 Whisper 가사 추출(`--transcribe`)이 필요할 때만 Python `.venv` 를 사용합니다.
 
@@ -21,16 +21,17 @@ Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크
 
 ## 2. 폴더 구조 및 데이터 계약 (Folder Contract)
 
-1. `input/brief.md`: 주제, 타이틀, 날짜/장소, 테마 프리셋, 자막 문구, 필수 포함 장면.
+1. `input/brief.md`: 주제, 타이틀, 날짜/장소, 테마 프리셋, 목표 영상 길이(`targetDurationSec` — BGM보다 짧게 설정 가능), 현장음 처리(`audioMode`), 자막 문구, 필수 포함 장면.
 2. `input/media/`: 사용자가 넣은 원본 사진(`.jpg`, `.png`, `.webp`, `.heic`) 및 동영상(`.mp4`, `.mov`, `.mkv`, `.webm`).
-3. `input/bgm/`: 배경음악(`.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`) 및 선택적 가사 파일(`.lrc`).
-4. `work/` *(자동 생성)*:
-   - `work/audio_map.json`: BPM, 비트 타임스탬프(`beatsSec`), 4비트 마디(`downbeatsSec`), 에너지 커브, 곡 구간(`intro`/`verse`/`pre-chorus`/`chorus`/`bridge`/`outro`), 가사 타임스탬프.
+3. `input/bgm/`: 배경음악(`.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, 유튜브 `yt-dlp` 추출곡 포함) 및 선택적 가사 파일(`.lrc`).
+4. `projects/`: Premiere 스타일 멀티 프로젝트 작업공간 보관 폴더.
+5. `work/` *(자동 생성)*:
+   - `work/audio_map.json`: BPM, 비트 타임스탬프(`beatsSec`), 4비트 마디(`downbeatsSec`), `tracks` 목록, 곡 구간(`intro`/`verse`/`pre-chorus`/`chorus`/`bridge`/`outro`).
    - `work/media_manifest.json`: EXIF 시간순 정렬, `dayIndex`(`Day 1`, `Day 2`...), 초점(`focusX`, `focusY`), 해상도/길이 정보.
    - `work/sheets/sheet_*.jpg`: 4×3 라벨링된 연락처 시트(Contact Sheet). 에이전트는 이 이미지를 직접 읽어 장면을 이해합니다(외부 비전 API 키 불필요).
-5. `video-engine/public/`: Remotion `staticFile()`이 직접 접근하는 정규화된 에셋 (`media/`, `cutouts/`, `bgm/`).
-6. `video-engine/src/data/timeline.json`: **최종 영상 설계도**. Zod 스키마(`video-engine/src/schema/timeline.ts`) 및 `recap-core validate` 를 반드시 통과해야 합니다.
-7. `out/`: 렌더링된 최종 MP4 및 확인용 스틸 이미지 출력 폴더.
+6. `video-engine/public/`: Remotion `staticFile()`이 직접 접근하는 정규화된 에셋 (`media/`, `cutouts/`, `bgm/`).
+7. `video-engine/src/data/timeline.json`: **최종 영상 설계도**. 다중 사진 씬(`postcard`, `polaroid-stack`, `notebook-outro`)은 기본적으로 겹치지 않는 `photoLayout: "spread"` 로 배치하며 `recap-core validate` 를 반드시 통과해야 합니다.
+8. `out/`: 기본 렌더링 MP4 출력 폴더 (GUI 저장 바에서 변경 가능).
 
 ---
 

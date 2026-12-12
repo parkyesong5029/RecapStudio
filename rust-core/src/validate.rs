@@ -45,6 +45,7 @@ pub struct TimelineSummary {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub bgm: BgmValidation,
+    pub bgm_tracks: Option<Vec<BgmValidation>>,
     pub scenes: Vec<SceneValidation>,
 }
 
@@ -87,6 +88,11 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
     };
 
     check_asset(&tl.bgm.src, "bgm.src")?;
+    if let Some(tracks) = &tl.bgm_tracks {
+        for (i, tr) in tracks.iter().enumerate() {
+            check_asset(&tr.src, &format!("bgmTracks[{}].src", i))?;
+        }
+    }
 
     let valid_types = [
         "single",

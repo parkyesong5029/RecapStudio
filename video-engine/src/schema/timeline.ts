@@ -51,6 +51,10 @@ export const MediaItemSchema = z.object({
   duckBgm: z.boolean().optional(),
   focusX: z.number().min(0).max(1).optional(),
   focusY: z.number().min(0).max(1).optional(),
+  offsetX: z.number().min(-600).max(600).optional(),
+  offsetY: z.number().min(-400).max(400).optional(),
+  cardScale: z.number().min(0.4).max(1.8).optional(),
+  rotationDeg: z.number().min(-35).max(35).optional(),
   kenBurns: KenBurnsSchema.optional(),
   portraitMode: PortraitModeSchema.optional(),
   label: z.string().optional(),
@@ -127,6 +131,7 @@ export const SceneSchema = z.object({
   transitionIn: TransitionTypeSchema.default('fade'),
   transitionDurationSec: z.number().min(0.1).max(2.5).default(0.7),
   outerFrame: OuterFrameSchema.default('none'),
+  photoLayout: z.enum(['spread', 'overlap']).default('spread').optional(),
   caption: CaptionSchema.optional(),
   titleOverlay: TitleOverlaySchema.optional(),
   overlays: z.array(OverlaySchema).optional(),
@@ -172,6 +177,16 @@ export const BgmConfigSchema = z.object({
   fadeOutSec: z.number().min(0).default(1.8),
 });
 
+export const BgmTrackSchema = z.object({
+  src: z.string().min(1),
+  title: z.string().optional(),
+  startFromSec: z.number().min(0).default(0),
+  durationSec: z.number().positive().optional(),
+  volume: z.number().min(0).max(1).default(0.85),
+});
+
+export type BgmTrack = z.infer<typeof BgmTrackSchema>;
+
 export const TimelineSchema = z.object({
   title: z.string().optional(),
   theme: ThemeIdSchema.default('blue-letter'),
@@ -180,6 +195,7 @@ export const TimelineSchema = z.object({
   height: z.number().int().min(360).max(2160).default(1080),
   showProgressBar: z.boolean().default(true),
   bgm: BgmConfigSchema,
+  bgmTracks: z.array(BgmTrackSchema).optional(),
   beatTimesSec: z.array(z.number()).optional(),
   scenes: z.array(SceneSchema).min(1),
 });

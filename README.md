@@ -1,32 +1,41 @@
-# Recap Studio (`recap-studio`) v2.0
+# Recap Studio (`recap-studio`) v2.1
 
-사진·동영상·BGM과 브리프를 넣으면 **ArtCraft "Craft Anything" 스타일의 데스크톱 워크벤치 GUI**에서 설치된 코딩 에이전트(**Claude Code**, **Antigravity**, **Codex CLI**, **Gemini CLI**, 커스텀 CLI)를 선택해 감성 회고 영상을 자동 제작·수정·렌더링할 수 있는 개인용 스튜디오입니다.
+사진·동영상·BGM과 브리프를 넣으면 **ArtCraft "Craft Anything" 스타일의 데스크톱 워크벤치 GUI**에서 설치된 코딩 에이전트(**Claude Code**, **Antigravity**, **Codex CLI**, **Gemini CLI**, 커스텀 CLI)를 선택해 감성 회고 영상을 자동 제작·시각 편집·렌더링할 수 있는 개인용 스튜디오입니다.
 
 > **핵심 기능 100% 무료(외부 AI 비전/음성 API 키 불필요) + 네이티브 Rust & Remotion 4 유지**  
 > 오디오 디코딩/STFT 비트 분석, EXIF·SIMD 리사이징·Contact Sheet, 스키마 검증, 로컬 데스크톱 GUI HTTP/Range 스트리밍 서버까지 **네이티브 Rust 바이너리(`bin/recap-core.exe`, `bin/recap-studio.exe`)** 로 통합되었습니다.  
-> *(선택 기능으로 탭 3에서 **나노 바나나 3 이미지 스튜디오**를 통한 BYOK Gemini 이미지 생성도 지원합니다.)*
+> *(탭 3 **나노 바나나 3 스튜디오**에서는 Antigravity Pro 이상 Google 로그인 연동 또는 Gemini API 키로 공식 `gemini-nano-banana-3` 투명 PNG/2K·4K 이미지 생성을 지원합니다.)*
 
 ---
 
-## v2.0.0 주요 업그레이드
+## v2.1.0 주요 업그레이드
 
-- **Craft Anything 스타일 데스크톱 GUI (`recap-studio.exe`)**:
-  - 검은 콘솔 창 없이 Microsoft Edge/Chrome standalone 앱 모드로 실행되며, 전용 커스텀 앱 아이콘(`assets/recap_studio.ico`) 적용
-  - **상단 에이전트 선택기**: `Claude Code (claude)`, `Antigravity (agy)`, `Codex CLI (codex)`, `Gemini CLI (gemini)`, `Custom CLI` 설치 자동 감지 및 원클릭 전환
-  - **좌측 입력 레일**: 4종 테마 프리셋 카드(`Blue Letter`, `Warm Retreat`, `Sunny Travel`, `Autumn Memory`)와 함께 `input/brief.md` 편집, 대용량 사진/동영상/BGM 드래그-앤-드롭 업로드, BGM 플레이어 & BPM/구간 시각화
-  - **중앙 스테이지**: HTTP `206` 바이트 레인지 탐색을 지원하는 MP4 프리뷰 플레이어, `timeline.json` 씬 편집기 + `<1ms` Rust 검증, 컨택트 시트 라이트박스, 선택적 **나노 바나나 3 이미지 스튜디오**
-  - **우측 에이전트 워크벤치**: 실시간 스트리밍 콘솔, 원클릭 전체 자동 제작, 감성 자막/비트 템포 퀵 칩, `중지(Stop)` 및 `외부 터미널` 열기
+- **다중 소스·다중 트랙 BGM & 유튜브(`yt-dlp`) 연동**:
+  - 직접 음악 파일 업로드, 유튜브 링크 붙여넣기 추출, 앱 내 유튜브 검색·클릭 선택, 1클릭 `yt-dlp` 설치 배너 제공
+  - 다중 트랙 체크박스 선택 및 재생 순서(`▲`/`▼`) 지정 → Remotion `bgmTracks` 크로스페이드 자동 연결
+- **WYSIWYG 단일 씬 스토리보드 & 겹침 해소(`spread`) 배치**:
+  - 전체 씬 스크롤 대신 **16:9 단일 씬 화면 미리보기 + 클릭 자막/제목 직접 수정 팝오버 + 화살표(`◀`/`▶`)·번호 점프 + 우측 속성 인스펙터** 제공
+  - 엽서(`postcard`), 폴라로이드(`polaroid-stack`), 엔딩 노트(`notebook-outro`)에서 여러 장 사진이 겹쳐 잘리지 않도록 기본 **`spread` 배치**와 사진별 위치/크기/기울기/교체·추가·삭제 슬라이더 제공
+- **Premiere Pro 스타일 프로젝트 관리 & 일괄 삭제**:
+  - 상단 프로젝트 전환 모달(`projects/`)로 행사/여행별 독립 작업공간 생성·전환·이름 변경·삭제, 사진/BGM 체크박스 선택 삭제 및 **모두 비우기** 지원
+- **커스텀 목표 영상 길이 & 저장 위치 설정**:
+  - BGM보다 짧은 원하는 영상 길이(`30초`, `1분`, `1분 30초`, `2분`, `3분` 등) 지정 및 비례 리스케일(`목표 길이 맞춤`), 출력 폴더 직접 선택(`FolderBrowserDialog`)·파일명 지정 지원
+- **쉬운 일반인용 한글 UI & Windows 720p 드래프트 수정**:
+  - 전문 개발 용어 대신 직관적인 체크박스·선택 메뉴로 전면 개선하고, Windows `npx.cmd` quoting/ANGLE 오류를 제거해 `node.exe` + `remotion-cli.js` 직접 실행으로 720p/1080p 렌더링 안정화
+- **Antigravity Pro+ Google 로그인 & 공식 나노 바나나 3 (`gemini-nano-banana-3`)**:
+  - `agy login` 연동으로 API 키 없이 공식 나노 바나나 3 / 네온 바나나 3 사용 가능 (및 BYOK `2K/4K`, 투명 배경 PNG 지원)
 
 ---
 
 ## 1. Windows 11 + RTX 3060 설치 및 업그레이드 방법
 
-### 방법 A: 설치 마법사(`.exe`) 실행 *(v1.0.0 위 덮어쓰기 업그레이드 안전 지원)*
-1. Google Drive에서 **`RecapStudio-Setup-2.0.0.exe`** 를 내려받아 실행합니다. (관리자 권한 불필요)
-2. 기존 v1.0.0이 `C:\Users\<사용자>\AppData\Local\RecapStudio` 에 이미 설치되어 있더라도 **기존 `node_modules`, `.venv`, `input/brief.md`, `input/media`, `input/bgm` 은 그대로 보존**되며 v2.0.0 엔진과 GUI 런처만 깔끔하게 업데이트됩니다.
+### 방법 A: 설치 마법사(`.exe`) 실행 *(v1.0/v2.0 위 덮어쓰기 업그레이드 안전 지원)*
+1. Google Drive에서 **`RecapStudio-Setup-2.1.0.exe`** 를 내려받아 실행합니다. (관리자 권한 불필요)
+2. 기존 버전이 `C:\Users\<사용자>\AppData\Local\RecapStudio` 에 설치되어 있더라도 **기존 `node_modules`, `.venv`, `projects`, `input/brief.md`, `input/media`, `input/bgm` 은 그대로 보존**되며 v2.1.0 엔진과 GUI 런처만 업데이트됩니다.
 3. 최초 설치 시 사전 필수 프로그램:
    - **Node.js 20+** ([nodejs.org](https://nodejs.org/))
    - **FFmpeg** (`winget install Gyan.FFmpeg` — 동영상/HEIC 및 RTX NVENC용)
+   - *(선택)* **yt-dlp** (앱 내 `배경음악` 탭 1클릭 설치 또는 `winget install yt-dlp.yt-dlp` — 유튜브 BGM용)
 4. 설치 완료 후 바탕화면 또는 시작 메뉴의 **`Recap Studio`** 아이콘을 실행하세요!
 
 ### 방법 B: Git 저장소 직접 실행
@@ -42,9 +51,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ### GUI 모드 *(권장)*
 1. 바탕화면 **`Recap Studio`** (또는 `.\bin\recap-studio.exe`) 를 실행합니다.
-2. 상단 바에서 사용할 에이전트(`Claude Code`, `Antigravity` 등)를 선택합니다.
-3. 좌측 **브리프 · 미디어 · BGM** 탭에 여행/교회 행사 자료를 입력·업로드합니다.
-4. 우측 워크벤치에서 **✨ 원클릭 전체 자동 제작** 또는 프롬프트를 입력해 실행하면 분석 → AI 연출 → 검증 → 프리뷰가 자동 완료됩니다.
+2. 상단에서 프로젝트를 고르고 사용할 에이전트(`Claude Code`, `Antigravity` 등)를 선택합니다.
+3. 좌측 **기본 정보 · 사진·영상 · 배경음악** 탭에서 주제/목표 길이와 사진·유튜브 BGM을 넣습니다.
+4. 우측 **AI 영상 제작 도우미**에서 체크박스로 옵션을 고른 뒤 **처음부터 끝까지 자동 제작**을 누르고, **장면 편집 & 사진표**에서 화면을 직접 클릭해 자막·레이아웃을 다듬고 저장합니다.
 
 ### CLI 모드 *(기존 워크플로우 완벽 호환)*
 ```powershell
@@ -68,12 +77,13 @@ recap-studio/
 ├── assets/                          # 앱 .ico 아이콘 & 설치 마법사 비트맵 (Nano Banana 3 기반)
 ├── gui/                             # Vanilla HTML/CSS/JS 스튜디오 UI (바이너리 내장)
 ├── rust-core/                       # Rust 소스 코드 (Cargo 프로젝트)
-├── installer/                       # Windows NSIS v2.0.0 설치 마법사 스크립트
+├── installer/                       # Windows NSIS v2.1.0 설치 마법사 스크립트
 ├── CLAUDE.md / AGENTS.md            # 에이전트 자동 로드 규칙
 ├── .claude/skills/ & .agents/skills/# /recap-maker 스킬
 ├── input/                           # brief.md, media/, bgm/
+├── projects/                        # Premiere 스타일 독립 프로젝트 저장소
 ├── scripts/                         # setup_windows.ps1, GPU cutout.py, Python 폴백
 ├── video-engine/                    # Remotion 4.0 모션 그래픽 엔진
 ├── work/                            # audio_map.json, media_manifest.json, sheets/
-└── out/                             # 렌더링된 MP4 출력
+└── out/                             # 기본 MP4 출력 폴더 (GUI에서 변경 가능)
 ```
