@@ -1,0 +1,279 @@
+import React from 'react';
+import {
+  AbsoluteFill,
+  Audio,
+  Sequence,
+  interpolate,
+  staticFile,
+  useVideoConfig,
+} from 'remotion';
+import type { SceneConfig, TimelineData } from './schema/timeline';
+import { getPalette } from './themes/palettes';
+import { ensureFontsLoaded } from './utils/fonts';
+import { EmotionalCaption } from './components/EmotionalCaption';
+import { OuterFrame } from './components/OuterFrame';
+import { TitleCardOverlay } from './components/TitleCardOverlay';
+import { OverlayLayer } from './components/overlays/OverlayLayer';
+import { TransitionOverlay } from './components/transitions/TransitionOverlay';
+import { CutoutHeroScene } from './components/scenes/CutoutHeroScene';
+import { NotebookOutroScene } from './components/scenes/NotebookOutroScene';
+import { PolaroidStackScene } from './components/scenes/PolaroidStackScene';
+import { PostcardScene } from './components/scenes/PostcardScene';
+import { SingleMediaScene } from './components/scenes/SingleMediaScene';
+import { SplitScreenScene } from './components/scenes/SplitScreenScene';
+
+interface ScheduledScene {
+  scene: SceneConfig;
+  startFrame: number;
+  durationFrames: number;
+  startSec: number;
+  hasDucking: boolean;
+}
+
+const SceneContent: React.FC<{
+  scene: SceneConfig;
+  durationFrames: number;
+  startSec: number;
+  beatTimesSec?: number[];
+  showProgressBar: boolean;
+  palette: ReturnType<typeof getPalette>;
+}> = ({
+  scene,
+  durationFrames,
+  startSec,
+  beatTimesSec,
+  showProgressBar,
+  palette,
+}) => {
+  const { fps } = useVideoConfig();
+
+  const renderBody = () => {
+    switch (scene.type) {
+      case 'single':
+        return (
+          <SingleMediaScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'split':
+        return (
+          <SplitScreenScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'postcard':
+        return (
+          <PostcardScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'polaroid-stack':
+        return (
+          <PolaroidStackScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'cutout-hero':
+        return (
+          <CutoutHeroScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'notebook-outro':
+        return (
+          <NotebookOutroScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
+  // Gentle soft fade-in if transitionIn === 'fade'
+  const fadeFrames = Math.max(6, Math.round(Math.min(0.4, scene.transitionDurationSec) * fps));
+
+  return (
+    <OuterFrame
+      frameStyle={scene.outerFrame}
+      palette={palette}
+      showProgressBar={showProgressBar && scene.type !== 'notebook-outro' && scene.type !== 'postcard'}
+    >
+      <SceneFadeWrapper enabled={scene.transitionIn === 'fade'} fadeFrames={fadeFrames}>
+        {renderBody()}
+        <OverlayLayer
+          overlays={scene.overlays}
+          sceneId={scene.id}
+          sceneStartSec={startSec}
+          sceneDurationFrames={durationFrames}
+          beatTimesSec={beatTimesSec}
+          palette={palette}
+        />
+        {scene.titleOverlay && (
+          <TitleCardOverlay
+            config={scene.titleOverlay}
+            palette={palette}
+            sceneDurationFrames={durationFrames}
+          />
+        )}
+        {scene.caption && (
+          <EmotionalCaption
+            caption={scene.caption}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        )}
+      </SceneFadeWrapper>
+    </OuterFrame>
+  );
+};
+
+const SceneFadeWrapper: React.FC<{
+  enabled: boolean;
+  fadeFrames: number;
+  children: React.ReactNode;
+}> = ({ enabled, fadeFrames, children }) => {
+  // Use simple CSS-free frame opacity interpolation only when fade is enabled
+  if (!enabled) {
+    return <div style={{ position: 'relative', width: '100%', height: '100%' }}>{children}</div>;
+  }
+  return <FadeContainer fadeFrames={fadeFrames}>{children}</FadeContainer>;
+};
+
+import { useCurrentFrame } from 'remotion';
+
+const FadeContainer: React.FC<{ fadeFrames: number; children: React.ReactNode }> = ({
+  fadeFrames,
+  children,
+}) => {
+  const frame = useCurrentFrame();
+  const opacity = interpolate(frame, [0, fadeFrames], [0.15, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%', opacity }}>
+      {children}
+    </div>
+  );
+};
+
+export const RecapComposition: React.FC<TimelineData> = (props) => {
+  ensureFontsLoaded();
+
+  const { fps, durationInFrames } = useVideoConfig();
+  const palette = getPalette(props.theme);
+
+  const scheduled: ScheduledScene[] = [];
+  let cursor = 0;
+  let secCursor = 0;
+
+  for (const scene of props.scenes) {
+    const durFrames = Math.max(1, Math.round(scene.durationSec * fps));
+    const hasDucking = Boolean(
+      scene.media?.duckBgm || scene.leftMedia?.duckBgm || scene.rightMedia?.duckBgm
+    );
+    scheduled.push({
+      scene,
+      startFrame: cursor,
+      durationFrames: durFrames,
+      startSec: secCursor,
+      hasDucking,
+    });
+    cursor += durFrames;
+    secCursor += scene.durationSec;
+  }
+
+  const fadeInFrames = Math.round(props.bgm.fadeInSec * fps);
+  const fadeOutFrames = Math.round(props.bgm.fadeOutSec * fps);
+  const duckRamp = Math.max(4, Math.round(0.35 * fps));
+
+  const bgmVolume = (f: number) => {
+    let mult = 1;
+    if (fadeInFrames > 0 && f < fadeInFrames) {
+      mult *= interpolate(f, [0, fadeInFrames], [0, 1], { extrapolateRight: 'clamp' });
+    }
+    if (fadeOutFrames > 0 && f > durationInFrames - fadeOutFrames) {
+      mult *= interpolate(
+        f,
+        [Math.max(0, durationInFrames - fadeOutFrames), durationInFrames],
+        [1, 0],
+        { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
+      );
+    }
+    for (const s of scheduled) {
+      if (!s.hasDucking) continue;
+      const end = s.startFrame + s.durationFrames;
+      if (f >= s.startFrame - duckRamp && f <= end + duckRamp) {
+        const duckFactor = interpolate(
+          f,
+          [s.startFrame - duckRamp, s.startFrame, end, end + duckRamp],
+          [1, 0.28, 0.28, 1],
+          { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
+        );
+        mult *= duckFactor;
+      }
+    }
+    return props.bgm.volume * mult;
+  };
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: palette.cream }}>
+      <Audio
+        src={staticFile(props.bgm.src)}
+        startFrom={Math.round(props.bgm.startFromSec * fps)}
+        volume={bgmVolume}
+      />
+
+      {scheduled.map((s) => (
+        <Sequence
+          key={s.scene.id}
+          from={s.startFrame}
+          durationInFrames={s.durationFrames}
+        >
+          <SceneContent
+            scene={s.scene}
+            durationFrames={s.durationFrames}
+            startSec={s.startSec}
+            beatTimesSec={props.beatTimesSec}
+            showProgressBar={props.showProgressBar}
+            palette={palette}
+          />
+        </Sequence>
+      ))}
+
+      {/* Transition curtains centered over scene cut boundaries */}
+      {scheduled.map((s, idx) => {
+        if (idx === 0) return null;
+        const tType = s.scene.transitionIn;
+        if (tType === 'none' || tType === 'fade') return null;
+
+        const transFrames = Math.max(8, Math.round(s.scene.transitionDurationSec * fps));
+        const half = Math.floor(transFrames / 2);
+        const fromFrame = Math.max(0, s.startFrame - half);
+
+        return (
+          <Sequence
+            key={`trans-${s.scene.id}`}
+            from={fromFrame}
+            durationInFrames={transFrames}
+          >
+            <TransitionOverlay type={tType} palette={palette} />
+          </Sequence>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};

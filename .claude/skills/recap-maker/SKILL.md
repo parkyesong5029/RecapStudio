@@ -1,0 +1,97 @@
+---
+name: recap-maker
+description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네이티브 Rust 엔진(recap-core)과 Remotion으로 초고속 분석·기획·렌더링·수정합니다.
+---
+
+# Recap Maker 워크플로우
+
+이 스킬이 호출되면 아래 7단계를 순서대로 실행하여 `input/`의 소재를 완성도 높은 감성 회고 영상으로 제작합니다.
+외부 LLM/비전 API 키는 전혀 필요하지 않으며, 오디오/미디어 전처리는 **네이티브 멀티스레드 Rust 엔진(`bin/recap-core`)**, 장면 시각 분석은 에이전트 본인의 이미지 읽기 도구로 수행합니다.
+
+*(OS에 따라 Windows에서는 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 실행하세요.)*
+
+---
+
+## Step 1: 입력 소재 확인 (`input/`)
+
+1. `input/brief.md` 를 읽어 주제, 타이틀, 날짜/장소, 테마 프리셋(`blue-letter` / `warm-retreat` / `sunny-travel` / `autumn-memory`), 특별 문구, 강조 장면을 파악합니다.
+2. `input/media/` 와 `input/bgm/` 폴더에 실제 파일이 들어 있는지 확인합니다.
+3. **반드시 필요한 정보(예: 미디어 파일 0개, BGM 0개, 영상 주제가 아예 비어 있음)가 없는 경우에만** 사용자에게 짧게 질문해 확인한 뒤 진행합니다.
+
+---
+
+## Step 2: BGM 초고속 음악 분석 (`recap-core analyze-audio`)
+
+```bash
+./bin/recap-core analyze-audio --sync-public
+# Windows: .\bin\recap-core.exe analyze-audio --sync-public
+```
+
+- MP3/WAV/M4A/FLAC/OGG 디코딩과 STFT FFT 비트/구간 분석을 밀리초 단위로 완료하고 `work/audio_map.json` 및 `video-engine/public/bgm/` 을 생성합니다.
+- `.lrc` 파일이 없고 보컬/내레이션 가사 타이밍까지 추출하려면 `--transcribe` 플래그를 추가합니다(로컬 `faster-whisper` GPU 실행).
+
+---
+
+## Step 3: 병렬 SIMD 사진·영상 인덱싱 (`recap-core index-media`)
+
+```bash
+./bin/recap-core index-media
+# Windows: .\bin\recap-core.exe index-media
+```
+
+- EXIF 촬영 시각순 정렬(`Day 1`, `Day 2`...), SIMD Lanczos3 리사이징, 초점 좌표(`focusX`, `focusY`), 동영상 키프레임 추출 및 4×3 Contact Sheet(`work/sheets/sheet_*.jpg`) 생성을 병렬 처리합니다.
+
+---
+
+## Step 4: Contact Sheet 및 분석 데이터 직접 시각 확인
+
+- **`work/sheets/sheet_*.jpg` 파일을 전부 이미지 읽기 도구(`Read` / `view_file`)로 직접 열어 시각적으로 확인**합니다.
+- `work/audio_map.json` 과 `work/media_manifest.json` 을 함께 읽어 음악 구간과 미디어 시간 흐름을 매칭합니다.
+
+---
+
+## Step 5: 포인트 컷 인물 누끼 추출 (선택, 1~2컷 권장)
+
+- 강렬한 포인트 씬(`cutout-hero`)을 넣고 싶은 인물/단체 사진이 있고 Python `.venv`가 설치되어 있다면:
+  ```bash
+  python scripts/cutout.py --id P05
+  ```
+- 생성된 `video-engine/public/cutouts/P05_cutout.png` 를 이미지 읽기 도구로 확인합니다.
+
+---
+
+## Step 6: 스토리보드 설계 & `timeline.json` 작성
+
+`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성한 뒤 Rust 초고속 검증을 실행합니다(`npx tsc` 대비 수백 배 빠름):
+
+```bash
+./bin/recap-core validate
+# Windows: .\bin\recap-core.exe validate
+```
+
+---
+
+## Step 7: 스틸 검증 → 최적화 렌더링 (`recap-core render`)
+
+1. **주요 씬 스틸 프레임 3~4장 렌더링 및 시각 검증**:
+   ```bash
+   ./bin/recap-core render --mode still --sec 1.5 --out work/verify_open.png
+   ./bin/recap-core render --mode still --sec 15.0 --out work/verify_mid.png
+   ./bin/recap-core render --mode still --sec 35.0 --out work/verify_chorus.png
+   ```
+2. **초고속 720p 드래프트 또는 Studio 프리뷰**:
+   - `--scale=0.6666666666666666` + 멀티코어 `--concurrency` + `ultrafast` 프리셋으로 레이아웃 잘림 없이 빠르게 확인:
+     ```bash
+     ./bin/recap-core render --mode draft --out out/draft_recap.mp4
+     ```
+   - 실시간 브라우저 탐색: `./bin/recap-core render --mode studio`
+3. **최종 고화질 1080p60 렌더링 (RTX 3060 NVENC 옵션)**:
+   ```bash
+   ./bin/recap-core render --mode final --out out/final_recap.mp4 --nvenc
+   ```
+
+---
+
+## 대화형 수정 (Iterative Editing) 가이드
+
+사용자 피드백을 받으면 `video-engine/src/data/timeline.json` 의 해당 씬만 정밀 수정하고 `./bin/recap-core validate` → `--mode still` → `--mode draft`/`final` 순으로 즉시 반영합니다.

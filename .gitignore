@@ -1,0 +1,34 @@
+# Dependencies & environments
+node_modules/
+video-engine/node_modules/
+.venv/
+__pycache__/
+*.pyc
+rust-core/target/
+
+# Compiled binaries & installers (shipped via GitHub Release & Google Drive)
+bin/recap-core
+bin/recap-core.exe
+dist/
+
+# Generated intermediate & final outputs
+work/
+out/
+video-engine/out/
+
+# Copied/normalized runtime assets (keep folder structure via .gitkeep)
+video-engine/public/media/*
+!video-engine/public/media/.gitkeep
+video-engine/public/cutouts/*
+!video-engine/public/cutouts/.gitkeep
+video-engine/public/bgm/*
+!video-engine/public/bgm/.gitkeep
+input/media/*
+!input/media/.gitkeep
+input/bgm/*
+!input/bgm/.gitkeep
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+desktop.ini

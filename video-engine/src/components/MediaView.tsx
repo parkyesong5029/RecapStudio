@@ -1,0 +1,203 @@
+import React from 'react';
+import {
+  Img,
+  OffthreadVideo,
+  interpolate,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
+import type { MediaItem } from '../schema/timeline';
+import type { ThemePalette } from '../themes/palettes';
+import { FONT_HANDWRITING } from '../utils/fonts';
+
+interface MediaViewProps {
+  item: MediaItem;
+  sceneDurationFrames: number;
+  palette: ThemePalette;
+  style?: React.CSSProperties;
+}
+
+export const MediaView: React.FC<MediaViewProps> = ({
+  item,
+  sceneDurationFrames,
+  palette,
+  style,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  const focusX = item.focusX ?? 0.5;
+  const focusY = item.focusY ?? 0.45;
+  const kb = item.kenBurns ?? (item.kind === 'image' ? 'zoom-in' : 'none');
+
+  const progress = interpolate(
+    frame,
+    [0, Math.max(1, sceneDurationFrames)],
+    [0, 1],
+    { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
+  );
+
+  let scale = 1;
+  let tx = 0;
+  if (kb === 'zoom-in') {
+    scale = 1 + 0.08 * progress;
+  } else if (kb === 'zoom-out') {
+    scale = 1.09 - 0.08 * progress;
+  } else if (kb === 'pan-left') {
+    scale = 1.08;
+    tx = 2.5 - 5.0 * progress;
+  } else if (kb === 'pan-right') {
+    scale = 1.08;
+    tx = -2.5 + 5.0 * progress;
+  }
+
+  const mediaSrc = staticFile(item.src);
+  const startFromFrames = Math.round((item.startFromSec ?? 0) * fps);
+  const videoVol = item.volume ?? 0;
+
+  const renderRawElement = (
+    fit: 'cover' | 'contain',
+    extraStyle?: React.CSSProperties,
+    muteOverride?: boolean
+  ) => {
+    const commonStyle: React.CSSProperties = {
+      width: '100%',
+      height: '100%',
+      objectFit: fit,
+      objectPosition: `${focusX * 100}% ${focusY * 100}%`,
+      transform: `scale(${scale}) translateX(${tx}%)`,
+      ...extraStyle,
+    };
+
+    if (item.kind === 'video') {
+      return (
+        <OffthreadVideo
+          src={mediaSrc}
+          startFrom={startFromFrames}
+          volume={muteOverride ? 0 : videoVol}
+          style={commonStyle}
+        />
+      );
+    }
+    return <Img src={mediaSrc} style={commonStyle} />;
+  };
+
+  if (item.portraitMode === 'blur-fill') {
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100%',
+          overflow: 'hidden',
+          backgroundColor: palette.navy,
+          ...style,
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            inset: -40,
+            filter: 'blur(26px) brightness(0.68)',
+            transform: 'scale(1.16)',
+          }}
+        >
+          {renderRawElement('cover', { transform: 'scale(1.06)' }, true)}
+        </div>
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '28px 0',
+            boxSizing: 'border-box',
+          }}
+        >
+          <div
+            style={{
+              height: '92%',
+              aspectRatio: '9 / 16',
+              maxWidth: '48%',
+              overflow: 'hidden',
+              borderRadius: 12,
+              border: '4px solid rgba(255,255,255,0.92)',
+              boxShadow: '0 22px 54px rgba(10, 18, 40, 0.45)',
+            }}
+          >
+            {renderRawElement('cover')}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (item.portraitMode === 'polaroid') {
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100%',
+          overflow: 'hidden',
+          backgroundColor: palette.cream,
+          backgroundImage: `radial-gradient(${palette.secondary}28 1px, transparent 1px)`,
+          backgroundSize: '26px 26px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          ...style,
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            padding: '20px 20px 64px 20px',
+            borderRadius: 4,
+            boxShadow: '0 20px 50px rgba(20, 32, 60, 0.22)',
+            transform: `rotate(-1.8deg) scale(${0.98 + 0.03 * progress})`,
+            height: '84%',
+            aspectRatio: '3 / 4',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+          }}
+        >
+          <div style={{ width: '100%', flex: 1, overflow: 'hidden', backgroundColor: '#EAE6DC' }}>
+            {renderRawElement('cover', { transform: 'scale(1.02)' })}
+          </div>
+          {item.label && (
+            <div
+              style={{
+                marginTop: 14,
+                fontFamily: FONT_HANDWRITING,
+                fontSize: 34,
+                color: palette.textDark,
+                letterSpacing: 0.5,
+              }}
+            >
+              {item.label}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        ...style,
+      }}
+    >
+      {renderRawElement('cover')}
+    </div>
+  );
+};

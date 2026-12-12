@@ -1,0 +1,27 @@
+{
+  "name": "recap-video-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remotion 4.0 motion graphics engine for Recap Studio",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render:draft": "remotion render src/index.ts RecapVideo ../out/draft_recap.mp4 --props=src/data/timeline.json --crf=24",
+    "render:final": "remotion render src/index.ts RecapVideo ../out/final_recap.mp4 --props=src/data/timeline.json --crf=17",
+    "typecheck": "tsc --noEmit",
+    "validate": "tsx scripts/validate-timeline.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/paths": "4.0.549",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.549",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.1",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.3"
+  }
+}

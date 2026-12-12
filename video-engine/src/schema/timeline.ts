@@ -1,0 +1,192 @@
+import { z } from 'zod';
+
+export const ThemeIdSchema = z.enum([
+  'blue-letter',
+  'warm-retreat',
+  'sunny-travel',
+  'autumn-memory',
+]);
+
+export type ThemeId = z.infer<typeof ThemeIdSchema>;
+
+export const TransitionTypeSchema = z.enum([
+  'none',
+  'fade',
+  'wave',
+  'diagonal',
+  'color-bars',
+  'light-leak',
+]);
+
+export type TransitionType = z.infer<typeof TransitionTypeSchema>;
+
+export const OuterFrameSchema = z.enum([
+  'none',
+  'cream',
+  'navy',
+  'tilted-cream',
+]);
+
+export type OuterFrameType = z.infer<typeof OuterFrameSchema>;
+
+export const KenBurnsSchema = z.enum([
+  'zoom-in',
+  'zoom-out',
+  'pan-left',
+  'pan-right',
+  'none',
+]);
+
+export const PortraitModeSchema = z.enum([
+  'blur-fill',
+  'polaroid',
+  'cover',
+]);
+
+export const MediaItemSchema = z.object({
+  src: z.string().min(1),
+  kind: z.enum(['image', 'video']),
+  startFromSec: z.number().min(0).optional(),
+  volume: z.number().min(0).max(1).optional(),
+  duckBgm: z.boolean().optional(),
+  focusX: z.number().min(0).max(1).optional(),
+  focusY: z.number().min(0).max(1).optional(),
+  kenBurns: KenBurnsSchema.optional(),
+  portraitMode: PortraitModeSchema.optional(),
+  label: z.string().optional(),
+});
+
+export type MediaItem = z.infer<typeof MediaItemSchema>;
+
+export const CaptionSchema = z.object({
+  text: z.string().min(1),
+  position: z
+    .enum(['bottom-center', 'top-left', 'center', 'lower-third', 'mid-left'])
+    .default('bottom-center'),
+  style: z.enum(['handwritten', 'clean', 'note-tag']).default('handwritten'),
+  delaySec: z.number().min(0).optional(),
+});
+
+export type CaptionConfig = z.infer<typeof CaptionSchema>;
+
+export const TitleOverlaySchema = z.object({
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  style: z.enum(['italic-serif', 'script', 'clean']).default('italic-serif'),
+  position: z.enum(['center', 'top-right', 'center-top']).default('center'),
+  underline: z.boolean().optional(),
+});
+
+export type TitleOverlayConfig = z.infer<typeof TitleOverlaySchema>;
+
+export const OverlaySchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('paper-airplane'),
+    preset: z.enum(['arc-up', 'swoop-across', 'outro-loop']).default('arc-up'),
+    color: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('sparkles'),
+    count: z.number().int().min(1).max(30).default(10),
+  }),
+  z.object({
+    type: z.literal('burst-lines'),
+    mode: z.enum(['perimeter', 'center']).default('perimeter'),
+    triggerOnBeats: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('floating-particles'),
+    variant: z.enum(['petals', 'bubbles', 'bokeh', 'snow']).default('bokeh'),
+    count: z.number().int().min(4).max(40).default(14),
+  }),
+  z.object({
+    type: z.literal('constellation'),
+    points: z
+      .array(z.tuple([z.number().min(0).max(100), z.number().min(0).max(100)]))
+      .min(2)
+      .optional(),
+  }),
+  z.object({
+    type: z.literal('melody-waves'),
+  }),
+]);
+
+export type OverlayConfig = z.infer<typeof OverlaySchema>;
+
+export const SceneSchema = z.object({
+  id: z.string().min(1),
+  durationSec: z.number().positive(),
+  type: z.enum([
+    'single',
+    'split',
+    'postcard',
+    'polaroid-stack',
+    'cutout-hero',
+    'notebook-outro',
+  ]),
+  transitionIn: TransitionTypeSchema.default('fade'),
+  transitionDurationSec: z.number().min(0.1).max(2.5).default(0.7),
+  outerFrame: OuterFrameSchema.default('none'),
+  caption: CaptionSchema.optional(),
+  titleOverlay: TitleOverlaySchema.optional(),
+  overlays: z.array(OverlaySchema).optional(),
+
+  // 'single'
+  media: MediaItemSchema.optional(),
+
+  // 'split'
+  leftMedia: MediaItemSchema.optional(),
+  rightMedia: MediaItemSchema.optional(),
+  splitDirection: z.enum(['diagonal', 'vertical']).default('diagonal').optional(),
+  leftLabel: z.string().optional(),
+  rightLabel: z.string().optional(),
+
+  // 'postcard'
+  locationTitle: z.string().optional(),
+  locationSubtitle: z.string().optional(),
+  photos: z.array(MediaItemSchema).min(1).max(3).optional(),
+
+  // 'polaroid-stack'
+  stackCaption: z.string().optional(),
+
+  // 'cutout-hero'
+  cutoutSrc: z.string().optional(),
+  bgMedia: MediaItemSchema.optional(),
+  bgColor: z.string().optional(),
+  heroWord: z.string().optional(),
+  accentShape: z.enum(['circle', 'crescent', 'none']).default('circle').optional(),
+
+  // 'notebook-outro'
+  outroPhotos: z.array(MediaItemSchema).min(1).max(3).optional(),
+  closingLines: z.array(z.string()).optional(),
+  signature: z.string().optional(),
+});
+
+export type SceneConfig = z.infer<typeof SceneSchema>;
+
+export const BgmConfigSchema = z.object({
+  src: z.string().min(1),
+  startFromSec: z.number().min(0).default(0),
+  volume: z.number().min(0).max(1).default(0.85),
+  fadeInSec: z.number().min(0).default(1.0),
+  fadeOutSec: z.number().min(0).default(1.8),
+});
+
+export const TimelineSchema = z.object({
+  title: z.string().optional(),
+  theme: ThemeIdSchema.default('blue-letter'),
+  fps: z.number().int().min(15).max(120).default(30),
+  width: z.number().int().min(640).max(3840).default(1920),
+  height: z.number().int().min(360).max(2160).default(1080),
+  showProgressBar: z.boolean().default(true),
+  bgm: BgmConfigSchema,
+  beatTimesSec: z.array(z.number()).optional(),
+  scenes: z.array(SceneSchema).min(1),
+});
+
+export type TimelineData = z.infer<typeof TimelineSchema>;
+
+export function computeTotalFrames(timeline: TimelineData): number {
+  const totalSec = timeline.scenes.reduce((acc, s) => acc + s.durationSec, 0);
+  return Math.max(1, Math.round(totalSec * timeline.fps));
+}

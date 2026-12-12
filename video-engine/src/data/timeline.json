@@ -1,0 +1,209 @@
+{
+  "title": "2026 여름 수련회 & 여행 회고",
+  "theme": "blue-letter",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "showProgressBar": true,
+  "bgm": {
+    "src": "bgm/bgm.wav",
+    "startFromSec": 0,
+    "volume": 0.85,
+    "fadeInSec": 0.8,
+    "fadeOutSec": 1.5
+  },
+  "beatTimesSec": [
+    0.0, 0.6, 1.2, 1.8, 2.4,
+    3.0, 3.6, 4.2, 4.8, 5.4,
+    6.0, 6.6, 7.2, 7.8, 8.4,
+    9.0, 9.6, 10.2, 10.8, 11.4,
+    12.0, 12.6, 13.2, 13.8, 14.4,
+    15.0, 15.6, 16.2, 16.8, 17.4
+  ],
+  "scenes": [
+    {
+      "id": "scene_01_opening",
+      "durationSec": 3.0,
+      "type": "single",
+      "transitionIn": "none",
+      "transitionDurationSec": 0.6,
+      "outerFrame": "tilted-cream",
+      "media": {
+        "src": "media/P01.jpg",
+        "kind": "image",
+        "focusX": 0.5,
+        "focusY": 0.45,
+        "kenBurns": "zoom-in"
+      },
+      "titleOverlay": {
+        "title": "blue",
+        "subtitle": "2026 여름 수련회 & 여행의 기록",
+        "style": "italic-serif",
+        "position": "center",
+        "underline": true
+      },
+      "caption": {
+        "text": "Dear Friends,",
+        "position": "top-left",
+        "style": "note-tag",
+        "delaySec": 0.2
+      },
+      "overlays": [
+        { "type": "paper-airplane", "preset": "arc-up" },
+        { "type": "sparkles", "count": 8 }
+      ]
+    },
+    {
+      "id": "scene_02_split_morning",
+      "durationSec": 3.0,
+      "type": "split",
+      "transitionIn": "diagonal",
+      "transitionDurationSec": 0.7,
+      "outerFrame": "none",
+      "splitDirection": "diagonal",
+      "leftMedia": {
+        "src": "media/P03.jpg",
+        "kind": "image",
+        "focusX": 0.5,
+        "focusY": 0.42,
+        "kenBurns": "zoom-in"
+      },
+      "rightMedia": {
+        "src": "media/P02.jpg",
+        "kind": "image",
+        "focusX": 0.5,
+        "focusY": 0.5,
+        "kenBurns": "pan-left"
+      },
+      "leftLabel": "우리의 아침",
+      "rightLabel": "제주로 출발",
+      "overlays": [
+        { "type": "burst-lines", "mode": "perimeter", "triggerOnBeats": true }
+      ]
+    },
+    {
+      "id": "scene_03_postcard_jeju",
+      "durationSec": 3.6,
+      "type": "postcard",
+      "transitionIn": "wave",
+      "transitionDurationSec": 0.8,
+      "outerFrame": "none",
+      "locationTitle": "Jeju",
+      "locationSubtitle": "2026 SUMMER RETREAT",
+      "photos": [
+        {
+          "src": "media/P04.jpg",
+          "kind": "image",
+          "focusX": 0.5,
+          "focusY": 0.55,
+          "kenBurns": "zoom-out",
+          "label": "파란 바다 앞에서"
+        },
+        {
+          "src": "media/P06.jpg",
+          "kind": "image",
+          "focusX": 0.5,
+          "focusY": 0.45,
+          "kenBurns": "zoom-in",
+          "label": "함께 걷던 오후"
+        }
+      ],
+      "overlays": [
+        { "type": "sparkles", "count": 10 }
+      ]
+    },
+    {
+      "id": "scene_04_starry_night",
+      "durationSec": 3.0,
+      "type": "single",
+      "transitionIn": "light-leak",
+      "transitionDurationSec": 0.7,
+      "outerFrame": "navy",
+      "media": {
+        "src": "media/P05.jpg",
+        "kind": "image",
+        "focusX": 0.5,
+        "focusY": 0.5,
+        "kenBurns": "zoom-in"
+      },
+      "caption": {
+        "text": "그날 밤, 별빛 아래 나눈 기도.",
+        "position": "bottom-center",
+        "style": "handwritten",
+        "delaySec": 0.25
+      },
+      "overlays": [
+        { "type": "constellation" },
+        { "type": "floating-particles", "variant": "bokeh", "count": 14 }
+      ]
+    },
+    {
+      "id": "scene_05_polaroid_stack",
+      "durationSec": 2.4,
+      "type": "polaroid-stack",
+      "transitionIn": "color-bars",
+      "transitionDurationSec": 0.65,
+      "outerFrame": "none",
+      "photos": [
+        {
+          "src": "media/P06.jpg",
+          "kind": "image",
+          "kenBurns": "none",
+          "label": "아침 예배"
+        },
+        {
+          "src": "media/P07.jpg",
+          "kind": "image",
+          "kenBurns": "zoom-in",
+          "label": "함께 찬양한 시간"
+        },
+        {
+          "src": "media/P08.jpg",
+          "kind": "image",
+          "kenBurns": "none",
+          "label": "마지막 인사"
+        }
+      ],
+      "stackCaption": "함께여서 빛났던 여름",
+      "overlays": [
+        { "type": "melody-waves" },
+        { "type": "sparkles", "count": 8 }
+      ]
+    },
+    {
+      "id": "scene_06_notebook_outro",
+      "durationSec": 3.0,
+      "type": "notebook-outro",
+      "transitionIn": "wave",
+      "transitionDurationSec": 0.75,
+      "outerFrame": "none",
+      "outroPhotos": [
+        {
+          "src": "media/P02.jpg",
+          "kind": "image",
+          "kenBurns": "none"
+        },
+        {
+          "src": "media/P07.jpg",
+          "kind": "image",
+          "kenBurns": "none"
+        },
+        {
+          "src": "media/P08.jpg",
+          "kind": "image",
+          "kenBurns": "none",
+          "label": "After school, always"
+        }
+      ],
+      "closingLines": [
+        "내년에도,",
+        "같은 마음으로 함께 걷자."
+      ],
+      "signature": "Summer 2026",
+      "overlays": [
+        { "type": "paper-airplane", "preset": "outro-loop" },
+        { "type": "sparkles", "count": 6 }
+      ]
+    }
+  ]
+}
