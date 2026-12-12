@@ -9,8 +9,8 @@ ${StrStr}
 Unicode True
 SetCompressor /SOLID lzma
 
-Name "Recap Studio 2.1.0"
-OutFile "../dist/RecapStudio-Setup-2.1.0.exe"
+Name "Recap Studio 2.1.1"
+OutFile "../dist/RecapStudio-Setup-2.1.1.exe"
 InstallDir "$LOCALAPPDATA\RecapStudio"
 InstallDirRegKey HKCU "Software\RecapStudio" "InstallDir"
 RequestExecutionLevel user
@@ -23,13 +23,13 @@ RequestExecutionLevel user
 !define MUI_HEADERIMAGE_BITMAP "../assets/installer_header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
 
-!define MUI_WELCOMEPAGE_TITLE "Recap Studio v2.1.0 Setup Wizard"
+!define MUI_WELCOMEPAGE_TITLE "Recap Studio v2.1.1 Setup Wizard"
 !define MUI_WELCOMEPAGE_TEXT "Visual WYSIWYG Storyboard + YouTube Multi-BGM + Premiere Projects$\r$\n(Native Rust Engine + Remotion 4 + Official Nano Banana 3)$\r$\n$\r$\nInstalls cleanly into your local folder without Admin rights and safely preserves existing node_modules, .venv, projects, media, and brief.md when upgrading."
 
-!define MUI_FINISHPAGE_TITLE "Recap Studio v2.1.0 Ready"
+!define MUI_FINISHPAGE_TITLE "Recap Studio v2.1.1 Ready"
 !define MUI_FINISHPAGE_TEXT "Double-click 'Recap Studio' on your Desktop anytime to pick Claude Code / Antigravity / Codex, edit scenes visually, import YouTube BGM, and render 1080p60 recap videos."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Launch Recap Studio v2.1 GUI (auto-runs setup if needed)"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch Recap Studio v2.1.1 GUI (auto-runs setup if needed)"
 !define MUI_FINISHPAGE_RUN_FUNCTION "LaunchAfterInstall"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -78,8 +78,8 @@ Section "Recap Studio v2.1 (GUI Launcher + Rust Engine + Remotion + Skills)" Sec
   CreateDirectory "$INSTDIR\video-engine\public\bgm"
 
   WriteRegStr HKCU "Software\RecapStudio" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayName" "Recap Studio 2.1.0"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayVersion" "2.1.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayName" "Recap Studio 2.1.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayVersion" "2.1.1"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "Publisher" "Recap Studio"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayIcon" "$INSTDIR\assets\recap_studio.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "InstallLocation" "$INSTDIR"

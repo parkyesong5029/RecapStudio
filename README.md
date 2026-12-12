@@ -1,4 +1,4 @@
-# Recap Studio (`recap-studio`) v2.1
+# Recap Studio (`recap-studio`) v2.1.1
 
 사진·동영상·BGM과 브리프를 넣으면 **ArtCraft "Craft Anything" 스타일의 데스크톱 워크벤치 GUI**에서 설치된 코딩 에이전트(**Claude Code**, **Antigravity**, **Codex CLI**, **Gemini CLI**, 커스텀 CLI)를 선택해 감성 회고 영상을 자동 제작·시각 편집·렌더링할 수 있는 개인용 스튜디오입니다.
 
@@ -8,8 +8,11 @@
 
 ---
 
-## v2.1.0 주요 업그레이드
+## v2.1.1 안정화 패치 및 v2.1 주요 기능
 
+- **Windows 에이전트(`Claude Code` · `Antigravity agy`) 실행 안정화 & 자동 복구 (`v2.1.1`)**:
+  - Windows `cmd.exe /C`의 줄바꿈·한글 인자 잘림을 방지하기 위해 편집 지침을 UTF-8 `work/.agent_prompt.md` 파일로 저장하고 단일 ASCII 트리거만 전달하며, `claude.cmd`는 가능 시 `node.exe + cli.js`로 직접 실행하고 `agy`는 Electron 창 런처(`antigravity`)와 분리해 헤드리스 CLI(`agy -p`)로 정확히 호출합니다.
+  - AI 에이전트가 유효한 `timeline.json`을 저장하지 못하고 종료하더라도 내장 **Rust `auto-timeline` 생성 엔진**이 사진·BGM 분석 결과로 기본 스토리보드를 자동 구성해 `4/5 검증`·`5/5 720p 미리보기`가 중단되지 않습니다.
 - **다중 소스·다중 트랙 BGM & 유튜브(`yt-dlp`) 연동**:
   - 직접 음악 파일 업로드, 유튜브 링크 붙여넣기 추출, 앱 내 유튜브 검색·클릭 선택, 1클릭 `yt-dlp` 설치 배너 제공
   - 다중 트랙 체크박스 선택 및 재생 순서(`▲`/`▼`) 지정 → Remotion `bgmTracks` 크로스페이드 자동 연결
@@ -29,9 +32,9 @@
 
 ## 1. Windows 11 + RTX 3060 설치 및 업그레이드 방법
 
-### 방법 A: 설치 마법사(`.exe`) 실행 *(v1.0/v2.0 위 덮어쓰기 업그레이드 안전 지원)*
-1. Google Drive에서 **`RecapStudio-Setup-2.1.0.exe`** 를 내려받아 실행합니다. (관리자 권한 불필요)
-2. 기존 버전이 `C:\Users\<사용자>\AppData\Local\RecapStudio` 에 설치되어 있더라도 **기존 `node_modules`, `.venv`, `projects`, `input/brief.md`, `input/media`, `input/bgm` 은 그대로 보존**되며 v2.1.0 엔진과 GUI 런처만 업데이트됩니다.
+### 방법 A: 설치 마법사(`.exe`) 실행 *(v1.0/v2.0/v2.1.0 위 덮어쓰기 업그레이드 안전 지원)*
+1. Google Drive에서 **`RecapStudio-Setup-2.1.1.exe`** 를 내려받아 실행합니다. (관리자 권한 불필요)
+2. 기존 버전이 `C:\Users\<사용자>\AppData\Local\RecapStudio` 에 설치되어 있더라도 **기존 `node_modules`, `.venv`, `projects`, `input/brief.md`, `input/media`, `input/bgm` 은 그대로 보존**되며 v2.1.1 엔진과 GUI 런처만 업데이트됩니다.
 3. 최초 설치 시 사전 필수 프로그램:
    - **Node.js 20+** ([nodejs.org](https://nodejs.org/))
    - **FFmpeg** (`winget install Gyan.FFmpeg` — 동영상/HEIC 및 RTX NVENC용)

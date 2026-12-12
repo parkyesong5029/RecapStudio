@@ -1,4 +1,5 @@
 mod audio;
+mod auto_timeline;
 mod contact_sheet;
 mod demo;
 mod media;
@@ -13,7 +14,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[derive(Parser)]
 #[command(
     name = "recap-core",
-    version = "2.1.0",
+    version = "2.1.1",
     about = "Native multi-threaded SIMD engine and Desktop Studio GUI for Recap Studio"
 )]
 struct Cli {
@@ -31,7 +32,7 @@ pub enum RenderMode {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Launch local Recap Studio v2.0 Desktop GUI server
+    /// Launch local Recap Studio v2.1 Desktop GUI server
     Gui {
         #[arg(long, default_value_t = 3456)]
         port: u16,
@@ -63,6 +64,13 @@ enum Commands {
         public_dir: Option<PathBuf>,
         #[arg(long, default_value_t = 2400)]
         max_image_px: u32,
+    },
+    /// Auto-generate a valid schema-compliant timeline.json from indexed media, audio, and brief
+    AutoTimeline {
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        target_sec: Option<f64>,
     },
     /// Validate timeline.json structure and asset references in <2ms
     Validate {
@@ -141,6 +149,10 @@ fn main() -> Result<()> {
             max_image_px,
         } => {
             media::run_index_media(&root, input, out, sheets_dir, public_dir, max_image_px)?;
+        }
+        Commands::AutoTimeline { force, target_sec } => {
+            let msg = auto_timeline::run_auto_timeline(&root, force, target_sec)?;
+            println!("{}", msg);
         }
         Commands::Validate { timeline } => {
             let path = timeline.unwrap_or_else(|| root.join("video-engine/src/data/timeline.json"));

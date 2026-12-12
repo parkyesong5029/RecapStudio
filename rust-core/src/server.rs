@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::audio::run_analyze_playlist;
+use crate::auto_timeline::run_auto_timeline;
 use crate::validate::validate_report;
 
 // Embedded Studio GUI assets (compiled directly into binary)
@@ -107,7 +108,7 @@ impl JobState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StudioSettings {
+pub(crate) struct StudioSettings {
     #[serde(default)]
     gemini_api_key: String,
     #[serde(default = "default_nb_model")]
@@ -127,7 +128,7 @@ struct StudioSettings {
     #[serde(default = "default_project_id")]
     active_project_id: String,
     #[serde(default)]
-    target_duration_sec: Option<f64>,
+    pub(crate) target_duration_sec: Option<f64>,
 }
 
 impl Default for StudioSettings {
@@ -180,19 +181,19 @@ struct ProjectMeta {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct BriefData {
-    title: String,
-    main_title: String,
-    sub_title: String,
-    date_location: String,
-    theme: String,
-    tone: String,
-    opening_text: String,
-    ending_text: String,
-    key_scenes: String,
-    audio_note: String,
-    audio_mode: String,
-    target_duration_sec: Option<f64>,
+pub(crate) struct BriefData {
+    pub(crate) title: String,
+    pub(crate) main_title: String,
+    pub(crate) sub_title: String,
+    pub(crate) date_location: String,
+    pub(crate) theme: String,
+    pub(crate) tone: String,
+    pub(crate) opening_text: String,
+    pub(crate) ending_text: String,
+    pub(crate) key_scenes: String,
+    pub(crate) audio_note: String,
+    pub(crate) audio_mode: String,
+    pub(crate) target_duration_sec: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -468,6 +469,9 @@ fn resolve_cli(name: &str) -> Option<CliLocation> {
         }
         if let Ok(local) = std::env::var("LOCALAPPDATA") {
             let lb = PathBuf::from(&local);
+            search_dirs.push(lb.join("Antigravity"));
+            search_dirs.push(lb.join("Antigravity/bin"));
+            search_dirs.push(lb.join("Programs/Antigravity"));
             search_dirs.push(lb.join("Programs/Antigravity/bin"));
             search_dirs.push(lb.join("Programs/claude"));
             search_dirs.push(lb.join("Microsoft/WinGet/Links"));
@@ -481,6 +485,7 @@ fn resolve_cli(name: &str) -> Option<CliLocation> {
         if let Ok(profile) = std::env::var("USERPROFILE") {
             let pb = PathBuf::from(&profile);
             search_dirs.push(pb.join(".local/bin"));
+            search_dirs.push(pb.join(".claude/bin"));
             search_dirs.push(pb.join(".claude/local"));
             search_dirs.push(pb.join(".antigravity/bin"));
         }
@@ -509,6 +514,10 @@ fn resolve_cli(name: &str) -> Option<CliLocation> {
         }
     }
     None
+}
+
+fn resolve_agy_cli() -> Option<CliLocation> {
+    resolve_cli("agy")
 }
 
 fn resolve_ytdlp(root: &Path) -> Option<CliLocation> {
@@ -553,6 +562,35 @@ fn build_cli_command(loc: &CliLocation, args: &[String], cwd: &Path) -> Command 
     cmd
 }
 
+fn build_claude_direct_command(loc: &CliLocation, args: &[String], cwd: &Path) -> (Command, String) {
+    if cfg!(windows) && loc.is_cmd_script {
+        if let Some(dir) = Path::new(&loc.path).parent() {
+            let cli_js = dir.join("node_modules/@anthropic-ai/claude-code/cli.js");
+            let local_node = dir.join("node.exe");
+            let node_bin = if local_node.is_file() {
+                Some(local_node.to_string_lossy().to_string())
+            } else {
+                resolve_cli("node").map(|n| n.path)
+            };
+            if cli_js.is_file() {
+                if let Some(node_path) = node_bin {
+                    let mut c = Command::new(&node_path);
+                    c.arg(&cli_js).args(args);
+                    c.current_dir(cwd);
+                    c.env_remove("CLAUDECODE");
+                    configure_no_window(&mut c);
+                    let display = format!("{} {} {}", node_path, cli_js.display(), args.join(" "));
+                    return (c, display);
+                }
+            }
+        }
+    }
+    let mut c = build_cli_command(loc, args, cwd);
+    c.env_remove("CLAUDECODE");
+    let display = format!("{} {}", loc.path, args.join(" "));
+    (c, display)
+}
+
 fn list_agents() -> Vec<AgentInfo> {
     let specs = [
         ("claude", "Claude Code", "claude"),
@@ -562,10 +600,11 @@ fn list_agents() -> Vec<AgentInfo> {
     ];
     let mut out = Vec::new();
     for (id, label, cmd_name) in specs {
-        let mut loc = resolve_cli(cmd_name);
-        if loc.is_none() && id == "agy" {
-            loc = resolve_cli("antigravity");
-        }
+        let loc = if id == "agy" {
+            resolve_agy_cli()
+        } else {
+            resolve_cli(cmd_name)
+        };
         out.push(AgentInfo {
             id: id.to_string(),
             name: label.to_string(),
@@ -610,7 +649,7 @@ fn detect_gpu_name() -> Option<String> {
     }
 }
 
-fn load_settings(root: &Path) -> StudioSettings {
+pub(crate) fn load_settings(root: &Path) -> StudioSettings {
     let path = root.join("work/.studio_settings.json");
     if let Ok(raw) = fs::read_to_string(&path) {
         if let Ok(mut s) = serde_json::from_str::<StudioSettings>(&raw) {
@@ -684,7 +723,7 @@ fn extract_md_field(line: &str, marker: &str) -> Option<String> {
     Some(line[idx + 1..].trim().to_string())
 }
 
-fn parse_brief(root: &Path) -> BriefData {
+pub(crate) fn parse_brief(root: &Path) -> BriefData {
     let settings = load_settings(root);
     let path = root.join("input/brief.md");
     let raw = fs::read_to_string(&path).unwrap_or_default();
@@ -840,7 +879,7 @@ fn serialize_brief(b: &BriefData) -> String {
     )
 }
 
-fn list_dir_files(dir: &Path) -> Vec<(String, u64, u64)> {
+pub(crate) fn list_dir_files(dir: &Path) -> Vec<(String, u64, u64)> {
     let mut rows = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
         return rows;
@@ -1224,8 +1263,20 @@ fn serve_file_with_range(
     .with_chunked_threshold(usize::MAX)
 }
 
+const AGENT_TRIGGER: &str = "Read work/.agent_prompt.md and execute all instructions to write valid JSON directly to video-engine/src/data/timeline.json.";
+
+fn write_agent_prompt_file(root: &Path, filename: &str, content: &str) -> Result<PathBuf> {
+    let work_dir = root.join("work");
+    fs::create_dir_all(&work_dir)?;
+    let path = work_dir.join(filename);
+    fs::write(&path, content.as_bytes())?;
+    Ok(path)
+}
+
 fn spawn_and_stream_command(mut cmd: Command, ctx: &Arc<SharedCtx>) -> Result<i32> {
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child: Child = cmd.spawn().context("Failed spawning child process")?;
     let pid = child.id();
 
@@ -1282,23 +1333,36 @@ fn make_agent_command(
     prompt: &str,
     custom_template: &str,
     auto_approve: bool,
-) -> Result<Command> {
+) -> Result<(Command, String)> {
+    write_agent_prompt_file(root, ".agent_prompt.md", prompt)?;
+
     match agent_id {
         "claude" => {
             let loc = resolve_cli("claude")
                 .context("Claude Code CLI ('claude') 를 PATH에서 찾을 수 없습니다. 설치 후 다시 시도하거나 상단에서 다른 에이전트를 선택하세요.")?;
-            let mut args = vec!["-p".to_string(), prompt.to_string()];
+            let mut args = vec!["-p".to_string(), AGENT_TRIGGER.to_string()];
             if auto_approve {
                 args.push("--dangerously-skip-permissions".to_string());
+            } else {
+                args.push("--permission-mode".to_string());
+                args.push("acceptEdits".to_string());
+                args.push("--allowedTools".to_string());
+                args.push("Read,Write,Edit,Glob,Grep".to_string());
             }
-            Ok(build_cli_command(&loc, &args, root))
+            Ok(build_claude_direct_command(&loc, &args, root))
         }
         "agy" => {
-            let loc = resolve_cli("agy")
-                .or_else(|| resolve_cli("antigravity"))
-                .context("Antigravity CLI ('agy') 를 PATH에서 찾을 수 없습니다. 외부 터미널이나 다른 에이전트를 사용하세요.")?;
-            let args = vec!["-p".to_string(), prompt.to_string()];
-            Ok(build_cli_command(&loc, &args, root))
+            let loc = resolve_agy_cli()
+                .context("Antigravity CLI ('agy') 를 PATH에서 찾을 수 없습니다. Antigravity 터미널에서 'agy' 설치 또는 다른 에이전트를 선택하세요.")?;
+            let mut args = vec!["-p".to_string(), AGENT_TRIGGER.to_string()];
+            if auto_approve {
+                args.push("--dangerously-skip-permissions".to_string());
+            } else {
+                args.push("--mode".to_string());
+                args.push("accept-edits".to_string());
+            }
+            let display = format!("{} {}", loc.path, args.join(" "));
+            Ok((build_cli_command(&loc, &args, root), display))
         }
         "codex" => {
             let loc = resolve_cli("codex")
@@ -1306,29 +1370,36 @@ fn make_agent_command(
             let mut args = vec!["exec".to_string()];
             if auto_approve {
                 args.push("--full-auto".to_string());
+            } else {
+                args.push("--sandbox".to_string());
+                args.push("workspace-write".to_string());
             }
-            args.push(prompt.to_string());
-            Ok(build_cli_command(&loc, &args, root))
+            args.push(AGENT_TRIGGER.to_string());
+            let display = format!("{} {}", loc.path, args.join(" "));
+            Ok((build_cli_command(&loc, &args, root), display))
         }
         "gemini" => {
             let loc = resolve_cli("gemini")
                 .context("Gemini CLI ('gemini') 를 PATH에서 찾을 수 없습니다.")?;
-            let mut args = vec!["-p".to_string(), prompt.to_string()];
+            let mut args = vec!["-p".to_string(), AGENT_TRIGGER.to_string()];
             if auto_approve {
                 args.push("--yolo".to_string());
+            } else {
+                args.push("--approval-mode".to_string());
+                args.push("auto_edit".to_string());
             }
-            Ok(build_cli_command(&loc, &args, root))
+            let display = format!("{} {}", loc.path, args.join(" "));
+            Ok((build_cli_command(&loc, &args, root), display))
         }
         "custom" => {
             let tpl = custom_template.trim();
             if tpl.is_empty() {
                 anyhow::bail!("커스텀 에이전트 CLI 템플릿이 비어 있습니다. 예: my-agent -p \"{{prompt}}\"");
             }
-            let escaped = prompt.replace('"', "\\\"");
             let full_cmd = if tpl.contains("{prompt}") {
-                tpl.replace("{prompt}", &escaped)
+                tpl.replace("{prompt}", AGENT_TRIGGER)
             } else {
-                format!("{} \"{}\"", tpl, escaped)
+                format!("{} \"{}\"", tpl, AGENT_TRIGGER)
             };
             let mut cmd = if cfg!(windows) {
                 let mut c = Command::new("cmd.exe");
@@ -1341,7 +1412,7 @@ fn make_agent_command(
             };
             cmd.current_dir(root);
             configure_no_window(&mut cmd);
-            Ok(cmd)
+            Ok((cmd, full_cmd))
         }
         other => anyhow::bail!("알 수 없는 에이전트 ID: {}", other),
     }
@@ -1375,9 +1446,10 @@ fn compose_agent_prompt(
         .or(settings.target_duration_sec);
 
     let mut rules = vec![
-        "대상 파일: video-engine/src/data/timeline.json (작성 후 반드시 recap-core validate 통과 필수).".to_string(),
-        "참고 자료: input/brief.md, work/media_manifest.json, work/audio_map.json, work/sheets/ 이미지를 확인하세요.".to_string(),
-        "다중 사진 씬(postcard, polaroid-stack, notebook-outro)에는 기본적으로 photoLayout: \"spread\" 를 사용하여 사진이 서로 겹쳐 잘리지 않도록 배치하세요.".to_string(),
+        "필수 동작: 설명문이나 코드 블록을 채팅으로만 답하지 말고, 파일 작성/수정 도구로 반드시 `video-engine/src/data/timeline.json` 파일을 직접 저장하세요. 저장 후 `recap-core validate` 를 통과해야 합니다.".to_string(),
+        "참고 자료: `input/brief.md`, `work/media_manifest.json`, `work/audio_map.json`, `work/sheets/` 이미지를 먼저 읽으세요. 모든 `src`는 `work/media_manifest.json`의 `publicSrc`(예: `\"media/P01.jpg\"`)와 `work/audio_map.json`의 `publicSrc`(예: `\"bgm/bgm.wav\"`)만 사용해야 합니다.".to_string(),
+        "다중 사진 씬(`postcard`, `polaroid-stack`, `notebook-outro`)에는 반드시 `\"photoLayout\": \"spread\"` 를 사용하여 사진이 서로 겹치지 않게 배치하세요.".to_string(),
+        "허용 스키마 요약 -> `type`: `single|split|postcard|polaroid-stack|cutout-hero|notebook-outro`, `transitionIn`: `none|fade|wave|diagonal|color-bars|light-leak`, `outerFrame`: `none|cream|navy|tilted-cream`, 첫 씬 `titleOverlay`: `{title, subtitle, style: \"italic-serif\", position: \"center\"}`, 마지막 씬 `notebook-outro`: `{outroPhotos, closingLines, signature}`, 루트 `bgm`: `{src, startFromSec, volume, fadeInSec, fadeOutSec}` 및 다중곡 `bgmTracks`.".to_string(),
     ];
 
     if let Some(sec) = target_sec {
@@ -1488,6 +1560,20 @@ fn build_output_file_path(root: &Path, default_name: &str, suffix_for_draft: boo
     dir.join(file_name)
 }
 
+enum StepKind {
+    Normal,
+    AgentDirecting {
+        fallback_auto_timeline: bool,
+        display_cmd: String,
+    },
+}
+
+struct JobStep {
+    name: String,
+    cmd: Command,
+    kind: StepKind,
+}
+
 fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id: u64) {
     let self_step = |args: Vec<String>| -> Command {
         let mut c = Command::new(&ctx.exe_path);
@@ -1496,7 +1582,15 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
         c
     };
 
-    let mut steps: Vec<(String, Command)> = Vec::new();
+    let mut steps: Vec<JobStep> = Vec::new();
+    let push_normal = |list: &mut Vec<JobStep>, name: &str, cmd: Command| {
+        list.push(JobStep {
+            name: name.to_string(),
+            cmd,
+            kind: StepKind::Normal,
+        });
+    };
+
     let settings = load_settings(&ctx.root);
     let agent_id = req
         .agent_id
@@ -1513,12 +1607,13 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
         match req.action.as_str() {
             "demo" => {
                 let out_path = resolve_output_dir(&ctx.root).join("demo_recap_optimized.mp4");
-                steps.push(("샘플 사진 & BGM 생성".into(), self_step(vec!["demo-assets".into()])));
-                steps.push(("오디오 비트 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
-                steps.push(("미디어 SIMD 인덱싱".into(), self_step(vec!["index-media".into()])));
-                steps.push(("타임라인 검증".into(), self_step(vec!["validate".into()])));
-                steps.push((
-                    "720p 데모 영상 만들기".into(),
+                push_normal(&mut steps, "샘플 사진 & BGM 생성", self_step(vec!["demo-assets".into()]));
+                push_normal(&mut steps, "오디오 비트 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
+                push_normal(&mut steps, "미디어 SIMD 인덱싱", self_step(vec!["index-media".into()]));
+                push_normal(&mut steps, "타임라인 검증", self_step(vec!["validate".into()]));
+                push_normal(
+                    &mut steps,
+                    "720p 데모 영상 만들기",
                     self_step(vec![
                         "render".into(),
                         "--mode".into(),
@@ -1526,23 +1621,23 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         "--out".into(),
                         out_path.to_string_lossy().to_string(),
                     ]),
-                ));
+                );
             }
             "analyze" => {
-                steps.push(("사진·영상 정리 및 목록 생성".into(), self_step(vec!["index-media".into()])));
+                push_normal(&mut steps, "사진·영상 정리 및 목록 생성", self_step(vec!["index-media".into()]));
                 if !list_dir_files(&ctx.root.join("input/bgm")).is_empty() {
-                    steps.push(("배경음악 박자 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                    push_normal(&mut steps, "배경음악 박자 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
                 }
             }
             "index" => {
-                steps.push(("사진·영상 정리 및 목록 생성".into(), self_step(vec!["index-media".into()])));
+                push_normal(&mut steps, "사진·영상 정리 및 목록 생성", self_step(vec!["index-media".into()]));
             }
             "audio" => {
-                steps.push(("배경음악 박자 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                push_normal(&mut steps, "배경음악 박자 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
             }
             "validate" => {
                 preflight_timeline_bgm_sync(&ctx.root);
-                steps.push(("영상 구성 검증".into(), self_step(vec!["validate".into()])));
+                push_normal(&mut steps, "영상 구성 검증", self_step(vec!["validate".into()]));
             }
             "render-draft" | "render-final" => {
                 let is_draft = req.action == "render-draft";
@@ -1556,15 +1651,16 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     anyhow::bail!("아직 사진이나 동영상이 없습니다. 좌측 '사진·영상' 탭에 파일을 올리거나 상단 '데모 체험' 버튼을 먼저 눌러주세요.");
                 }
                 if has_raw_media && (!has_pub_media || !ctx.root.join("work/media_manifest.json").is_file()) {
-                    steps.push(("소재 자동 정리 (사전 준비)".into(), self_step(vec!["index-media".into()])));
+                    push_normal(&mut steps, "소재 자동 정리 (사전 준비)", self_step(vec!["index-media".into()]));
                 }
                 if has_raw_bgm && (!has_pub_bgm || !ctx.root.join("work/audio_map.json").is_file()) {
-                    steps.push(("배경음악 자동 동기화".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                    push_normal(&mut steps, "배경음악 자동 동기화", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
                 }
                 if !has_timeline {
-                    anyhow::bail!("아직 영상 구성(스토리보드)이 만들어지지 않았습니다. 우측에서 '🪄 AI 영상 구성 만들기' 또는 상단 '데모 체험'을 먼저 실행해주세요.");
+                    push_normal(&mut steps, "기본 영상 구성 자동 생성", self_step(vec!["auto-timeline".into()]));
+                } else {
+                    preflight_timeline_bgm_sync(&ctx.root);
                 }
-                preflight_timeline_bgm_sync(&ctx.root);
 
                 let out_path = if is_draft {
                     build_output_file_path(&ctx.root, "draft_recap.mp4", true)
@@ -1582,16 +1678,18 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 if !is_draft && req.nvenc.unwrap_or(true) {
                     args.push("--nvenc".into());
                 }
-                steps.push((
-                    if is_draft { "720p 빠른 미리보기 만들기" } else { "1080p 고화질 저장하기" }.into(),
+                push_normal(
+                    &mut steps,
+                    if is_draft { "720p 빠른 미리보기 만들기" } else { "1080p 고화질 저장하기" },
                     self_step(args),
-                ));
+                );
             }
             "render-still" => {
                 let sec_str = format!("{:.2}", req.sec.unwrap_or(2.5));
                 let out_path = resolve_output_dir(&ctx.root).join("still_preview.png");
-                steps.push((
-                    "현재 화면 이미지 저장".into(),
+                push_normal(
+                    &mut steps,
+                    "현재 화면 이미지 저장",
                     self_step(vec![
                         "render".into(),
                         "--mode".into(),
@@ -1601,10 +1699,10 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         "--out".into(),
                         out_path.to_string_lossy().to_string(),
                     ]),
-                ));
+                );
             }
             "studio" => {
-                steps.push(("Remotion 고급 편집기 실행".into(), self_step(vec!["render".into(), "--mode".into(), "studio".into()])));
+                push_normal(&mut steps, "Remotion 고급 편집기 실행", self_step(vec!["render".into(), "--mode".into(), "studio".into()]));
             }
             "cutout" => {
                 let file = req
@@ -1627,7 +1725,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 ])
                 .current_dir(&ctx.root);
                 configure_no_window(&mut c);
-                steps.push(("인물 배경 제거(누끼)".into(), c));
+                push_normal(&mut steps, "인물 배경 제거(누끼)", c);
             }
             "agent" => {
                 let raw_prompt = req.prompt.as_deref().unwrap_or("").trim();
@@ -1635,8 +1733,15 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     anyhow::bail!("AI에게 요청할 내용이 비어 있습니다.");
                 }
                 let full_prompt = compose_agent_prompt(&ctx.root, raw_prompt, req.options.as_ref());
-                let c = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
-                steps.push(("AI 에이전트 영상 연출".into(), c));
+                let (c, display_cmd) = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
+                steps.push(JobStep {
+                    name: "AI 에이전트 영상 연출".into(),
+                    cmd: c,
+                    kind: StepKind::AgentDirecting {
+                        fallback_auto_timeline: false,
+                        display_cmd,
+                    },
+                });
             }
             "full-pipeline" => {
                 if list_dir_files(&ctx.root.join("input/media")).is_empty() {
@@ -1646,16 +1751,24 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     "input/brief.md 와 사진/음악 분석 결과를 바탕으로 감성적인 회고 영상을 구성해주세요.",
                 );
                 let full_prompt = compose_agent_prompt(&ctx.root, raw_prompt, req.options.as_ref());
-                steps.push(("1/5 사진·영상 정리".into(), self_step(vec!["index-media".into()])));
+                push_normal(&mut steps, "1/5 사진·영상 정리", self_step(vec!["index-media".into()]));
                 if !list_dir_files(&ctx.root.join("input/bgm")).is_empty() {
-                    steps.push(("2/5 배경음악 박자 분석".into(), self_step(vec!["analyze-audio".into(), "--sync-public".into()])));
+                    push_normal(&mut steps, "2/5 배경음악 박자 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
                 }
-                let c = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
-                steps.push(("3/5 AI 영상 구성 연출".into(), c));
-                steps.push(("4/5 영상 구성 검증".into(), self_step(vec!["validate".into()])));
+                let (c, display_cmd) = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
+                steps.push(JobStep {
+                    name: "3/5 AI 영상 구성 연출".into(),
+                    cmd: c,
+                    kind: StepKind::AgentDirecting {
+                        fallback_auto_timeline: true,
+                        display_cmd,
+                    },
+                });
+                push_normal(&mut steps, "4/5 영상 구성 검증", self_step(vec!["validate".into()]));
                 let out_path = build_output_file_path(&ctx.root, "draft_recap.mp4", true);
-                steps.push((
-                    "5/5 720p 미리보기 영상 생성".into(),
+                push_normal(
+                    &mut steps,
+                    "5/5 720p 미리보기 영상 생성",
                     self_step(vec![
                         "render".into(),
                         "--mode".into(),
@@ -1663,7 +1776,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         "--out".into(),
                         out_path.to_string_lossy().to_string(),
                     ]),
-                ));
+                );
             }
             other => anyhow::bail!("지원하지 않는 작업 타입: {}", other),
         }
@@ -1679,34 +1792,112 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
         final_status = "failed".to_string();
         final_code = Some(-1);
     } else {
-        for (step_name, cmd) in steps {
+        let tl_path = ctx.root.join("video-engine/src/data/timeline.json");
+        for step in steps {
             if ctx.jobs.lock().unwrap().stop_requested {
                 final_status = "stopped".to_string();
                 break;
             }
             {
-                ctx.jobs
-                    .lock()
-                    .unwrap()
-                    .push_log("info", &format!("--- [진행 중] {} ---", step_name));
-            }
-            match spawn_and_stream_command(cmd, &ctx) {
-                Ok(0) => {
-                    final_code = Some(0);
+                let mut st = ctx.jobs.lock().unwrap();
+                st.push_log("info", &format!("--- [진행 중] {} ---", step.name));
+                if let StepKind::AgentDirecting { ref display_cmd, .. } = step.kind {
+                    st.push_log("info", &format!("[실행] {}", display_cmd));
                 }
+            }
+            let before_mtime = match step.kind {
+                StepKind::AgentDirecting { .. } => fs::metadata(&tl_path).and_then(|m| m.modified()).ok(),
+                StepKind::Normal => None,
+            };
+            match spawn_and_stream_command(step.cmd, &ctx) {
                 Ok(code) => {
                     let stopped = ctx.jobs.lock().unwrap().stop_requested;
-                    final_code = Some(code);
                     if stopped {
+                        final_code = Some(code);
                         final_status = "stopped".to_string();
-                    } else {
-                        final_status = "failed".to_string();
-                        ctx.jobs.lock().unwrap().push_log(
-                            "err",
-                            &format!("[오류] '{}' 단계가 종료 코드 {} 로 중단되었습니다.", step_name, code),
-                        );
+                        break;
                     }
-                    break;
+                    match step.kind {
+                        StepKind::Normal => {
+                            if code == 0 {
+                                final_code = Some(0);
+                            } else {
+                                final_code = Some(code);
+                                final_status = "failed".to_string();
+                                ctx.jobs.lock().unwrap().push_log(
+                                    "err",
+                                    &format!("[오류] '{}' 단계가 종료 코드 {} 로 중단되었습니다.", step.name, code),
+                                );
+                                break;
+                            }
+                        }
+                        StepKind::AgentDirecting { fallback_auto_timeline, .. } => {
+                            preflight_timeline_bgm_sync(&ctx.root);
+                            let val_res = validate_report(&ctx.root, &tl_path);
+                            let after_mtime = fs::metadata(&tl_path).and_then(|m| m.modified()).ok();
+                            if code == 0 && val_res.is_ok() {
+                                final_code = Some(0);
+                                let changed = after_mtime != before_mtime && after_mtime.is_some();
+                                let note = if changed {
+                                    "[OK] AI 에이전트가 video-engine/src/data/timeline.json 을 정상 작성했습니다."
+                                } else {
+                                    "[OK] 유효한 video-engine/src/data/timeline.json 을 확인했습니다."
+                                };
+                                ctx.jobs.lock().unwrap().push_log("ok", note);
+                            } else if fallback_auto_timeline {
+                                let reason = match &val_res {
+                                    Ok(_) => format!("에이전트 종료 코드 {}", code),
+                                    Err(e) => format!("종료 코드: {}, 검증: {}", code, e),
+                                };
+                                ctx.jobs.lock().unwrap().push_log(
+                                    "info",
+                                    &format!(
+                                        "[안내] AI 에이전트가 유효한 timeline.json 을 저장하지 못했습니다 ({}). 내장 Rust 자동 구성 엔진으로 기본 스토리보드를 생성해 계속 진행합니다.",
+                                        reason
+                                    ),
+                                );
+                                match run_auto_timeline(&ctx.root, true, None) {
+                                    Ok(msg) => {
+                                        ctx.jobs.lock().unwrap().push_log(
+                                            "ok",
+                                            &format!("[OK] 자동 기본 구성 완료: {}", msg),
+                                        );
+                                        final_code = Some(0);
+                                    }
+                                    Err(auto_err) => {
+                                        final_code = Some(-1);
+                                        final_status = "failed".to_string();
+                                        ctx.jobs.lock().unwrap().push_log(
+                                            "err",
+                                            &format!("[오류] 내장 자동 구성 생성도 실패했습니다: {}", auto_err),
+                                        );
+                                        break;
+                                    }
+                                }
+                            } else {
+                                final_code = Some(if code == 0 { 1 } else { code });
+                                final_status = "failed".to_string();
+                                if code != 0 {
+                                    ctx.jobs.lock().unwrap().push_log(
+                                        "err",
+                                        &format!(
+                                            "[오류] '{}' 단계가 종료 코드 {} 로 중단되었습니다. (에이전트 로그인 상태 및 권한 옵션을 확인하세요.)",
+                                            step.name, code
+                                        ),
+                                    );
+                                } else if let Err(e) = val_res {
+                                    ctx.jobs.lock().unwrap().push_log(
+                                        "err",
+                                        &format!(
+                                            "[안내] AI 에이전트가 정상 종료(코드 0)했으나 유효한 video-engine/src/data/timeline.json 을 저장하지 못했습니다: {} (우측 '바로 적용' 체크 여부 및 에이전트 로그인 상태를 확인하세요.)",
+                                            e
+                                        ),
+                                    );
+                                }
+                                break;
+                            }
+                        }
+                    }
                 }
                 Err(e) => {
                     final_status = "failed".to_string();
@@ -1714,7 +1905,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     ctx.jobs
                         .lock()
                         .unwrap()
-                        .push_log("err", &format!("[오류] '{}' 실행 실패: {}", step_name, e));
+                        .push_log("err", &format!("[오류] '{}' 실행 실패: {}", step.name, e));
                     break;
                 }
             }
@@ -1785,7 +1976,7 @@ fn read_json_body<T: for<'de> Deserialize<'de>>(req: &mut Request) -> Result<T> 
 }
 
 fn check_antigravity_auth_status() -> Value {
-    let loc = resolve_cli("agy").or_else(|| resolve_cli("antigravity"));
+    let loc = resolve_agy_cli();
     let Some(cli) = loc else {
         return json!({
             "installed": false,
@@ -1796,6 +1987,7 @@ fn check_antigravity_auth_status() -> Value {
     };
 
     let mut cmd = build_cli_command(&cli, &["login".into(), "--status".into()], Path::new("."));
+    cmd.stdin(Stdio::null());
     let output = cmd.output();
     match output {
         Ok(out) => {
@@ -1830,8 +2022,7 @@ fn check_antigravity_auth_status() -> Value {
 }
 
 fn generate_via_antigravity(root: &Path, req: &NanoBananaRequest) -> Result<Value> {
-    let loc = resolve_cli("agy")
-        .or_else(|| resolve_cli("antigravity"))
+    let loc = resolve_agy_cli()
         .context("Antigravity CLI (agy) 를 찾을 수 없습니다. 설치 후 'Google 계정 로그인' 을 진행하거나 Gemini API 키 방식을 사용하세요.")?;
 
     let is_cutout = req.target.as_deref() == Some("cutouts");
@@ -1871,7 +2062,18 @@ fn generate_via_antigravity(root: &Path, req: &NanoBananaRequest) -> Result<Valu
         dest_file.to_string_lossy()
     );
 
-    let mut cmd = build_cli_command(&loc, &["-p".into(), agent_prompt], root);
+    write_agent_prompt_file(root, ".nb_prompt.md", &agent_prompt)?;
+    const NB_TRIGGER: &str = "Read work/.nb_prompt.md and use your image generation tool to create and save the requested image to the exact path inside it.";
+    let mut cmd = build_cli_command(
+        &loc,
+        &[
+            "-p".into(),
+            NB_TRIGGER.into(),
+            "--dangerously-skip-permissions".into(),
+        ],
+        root,
+    );
+    cmd.stdin(Stdio::null());
     let out = cmd.output().context("Antigravity(agy) 실행에 실패했습니다.")?;
     if !out.status.success() {
         let err_txt = String::from_utf8_lossy(&out.stderr);
@@ -2409,7 +2611,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.1.0" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.1.1" }))
         }
         (Method::Get, "/api/status") => {
             let settings = ensure_default_project(&ctx.root);
@@ -2425,7 +2627,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.1.0",
+                    "version": "2.1.1",
                     "workspaceRoot": ctx.root.to_string_lossy(),
                     "outputDir": out_dir.to_string_lossy(),
                     "outputName": settings.output_name,
@@ -3247,7 +3449,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             json_resp(200, check_antigravity_auth_status())
         }
         (Method::Post, "/api/auth/antigravity-login") => {
-            let loc = resolve_cli("agy").or_else(|| resolve_cli("antigravity"));
+            let loc = resolve_agy_cli();
             match loc {
                 Some(cli) => {
                     let res = if cfg!(windows) {
@@ -3278,9 +3480,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             }
         }
         (Method::Post, "/api/auth/antigravity-logout") => {
-            let loc = resolve_cli("agy").or_else(|| resolve_cli("antigravity"));
-            if let Some(cli) = loc {
+            if let Some(cli) = resolve_agy_cli() {
                 let mut cmd = build_cli_command(&cli, &["logout".into()], &ctx.root);
+                cmd.stdin(Stdio::null());
                 let _ = cmd.output();
             }
             json_resp(200, json!({ "ok": true }))
@@ -3324,7 +3526,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.1 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.1.1 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
@@ -3365,3 +3567,34 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
     println!("[INFO] Recap Studio GUI server stopped.");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_agent_trigger_is_ascii_single_line_safe() {
+        assert!(AGENT_TRIGGER.is_ascii());
+        for forbidden in ['\n', '\r', '"', '\'', '(', ')', '%', '&', '|', '<', '>'] {
+            assert!(
+                !AGENT_TRIGGER.contains(forbidden),
+                "AGENT_TRIGGER must not contain {:?}",
+                forbidden
+            );
+        }
+        assert!(AGENT_TRIGGER.contains("work/.agent_prompt.md"));
+        assert!(AGENT_TRIGGER.contains("video-engine/src/data/timeline.json"));
+    }
+
+    #[test]
+    fn test_compose_agent_prompt_includes_required_directives() {
+        let tmp = std::env::temp_dir().join(format!("recap_prompt_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("input")).unwrap();
+        let prompt = compose_agent_prompt(&tmp, "제주 여행 영상", None);
+        assert!(prompt.contains("video-engine/src/data/timeline.json"));
+        assert!(prompt.contains("\"photoLayout\": \"spread\""));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
