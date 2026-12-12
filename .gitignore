@@ -9,6 +9,8 @@ rust-core/target/
 # Compiled binaries & installers (shipped via GitHub Release & Google Drive)
 bin/recap-core
 bin/recap-core.exe
+bin/recap-studio
+bin/recap-studio.exe
 dist/
 
 # Generated intermediate & final outputs

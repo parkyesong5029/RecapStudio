@@ -48,7 +48,7 @@ pub struct TimelineSummary {
     pub scenes: Vec<SceneValidation>,
 }
 
-pub fn run_validate(root: &Path, timeline_path: &Path) -> Result<TimelineSummary> {
+pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSummary, String)> {
     let t0 = Instant::now();
     if !timeline_path.exists() {
         bail!("Timeline file not found: {}", timeline_path.display());
@@ -161,7 +161,7 @@ pub fn run_validate(root: &Path, timeline_path: &Path) -> Result<TimelineSummary
 
     let total_frames = (total_sec * fps as f64).round().max(1.0) as u64;
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    println!(
+    let msg = format!(
         "[OK] timeline.json valid in {:.2}ms | theme={}, scenes={}, duration={:.2}s ({} frames @ {}fps)",
         ms,
         theme,
@@ -170,5 +170,11 @@ pub fn run_validate(root: &Path, timeline_path: &Path) -> Result<TimelineSummary
         total_frames,
         fps
     );
+    Ok((tl, msg))
+}
+
+pub fn run_validate(root: &Path, timeline_path: &Path) -> Result<TimelineSummary> {
+    let (tl, msg) = validate_report(root, timeline_path)?;
+    println!("{}", msg);
     Ok(tl)
 }

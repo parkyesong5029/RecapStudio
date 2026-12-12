@@ -9,21 +9,28 @@ ${StrStr}
 Unicode True
 SetCompressor /SOLID lzma
 
-Name "Recap Studio 1.0.0"
-OutFile "../dist/RecapStudio-Setup-1.0.0.exe"
+Name "Recap Studio 2.0.0"
+OutFile "../dist/RecapStudio-Setup-2.0.0.exe"
 InstallDir "$LOCALAPPDATA\RecapStudio"
 InstallDirRegKey HKCU "Software\RecapStudio" "InstallDir"
 RequestExecutionLevel user
 
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Recap Studio v1.0.0 Setup Wizard"
-!define MUI_WELCOMEPAGE_TEXT "Travel & Church Event Recap Video Automation Kit$\r$\n(Native Rust Engine + Remotion 4 + Claude Code / Antigravity)$\r$\n$\r$\nThis wizard installs Recap Studio into your local user folder (no Admin rights required)."
+!define MUI_ICON "../assets/recap_studio.ico"
+!define MUI_UNICON "../assets/recap_studio.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "../assets/installer_sidebar.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_BITMAP "../assets/installer_header.bmp"
+!define MUI_HEADERIMAGE_RIGHT
 
-!define MUI_FINISHPAGE_TITLE "Recap Studio Installed Successfully"
-!define MUI_FINISHPAGE_TEXT "Drop your photos/videos into input\media, BGM into input\bgm, edit input\brief.md, and run /recap-maker in Claude Code or Antigravity."
+!define MUI_WELCOMEPAGE_TITLE "Recap Studio v2.0.0 Setup Wizard"
+!define MUI_WELCOMEPAGE_TEXT "Desktop Studio GUI + Craft Anything Agent Workbench$\r$\n(Native Rust Engine + Remotion 4 + Nano Banana 3 Artwork)$\r$\n$\r$\nInstalls cleanly into your local folder without Admin rights and safely preserves existing v1.0 node_modules, .venv, media, and brief.md when upgrading."
+
+!define MUI_FINISHPAGE_TITLE "Recap Studio v2.0.0 Ready"
+!define MUI_FINISHPAGE_TEXT "Double-click 'Recap Studio' on your Desktop anytime to pick Claude Code / Antigravity / Codex, edit your brief & storyboard visually, and render 1080p60 recap videos."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Run setup_windows.ps1 now (install Remotion npm packages)"
-!define MUI_FINISHPAGE_RUN_FUNCTION "LaunchSetupScript"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch Recap Studio v2.0 GUI (auto-runs setup if needed)"
+!define MUI_FINISHPAGE_RUN_FUNCTION "LaunchAfterInstall"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -37,19 +44,30 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Korean"
 
-Function LaunchSetupScript
+Function LaunchAfterInstall
   SetOutPath "$INSTDIR"
-  ExecShell "open" "powershell.exe" `-ExecutionPolicy Bypass -NoExit -Command "Set-Location '$INSTDIR'; .\scripts\setup_windows.ps1"`
+  IfFileExists "$INSTDIR\video-engine\node_modules\remotion\package.json" LaunchGuiDirectly RunSetupThenGui
+  LaunchGuiDirectly:
+    Exec '"$INSTDIR\bin\recap-studio.exe"'
+    Goto DoneLaunch
+  RunSetupThenGui:
+    ExecShell "open" "powershell.exe" `-ExecutionPolicy Bypass -NoExit -Command "Set-Location '$INSTDIR'; .\scripts\setup_windows.ps1; Start-Process '.\bin\recap-studio.exe'"`
+  DoneLaunch:
 FunctionEnd
 
-Section "Recap Studio Core (Rust Engine + Remotion + Skills)" SecCore
+Section "Recap Studio v2.0 (GUI Launcher + Rust Engine + Remotion + Skills)" SecCore
   SectionIn RO
+  SetOverwrite on
   SetOutPath "$INSTDIR"
   File /r "../work/stage-win64/*"
   SetOutPath "$INSTDIR\.claude"
   File /r "../work/stage-win64/.claude/*"
   SetOutPath "$INSTDIR\.agents"
   File /r "../work/stage-win64/.agents/*"
+  SetOutPath "$INSTDIR\input"
+  SetOverwrite off
+  File "../input/brief.md"
+  SetOverwrite on
   SetOutPath "$INSTDIR"
   CreateDirectory "$INSTDIR\input\media"
   CreateDirectory "$INSTDIR\input\bgm"
@@ -59,9 +77,10 @@ Section "Recap Studio Core (Rust Engine + Remotion + Skills)" SecCore
   CreateDirectory "$INSTDIR\video-engine\public\bgm"
 
   WriteRegStr HKCU "Software\RecapStudio" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayName" "Recap Studio 1.0.0"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayName" "Recap Studio 2.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayVersion" "2.0.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "Publisher" "Recap Studio"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayIcon" "$INSTDIR\assets\recap_studio.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "NoModify" 1
@@ -69,7 +88,7 @@ Section "Recap Studio Core (Rust Engine + Remotion + Skills)" SecCore
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 SectionEnd
 
-Section "Add recap-core.exe to User PATH" SecPath
+Section "Add recap-core.exe & recap-studio.exe to User PATH" SecPath
   ReadRegStr $0 HKCU "Environment" "Path"
   ${If} $0 == ""
     WriteRegExpandStr HKCU "Environment" "Path" "$INSTDIR\bin"
@@ -85,11 +104,13 @@ SectionEnd
 Section "Desktop & Start Menu Shortcuts" SecShortcuts
   SetOutPath "$INSTDIR"
   CreateDirectory "$SMPROGRAMS\Recap Studio"
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Recap Studio Shell.lnk" "$INSTDIR\launch_recap_shell.bat" "" "" 0
+  CreateShortCut "$SMPROGRAMS\Recap Studio\Recap Studio.lnk" "$INSTDIR\bin\recap-studio.exe" "" "$INSTDIR\assets\recap_studio.ico" 0
+  CreateShortCut "$SMPROGRAMS\Recap Studio\Recap Studio Shell.lnk" "$INSTDIR\launch_recap_shell.bat" "" "$INSTDIR\assets\recap_studio.ico" 0
+  CreateShortCut "$SMPROGRAMS\Recap Studio\Setup Environment.lnk" "powershell.exe" `-ExecutionPolicy Bypass -NoExit -Command "Set-Location '$INSTDIR'; .\scripts\setup_windows.ps1"` "$INSTDIR\assets\recap_studio.ico" 0
   CreateShortCut "$SMPROGRAMS\Recap Studio\Open Input Folder.lnk" "$INSTDIR\input"
   CreateShortCut "$SMPROGRAMS\Recap Studio\Open Output Folder.lnk" "$INSTDIR\out"
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Uninstall Recap Studio.lnk" "$INSTDIR\Uninstall.exe"
-  CreateShortCut "$DESKTOP\Recap Studio.lnk" "$INSTDIR\launch_recap_shell.bat" "" "" 0
+  CreateShortCut "$SMPROGRAMS\Recap Studio\Uninstall Recap Studio.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\assets\recap_studio.ico" 0
+  CreateShortCut "$DESKTOP\Recap Studio.lnk" "$INSTDIR\bin\recap-studio.exe" "" "$INSTDIR\assets\recap_studio.ico" 0
 SectionEnd
 
 Section "Install /recap-maker Skill Globally (Claude & Antigravity)" SecGlobalSkills
@@ -103,9 +124,9 @@ Section "Install /recap-maker Skill Globally (Claude & Antigravity)" SecGlobalSk
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "Native Rust recap-core.exe, Remotion 4 motion engine, scripts, templates, and project skills."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "Allows running 'recap-core' directly from any PowerShell or terminal window."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecShortcuts} "Adds Recap Studio terminal and quick folder shortcuts to Desktop and Start Menu."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "Desktop GUI launcher (recap-studio.exe), Rust recap-core.exe, Remotion 4 engine, Nano Banana 3 assets, and skills."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "Allows running 'recap-studio' and 'recap-core' directly from any PowerShell or terminal."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecShortcuts} "Adds branded Recap Studio GUI shortcuts with custom icon to Desktop and Start Menu."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecGlobalSkills} "Copies the /recap-maker skill to your user profile for Claude Code and Antigravity."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 

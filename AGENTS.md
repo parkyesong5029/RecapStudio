@@ -5,10 +5,11 @@
 
 ---
 
-## 1. 핵심 실행 엔진 (`recap-core`)
+## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`)
 
-Windows 11에서는 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 기본 사용합니다. (Python 스크립트 `scripts/*.py` 역시 `bin/recap-core` 가 있으면 자동으로 Rust 바이너리에 위임합니다.)
+Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크톱 GUI 런처) 및 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 기본 사용합니다. (Python 스크립트 `scripts/*.py` 역시 `bin/recap-core` 가 있으면 자동으로 Rust 바이너리에 위임합니다.)
 
+- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — 에이전트(`claude`, `agy`, `codex`, `gemini`) 직접 선택 및 실시간 로그/프리뷰/타임라인/선택적 나노 바나나 3 이미지 생성 제공
 - `recap-core analyze-audio --sync-public`: MP3/WAV/M4A/FLAC/OGG 디코딩 + STFT FFT 비트·에너지·구간 분석 + `.lrc` 파싱
 - `recap-core index-media`: 멀티스레드(Rayon) + SIMD(Lanczos3) 이미지 리사이즈, EXIF 정렬, 동영상 키프레임 추출, 4×3 Contact Sheet 생성
 - `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마와 모든 에셋 파일 존재 여부 검증

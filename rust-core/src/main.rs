@@ -3,6 +3,7 @@ mod contact_sheet;
 mod demo;
 mod media;
 mod render;
+mod server;
 mod validate;
 
 use std::path::PathBuf;
@@ -12,8 +13,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[derive(Parser)]
 #[command(
     name = "recap-core",
-    version = "1.0.0",
-    about = "Native multi-threaded SIMD engine for Recap Studio"
+    version = "2.0.0",
+    about = "Native multi-threaded SIMD engine and Desktop Studio GUI for Recap Studio"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -30,6 +31,13 @@ pub enum RenderMode {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Launch local Recap Studio v2.0 Desktop GUI server
+    Gui {
+        #[arg(long, default_value_t = 3456)]
+        port: u16,
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Analyze BGM BPM, beats, energy curve, and song sections (MP3/WAV/M4A/FLAC/OGG)
     AnalyzeAudio {
         #[arg(long)]
@@ -113,6 +121,9 @@ fn main() -> Result<()> {
     let root = find_workspace_root()?;
 
     match cli.command {
+        Commands::Gui { port, no_open } => {
+            server::run_gui_server(&root, port, no_open)?;
+        }
         Commands::AnalyzeAudio {
             bgm,
             out,
