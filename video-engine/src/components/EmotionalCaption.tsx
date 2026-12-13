@@ -55,19 +55,47 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
       : Math.max(1, Math.floor(interpolate(localFrame, [0, typingFrames], [1, chars.length], { extrapolateRight: 'clamp' })));
   const shownText = chars.slice(0, visibleCount).join('');
 
+  const ox = caption.offsetX ?? 0;
+  const oy = caption.offsetY ?? 0;
+
   const positionStyle: React.CSSProperties = (() => {
     switch (caption.position) {
       case 'top-left':
-        return { top: isPortrait ? '9%' : '12%', left: '8%', textAlign: 'left' };
+        return {
+          top: isPortrait ? '9%' : '12%',
+          left: '8%',
+          transform: ox || oy ? `translate(${ox}px, ${oy}px)` : undefined,
+          textAlign: 'left',
+        };
       case 'mid-left':
-        return { top: '44%', left: '10%', textAlign: 'left' };
+        return {
+          top: '44%',
+          left: '10%',
+          transform: ox || oy ? `translate(${ox}px, ${oy}px)` : undefined,
+          textAlign: 'left',
+        };
       case 'center':
-        return { top: '48%', left: '50%', transform: 'translate(-50%, -50%)', textAlign: 'center' };
+        return {
+          top: '48%',
+          left: '50%',
+          transform: `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`,
+          textAlign: 'center',
+        };
       case 'lower-third':
-        return { bottom: isPortrait ? '15%' : '18%', left: '50%', transform: 'translateX(-50%)', textAlign: 'center' };
+        return {
+          bottom: isPortrait ? '15%' : '18%',
+          left: '50%',
+          transform: `translate(calc(-50% + ${ox}px), ${oy}px)`,
+          textAlign: 'center',
+        };
       case 'bottom-center':
       default:
-        return { bottom: isPortrait ? '12%' : '11%', left: '50%', transform: 'translateX(-50%)', textAlign: 'center' };
+        return {
+          bottom: isPortrait ? '12%' : '11%',
+          left: '50%',
+          transform: `translate(calc(-50% + ${ox}px), ${oy}px)`,
+          textAlign: 'center',
+        };
     }
   })();
 

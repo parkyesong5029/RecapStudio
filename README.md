@@ -1,4 +1,4 @@
-# Recap Studio (`recap-studio`) v2.4.0
+# Recap Studio (`recap-studio`) v2.5.0
 
 사진·동영상·BGM과 브리프를 넣으면 **ArtCraft "Craft Anything" 스타일의 데스크톱 워크벤치 GUI**에서 설치된 코딩 에이전트(**Claude Code**, **Antigravity**, **Codex CLI**, **Gemini CLI**, 커스텀 CLI)를 선택해 감성 회고 영상을 자동 제작·시각 편집·렌더링할 수 있는 개인용 스튜디오입니다.
 
@@ -8,25 +8,22 @@
 
 ---
 
-## v2.4.0 신규 기능: 레벨 3 AI 자율 커스텀 템플릿 + 이미지 모델 확대 + Google 로그인 수정 + Rust 고속 검증
+## v2.5.0 신규 기능: AI 요청 원스톱 720p + 장면 동기화 · 다운로드 폰트 · 마우스 드래그 배치
 
-- **레벨 3 AI 자율 커스텀 템플릿 창작 (`템플릿 12종+AI` 탭 → `✨ 내 커스텀`)**:
-  - 기존 12종 프리셋만 고르는 대신, 주제·사진·BGM 분위기와 사용자 프롬프트를 AI가 분석해 **`video-engine/src/components/custom/<slug>.tsx` 전용 Remotion 씬**, **`customPalette` 색상 조색**, **맞춤 투명 아트워크 PNG**까지 자율 제작·검증하고 `custom_templates/<slug>/` 보관함에 저장(16:9 / 9:16 / 4:5 / 1:1 4종 비율 전환 지원)
-- **AI 이미지 스튜디오 업그레이드 (나노 바나나 3 프리뷰 복구 · 모델 잠금 해제 · GPT Image 추가)**:
-  - Antigravity Pro Google 로그인 모드에서도 모델 드롭다운(`gemini-nano-banana-3`, `gemini-neon-banana-3`, `gemini-3.1-flash-image-preview` **프리뷰**, `gemini-3-pro-image`, `gemini-nano-banana-2.1`, `gemini-2.5-flash-image`)을 제한 없이 선택 가능
-  - **`GPT Image (OpenAI)`** 탭 신설 (`gpt-image-2.5-sunburst`, `gpt-image-2.5-flare`, `gpt-image-1.5`, `gpt-image-1`, `gpt-image-1-mini` + 자동 폴백 & 투명 PNG 배경)
-- **Google 계정 로그인 Windows CMD 즉시 종료 버그 수정**:
-  - `agy acp --login` 및 창 유지(`cmd /K` + `pause`) ASCII 배치 래퍼를 적용해 Windows에서 로그인 터미널이 뜨자마자 닫히던 현상을 해결하고 `.gemini` / `.antigravity` 인증 상태 감지를 보강
-- **검증 병목 Rust 네이티브 최적화 (`⚡ 고속 Rust 검증` / `recap-core verify`)**:
-  - 병렬 Rayon TSX 정적 린터 + `registry.generated.ts` 자동 동기화(오류 TSX 자동 격리), `work/remotion-bundle/` FNV-1a 소스 해시 번들 캐시 & `<5ms` `public/` 증분 동기화, 직접 증분 `tsc`, 병렬 스틸 3장 렌더링 및 Rust 픽셀 휘도/무결성 검사 구현
+- **`AI에게 요청 실행` 원스톱 제작 & `장면 편집 & 사진표` 즉시 동기화**:
+  - 템플릿·화면 비율·좌측 기본 정보를 설정하고 **`AI에게 요청 실행`** 을 누르면 기본 정보 자동 저장 → 사진·BGM 정리 → AI 연출(선택 템플릿·비율 반영 자동 폴백 보완) → 타임라인 검증(`UTF-8 BOM`/`full-bleed` 자동 정규화) → **720p 빠른 미리보기 생성 + 장면 편집 씬 목록 즉시 반영**까지 한 번에 완료됩니다.
+- **내 PC에 내려받은 커스텀 폰트 업로드 & Remotion 렌더링 적용 (`.ttf` / `.otf` / `.woff2` / `.woff`)**:
+  - `장면 편집` 우측 인스펙터의 **`+ 폰트 파일 불러오기`** 로 눈누/Google Fonts 등에서 받은 한글·영문 서체를 올리면 편집 캔버스와 최종 Remotion 렌더링(`video-engine/public/fonts/`)에 동일하게 적용됩니다.
+- **사진·제목·자막 캔버스 마우스 직접 드래그 위치 이동**:
+  - 스토리보드 캔버스 위에서 **사진/카드**, **메인 제목**, **자막**을 마우스로 직접 끌어 원하는 위치에 배치(`offsetX` / `offsetY`)할 수 있으며, 클릭만 하면 기존 인라인 글자 수정 팝업이 열립니다.
 
 ---
 
 ## 1. Windows 11 + RTX 3060 설치 및 업그레이드 방법
 
 ### 방법 A: 설치 마법사(`.exe`) 실행 *(v1.0/v2.x 위 덮어쓰기 업그레이드 안전 지원)*
-1. Google Drive에서 **`RecapStudio-Setup-2.4.0.exe`** 를 내려받아 실행합니다. (관리자 권한 불필요)
-2. 기존 버전이 `C:\Users\<사용자>\AppData\Local\RecapStudio` 에 설치되어 있더라도 **기존 `node_modules`, `.venv`, `projects`, `custom_templates`, `input/brief.md`, `input/media`, `input/bgm` 은 그대로 보존**되며 v2.4.0 엔진과 GUI 런처만 업데이트됩니다.
+1. Google Drive에서 **`RecapStudio-Setup-2.5.0.exe`** 를 내려받아 실행합니다. (관리자 권한 불필요)
+2. 기존 버전이 `C:\Users\<사용자>\AppData\Local\RecapStudio` 에 설치되어 있더라도 **기존 `node_modules`, `.venv`, `projects`, `custom_templates`, `fonts`, `input/brief.md`, `input/media`, `input/bgm` 은 그대로 보존**되며 v2.5.0 엔진과 GUI 런처만 업데이트됩니다.
 3. 최초 설치 시 사전 필수 프로그램:
    - **Node.js 20+** ([nodejs.org](https://nodejs.org/))
    - **FFmpeg** (`winget install Gyan.FFmpeg` — 동영상/HEIC 및 RTX NVENC용)
@@ -48,7 +45,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 1. 바탕화면 **`Recap Studio`** (또는 `.\bin\recap-studio.exe`) 를 실행합니다.
 2. 상단에서 프로젝트를 고르고 사용할 에이전트(`Claude Code`, `Antigravity` 등)를 선택합니다.
 3. 좌측 **기본 정보 · 사진·영상 · 배경음악** 탭에서 주제/목표 길이와 사진·유튜브 BGM을 넣습니다.
-4. **템플릿 12종+AI** 탭에서 나노 바나나 3 미리보기로 프리셋과 비율을 고르거나 **레벨 3 AI 자율 창작**으로 나만의 템플릿을 만들고, **장면 편집 & 사진표**에서 **⚡ 고속 Rust 검증** 후 렌더링합니다.
+4. **템플릿 12종+AI** 탭에서 프리셋/비율을 고른 뒤 우측 **`AI에게 요청 실행`** 을 누르면 **720p 미리보기와 `장면 편집 & 사진표` 씬이 자동 생성**됩니다. 이후 폰트 업로드와 마우스 드래그로 사진·자막 위치를 미세 조정해 **⚡ 고속 Rust 검증** 후 1080p60으로 저장하세요.
 
 ### CLI 모드 *(기존 워크플로우 완벽 호환)*
 ```powershell
@@ -74,7 +71,7 @@ recap-studio/
 ├── custom_templates/                # 레벨 3 AI 커스텀 템플릿 보관함 (preview.jpg, manifest, tsx)
 ├── gui/                             # Vanilla HTML/CSS/JS 스튜디오 UI + 12종 미리보기 (바이너리 내장)
 ├── rust-core/                       # Rust 소스 코드 (custom_templates, verify, render 번들 캐시 포함)
-├── installer/                       # Windows NSIS v2.4.0 설치 마법사 스크립트
+├── installer/                       # Windows NSIS v2.5.0 설치 마법사 스크립트
 ├── CLAUDE.md / AGENTS.md            # 에이전트 자동 로드 규칙
 ├── .claude/skills/ & .agents/skills/# /recap-maker 스킬
 ├── input/                           # brief.md, media/, bgm/

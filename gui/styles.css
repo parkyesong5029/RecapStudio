@@ -2897,3 +2897,119 @@ textarea {
   }
 }
 
+/* ---------- v2.5 Storyboard Scene Badge, Drag HUD & Custom Fonts ---------- */
+.tab-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background: var(--accent-amber);
+  color: #141518;
+  font-size: 10px;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  line-height: 1;
+}
+
+.canvas-drag-hud {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(16, 18, 24, 0.92);
+  border: 1px solid var(--accent-amber);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  z-index: 45;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+
+.canvas-clickable-text {
+  cursor: grab;
+  touch-action: none;
+}
+
+.canvas-photo-slot {
+  cursor: grab;
+  touch-action: none;
+}
+
+.canvas-clickable-text.is-dragging,
+.canvas-photo-slot.is-dragging {
+  cursor: grabbing;
+  outline: 6px solid var(--accent-amber);
+}
+
+.custom-font-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.custom-font-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.custom-font-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  font-size: 11px;
+  color: var(--text-primary);
+  max-width: 100%;
+}
+
+.custom-font-chip.active {
+  border-color: var(--accent-amber);
+  background: rgba(229, 154, 60, 0.14);
+}
+
+.custom-font-chip-apply {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.custom-font-chip-apply:hover {
+  color: var(--accent-amber);
+}
+
+.custom-font-del-btn {
+  background: transparent;
+  border: none;
+  padding: 0 3px;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.custom-font-del-btn:hover {
+  color: var(--accent-red);
+}
+
+

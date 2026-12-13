@@ -155,6 +155,7 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
                 item={{ ...photo, portraitMode: 'cover' }}
                 sceneDurationFrames={sceneDurationFrames}
                 palette={palette}
+                cardPositioned
               />
             </div>
             {photo.label && (

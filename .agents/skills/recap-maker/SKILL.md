@@ -62,7 +62,7 @@ description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네�
 
 ## Step 6: 스토리보드 설계 & `timeline.json` (및 선택적 레벨 3 커스텀 TSX) 작성
 
-`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿 + 레벨 3 customTemplateId/customPalette`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `11종 씬 타입: full-bleed / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid / custom`, `7종 외곽 프레임`, `9종 서체`)합니다.
+`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿 + 레벨 3 customTemplateId/customPalette`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `11종 씬 타입: single / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid / custom`, `7종 외곽 프레임`, `9종 기본 서체 + custom-font:<파일명>`, 사진/자막/제목 `offsetX`/`offsetY` 위치 조절)합니다.
 레벨 3 맞춤 템플릿 요청 시 `video-engine/src/components/custom/<slug>.tsx` 작성 및 `./bin/recap-core generate-image --provider auto --transparent ...` 아트워크 생성을 함께 수행할 수 있습니다.
 
 ```bash

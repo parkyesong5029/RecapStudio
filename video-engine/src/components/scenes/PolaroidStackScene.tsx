@@ -138,6 +138,7 @@ export const PolaroidStackScene: React.FC<PolaroidStackSceneProps> = ({
                 item={{ ...photo, portraitMode: 'cover' }}
                 sceneDurationFrames={sceneDurationFrames}
                 palette={palette}
+                cardPositioned
               />
             </div>
             {cardLabel && (

@@ -17,7 +17,7 @@ export const ThemeIdSchema = z.enum([
 
 export type ThemeId = z.infer<typeof ThemeIdSchema>;
 
-export const FontFamilyIdSchema = z.enum([
+export const BuiltinFontFamilyIdSchema = z.enum([
   'default',
   'gowun-batang',
   'gowun-dodum',
@@ -27,6 +27,15 @@ export const FontFamilyIdSchema = z.enum([
   'black-han',
   'jua',
   'song-myung',
+]);
+
+export const CustomFontFamilyIdSchema = z
+  .string()
+  .regex(/^custom-font:[A-Za-z0-9._-]+\.(ttf|otf|woff2|woff)$/i);
+
+export const FontFamilyIdSchema = z.union([
+  BuiltinFontFamilyIdSchema,
+  CustomFontFamilyIdSchema,
 ]);
 
 export type FontFamilyId = z.infer<typeof FontFamilyIdSchema>;
@@ -87,8 +96,8 @@ export const MediaItemSchema = z.object({
   duckBgm: z.boolean().optional(),
   focusX: z.number().min(0).max(1).optional(),
   focusY: z.number().min(0).max(1).optional(),
-  offsetX: z.number().min(-600).max(600).optional(),
-  offsetY: z.number().min(-400).max(400).optional(),
+  offsetX: z.number().min(-900).max(900).optional(),
+  offsetY: z.number().min(-900).max(900).optional(),
   cardScale: z.number().min(0.4).max(1.8).optional(),
   rotationDeg: z.number().min(-35).max(35).optional(),
   kenBurns: KenBurnsSchema.optional(),
@@ -106,6 +115,8 @@ export const CaptionSchema = z.object({
   style: z.enum(['handwritten', 'clean', 'note-tag']).default('handwritten'),
   fontFamily: FontFamilyIdSchema.optional(),
   delaySec: z.number().min(0).optional(),
+  offsetX: z.number().min(-900).max(900).optional(),
+  offsetY: z.number().min(-900).max(900).optional(),
 });
 
 export type CaptionConfig = z.infer<typeof CaptionSchema>;
@@ -117,6 +128,8 @@ export const TitleOverlaySchema = z.object({
   fontFamily: FontFamilyIdSchema.optional(),
   position: z.enum(['center', 'top-right', 'center-top']).default('center'),
   underline: z.boolean().optional(),
+  offsetX: z.number().min(-900).max(900).optional(),
+  offsetY: z.number().min(-900).max(900).optional(),
 });
 
 export type TitleOverlayConfig = z.infer<typeof TitleOverlaySchema>;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.4 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v2.5 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Gaegu:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Song+Myung&display=swap" />
   <link rel="stylesheet" href="/styles.css" />
@@ -18,7 +18,7 @@
           <div class="brand-meta">
             <div class="brand-title-row">
               <span class="brand-title">Recap Studio</span>
-              <span class="brand-ver">v2.4</span>
+              <span class="brand-ver">v2.5</span>
             </div>
             <span class="brand-path" id="workspacePath" title="작업 폴더 경로">로딩 중...</span>
           </div>
@@ -321,7 +321,7 @@
           <div class="center-tabs" role="tablist" aria-label="스튜디오 작업 화면">
             <button class="center-tab active" data-center-tab="preview" role="tab" aria-selected="true">미리보기</button>
             <button class="center-tab" data-center-tab="templates" role="tab" aria-selected="false">템플릿 12종+AI <span class="tab-badge-new">NEW</span></button>
-            <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false">장면 편집 & 사진표</button>
+            <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false">장면 편집 & 사진표 <span class="tab-count-badge" id="sbSceneCountBadge" hidden>0</span></button>
             <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false">AI 이미지 스튜디오</button>
           </div>
           <div class="center-meta">
@@ -501,6 +501,9 @@
                   </div>
                 </div>
 
+                <!-- Floating Canvas Drag Coordinate HUD -->
+                <div class="canvas-drag-hud" id="canvasDragHud" hidden></div>
+
                 <!-- Floating Inline Click-to-Edit Popover -->
                 <div class="inline-edit-popover" id="inlineEditPopover" hidden>
                   <div class="inline-edit-head">
@@ -515,7 +518,7 @@
               </div>
 
               <div class="canvas-quickbar">
-                <span class="canvas-tip">화면의 제목·자막을 클릭하면 바로 글자를 수정할 수 있고, 사진을 클릭하면 겹침/위치를 조절할 수 있습니다.</span>
+                <span class="canvas-tip">화면의 사진·제목·자막을 마우스로 직접 드래그해 위치를 이동할 수 있고, 글자를 클릭하면 내용을 바로 수정할 수 있습니다.</span>
                 <div class="canvas-quick-btns">
                   <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditTitle">제목 편집</button>
                   <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditCaption">자막 편집</button>
@@ -708,7 +711,7 @@
         </div>
 
         <div class="console-log" id="consoleLog" aria-live="polite">
-          <div class="log-line info">Recap Studio v2.4 준비 완료! 왼쪽에서 사진·음악을 넣은 뒤 12종 프리셋 + 레벨 3 AI 자유 템플릿과 비율(16:9 / 9:16 / 4:5 / 1:1)로 자동 제작을 시작하세요.</div>
+          <div class="log-line info">Recap Studio v2.5 준비 완료! 왼쪽 기본 정보·사진·음악을 넣고 요청을 실행하면 AI 구성 · 장면 편집 반영 · 720p 미리보기까지 한 번에 완성됩니다.</div>
         </div>
 
         <!-- Friendly Non-Technical Checkboxes + Composer -->
@@ -743,7 +746,7 @@
           ></textarea>
 
           <div class="composer-actions">
-            <button class="btn btn-primary flex-1" id="btnRunAgent">AI에게 요청 실행</button>
+            <button class="btn btn-primary flex-1" id="btnRunAgent" title="좌측 기본 정보·선택 템플릿·비율을 반영해 AI가 장면을 구성하고 장면 편집 반영 및 720p 미리보기까지 자동 생성합니다">AI에게 요청 실행</button>
             <button class="btn btn-danger" id="btnStopJob" disabled>중지</button>
           </div>
         </div>

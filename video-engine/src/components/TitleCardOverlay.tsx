@@ -72,12 +72,30 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
 
+  const ox = config.offsetX ?? 0;
+  const oy = config.offsetY ?? 0;
+
   const posStyle: React.CSSProperties =
     config.position === 'top-right'
-      ? { top: '28%', right: '11%', alignItems: 'center' }
+      ? {
+          top: '28%',
+          right: '11%',
+          transform: ox || oy ? `translate(${ox}px, ${oy}px)` : undefined,
+          alignItems: 'center',
+        }
       : config.position === 'center-top'
-        ? { top: '16%', left: '50%', transform: 'translateX(-50%)', alignItems: 'center' }
-        : { top: '48%', left: '50%', transform: 'translate(-50%, -50%)', alignItems: 'center' };
+        ? {
+            top: '16%',
+            left: '50%',
+            transform: `translate(calc(-50% + ${ox}px), ${oy}px)`,
+            alignItems: 'center',
+          }
+        : {
+            top: '48%',
+            left: '50%',
+            transform: `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`,
+            alignItems: 'center',
+          };
 
   const fallbackTitleFont =
     config.style === 'italic-serif'

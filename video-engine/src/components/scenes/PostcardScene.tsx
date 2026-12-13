@@ -227,6 +227,7 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
                   item={{ ...photo, portraitMode: 'cover' }}
                   sceneDurationFrames={sceneDurationFrames}
                   palette={palette}
+                  cardPositioned
                 />
               </div>
               {photo.label && (

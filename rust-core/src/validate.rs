@@ -70,7 +70,8 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
     }
     let raw = fs::read_to_string(timeline_path)
         .with_context(|| format!("Failed to read {}", timeline_path.display()))?;
-    let tl: TimelineSummary = serde_json::from_str(&raw)
+    let clean_raw = raw.trim_start_matches('\u{feff}');
+    let tl: TimelineSummary = serde_json::from_str(clean_raw)
         .with_context(|| format!("Invalid JSON schema in {}", timeline_path.display()))?;
 
     let valid_themes = [
@@ -103,9 +104,37 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
         "jua",
         "song-myung",
     ];
+    let fonts_dir = root.join("video-engine/public/fonts");
     let check_font = |opt: Option<&str>, ctx: &str| -> Result<()> {
         if let Some(f) = opt {
-            if !valid_fonts.contains(&f) {
+            if let Some(file_name) = f.strip_prefix("custom-font:") {
+                let lower = file_name.to_ascii_lowercase();
+                let valid_ext = lower.ends_with(".ttf")
+                    || lower.ends_with(".otf")
+                    || lower.ends_with(".woff2")
+                    || lower.ends_with(".woff");
+                let safe_chars = !file_name.is_empty()
+                    && !file_name.contains("..")
+                    && file_name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+                if !valid_ext || !safe_chars {
+                    bail!(
+                        "Invalid custom font '{}' in {}. Expected custom-font:<ascii_name>.(ttf|otf|woff2|woff)",
+                        f,
+                        ctx
+                    );
+                }
+                let font_path = fonts_dir.join(file_name);
+                if !font_path.is_file() {
+                    bail!(
+                        "Missing custom font file referenced in {}: {} (checked {})",
+                        ctx,
+                        file_name,
+                        font_path.display()
+                    );
+                }
+            } else if !valid_fonts.contains(&f) {
                 bail!("Invalid font '{}' in {}. Expected one of {:?}", f, ctx, valid_fonts);
             }
         }
@@ -273,3 +302,71 @@ pub fn run_validate(root: &Path, timeline_path: &Path) -> Result<TimelineSummary
     println!("{}", msg);
     Ok(tl)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_validate_strips_utf8_bom_and_checks_custom_fonts() {
+        let tmp = std::env::temp_dir().join(format!("recap_val_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("video-engine/public/media")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/bgm")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/fonts")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/src/data")).unwrap();
+
+        fs::write(tmp.join("video-engine/public/media/P01.jpg"), b"img").unwrap();
+        fs::write(tmp.join("video-engine/public/bgm/bgm.wav"), b"wav").unwrap();
+        fs::write(tmp.join("video-engine/public/fonts/MyFont.ttf"), b"ttf").unwrap();
+
+        let tl_json = format!(
+            "\u{feff}{}",
+            r#"{
+              "theme": "blue-letter",
+              "fontFamily": "custom-font:MyFont.ttf",
+              "fps": 30,
+              "width": 1920,
+              "height": 1080,
+              "bgm": { "src": "bgm/bgm.wav" },
+              "scenes": [
+                {
+                  "id": "s1",
+                  "durationSec": 3.0,
+                  "type": "single",
+                  "media": { "src": "media/P01.jpg", "kind": "image" },
+                  "caption": { "text": "안녕", "fontFamily": "custom-font:MyFont.ttf" }
+                }
+              ]
+            }"#
+        );
+        let tl_path = tmp.join("video-engine/src/data/timeline.json");
+        fs::write(&tl_path, tl_json).unwrap();
+        assert!(validate_report(&tmp, &tl_path).is_ok());
+
+        let bad_tl = r#"{
+          "theme": "blue-letter",
+          "fontFamily": "custom-font:Missing.ttf",
+          "bgm": { "src": "bgm/bgm.wav" },
+          "scenes": [
+            { "id": "s1", "durationSec": 3.0, "type": "single", "media": { "src": "media/P01.jpg", "kind": "image" } }
+          ]
+        }"#;
+        fs::write(&tl_path, bad_tl).unwrap();
+        assert!(validate_report(&tmp, &tl_path).is_err());
+
+        let traversal_tl = r#"{
+          "theme": "blue-letter",
+          "fontFamily": "custom-font:../evil.ttf",
+          "bgm": { "src": "bgm/bgm.wav" },
+          "scenes": [
+            { "id": "s1", "durationSec": 3.0, "type": "single", "media": { "src": "media/P01.jpg", "kind": "image" } }
+          ]
+        }"#;
+        fs::write(&tl_path, traversal_tl).unwrap();
+        assert!(validate_report(&tmp, &tl_path).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
+

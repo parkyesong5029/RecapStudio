@@ -5,18 +5,18 @@
 
 ---
 
-## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.4.0
+## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.5.0
 
 Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크톱 GUI 런처) 및 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 기본 사용합니다. (Python 스크립트 `scripts/*.py` 역시 `bin/recap-core` 가 있으면 자동으로 Rust 바이너리에 위임합니다.)
 
-- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — **레벨 3 AI 자유 템플릿 창작(`create-custom-template`)**, **AI 이미지 스튜디오(Antigravity Pro Google 로그인 시 나노/네온 바나나 3 + 프리뷰 잠금 해제, Gemini API 키, OpenAI GPT Image 탭)**, **고속 Rust 검증(`POST /api/verify`)**, Premiere 스타일 프로젝트(`projects/`), 유튜브(`yt-dlp`) 다중 BGM
+- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — **AI 요청 원스톱 720p+장면 반영**, **다운로드 폰트 업로드(`/api/upload/fonts`)**, **사진·제목·자막 캔버스 마우스 드래그 배치**, **레벨 3 AI 자유 템플릿 창작(`create-custom-template`)**, **AI 이미지 스튜디오(나노/네온 바나나 3 + GPT Image)**, **고속 Rust 검증(`POST /api/verify`)**, Premiere 스타일 프로젝트(`projects/`), 유튜브(`yt-dlp`) 다중 BGM
 - `recap-core verify [--typecheck] [--stills 3] [--auto-quarantine] [--json]`: **원스텝 Rust 고속 검증** (Rayon 병렬 TSX 정적 린트 + `registry.generated.ts` 동기화 + 스키마/파일 검증 + 증분 `tsc` & 깨진 TSX 자동 격리 + FNV-1a 캐시 `work/remotion-bundle/` + 병렬 스틸 3장 렌더링 + Rust 픽셀 휘도 검사)
 - `recap-core lint-custom [--sync] [--json]`: `video-engine/src/components/custom/*.tsx` 정적 Remotion 규칙 린트 및 `registry.generated.ts` 자동 생성
 - `recap-core generate-image --provider auto|antigravity|apikey|openai --prompt "..." --out ...`: AI 에이전트가 커스텀 템플릿용 투명 PNG 아트워크·스티커를 직접 생성할 때 호출
 - `recap-core auto-timeline [--force] [--target-sec SEC] [--template ID|auto] [--aspect 16:9|9:16|4:5|1:1]`: `work/media_manifest.json`, `work/audio_map.json`, `input/brief.md` 를 분석해 선택한(또는 AI 자동 추천된) 템플릿과 화면 비율에 맞는 `timeline.json` 생성
 - `recap-core analyze-audio --sync-public`: 다중 BGM 플레이리스트 지원 MP3/WAV/M4A/FLAC/OGG 디코딩 + STFT FFT 비트·에너지·구간 분석 + `timeline.bgmTracks` 자동 동기화
 - `recap-core index-media`: 멀티스레드(Rayon) + SIMD(Lanczos3) 이미지 리사이즈, EXIF 정렬, 동영상 키프레임 추출, 색감·밝기·채도·따뜻함 시각 무드(`brightness`/`saturation`/`warmth`) 분석, 4×3 Contact Sheet 생성
-- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마(12종 테마 + `customPalette`, 11종 씬 타입 `custom` 포함, 7종 액자 프레임, 9종 서체 `fontFamily`/`captionFontFamily`, `lookPreset`, `aspectRatio`, `bgmTracks`, `photoLayout`)와 모든 에셋 파일 존재 여부 검증
+- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마(UTF-8 BOM 허용, 12종 테마 + `customPalette`, 11종 씬 타입 `custom` 포함, 7종 액자 프레임, 9종 기본 서체 + `custom-font:<파일명>`, `lookPreset`, `aspectRatio`, `bgmTracks`, `photoLayout`)와 모든 에셋 파일 존재 여부 검증
 - `recap-core render --mode draft|final|still|studio`: 캐시된 `work/remotion-bundle/` + `<5ms` `public/` 증분 동기화 기반 고속 렌더링(Windows `node` 직접 실행, `--scale=0.6666666666666666` 720p 드래프트, `--nvenc` 지원)
 
 > **로컬 GPU AI 옵션 (Python)**: 인물 누끼(`scripts/cutout.py`) 또는 Whisper 가사 추출(`--transcribe`)이 필요할 때만 Python `.venv` 를 사용합니다.
@@ -33,7 +33,7 @@ Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크
    - `work/audio_map.json`: BPM, 비트 타임스탬프(`beatsSec`), 4비트 마디(`downbeatsSec`), `tracks` 목록, 곡 구간(`intro`/`verse`/`pre-chorus`/`chorus`/`bridge`/`outro`).
    - `work/media_manifest.json`: EXIF 시간순 정렬, `dayIndex`(`Day 1`, `Day 2`...), 초점(`focusX`, `focusY`), 시각 무드(`brightness`, `saturation`, `warmth`), 해상도/길이 정보.
    - `work/sheets/sheet_*.jpg`, `work/remotion-bundle/`, `work/verify/`: Contact Sheet, FNV-1a Remotion 번들 캐시, 스틸 검증 프레임.
-6. `video-engine/public/`: Remotion `staticFile()`이 직접 접근하는 정규화된 에셋 (`media/`, `cutouts/`, `bgm/`, `custom_assets/`).
+6. `video-engine/public/`: Remotion `staticFile()`이 직접 접근하는 정규화된 에셋 (`media/`, `cutouts/`, `bgm/`, `custom_assets/`, `fonts/`).
 7. `video-engine/src/data/timeline.json` & `video-engine/src/components/custom/<slug>.tsx`: **최종 영상 설계도 및 레벨 3 AI 커스텀 TSX 컴포넌트** (`customPalette`, `customComponent`, `customAssets`, `customConfig` 지원). 다중 사진 씬은 반드시 `"photoLayout": "spread"` 를 사용하며 `recap-core validate` / `verify` 를 통과해야 합니다.
 8. `out/`: 기본 렌더링 MP4 출력 폴더 (GUI 저장 바에서 변경 가능).
 
@@ -45,7 +45,7 @@ Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크
 - **씬 타입 (11종)**: `single`, `split`, `postcard`, `polaroid-stack`, `cutout-hero`, `notebook-outro`, `film-strip`, `magazine-grid`, `kinetic-title`, `collage-grid`, `custom`
 - **액자 프레임 (7종)**: `none`, `cream`, `navy`, `tilted-cream`, `cinema`, `filmstrip`, `minimal-white`
 - **색보정 룩 (`lookPreset`)**: `clean`, `cinema-grade`, `vintage-35mm`, `bright-airy`, `moody-night`, `pastel-film`
-- **한글/영문 서체 (`fontFamily` / `captionFontFamily`, 9종)**: `default`, `gowun-batang`, `gowun-dodum`, `nanum-pen`, `gaegu`, `noto-sans`, `black-han`, `jua`, `song-myung`
+- **한글/영문 서체 (`fontFamily` / `captionFontFamily`, 9종 + 업로드 폰트)**: `default`, `gowun-batang`, `gowun-dodum`, `nanum-pen`, `gaegu`, `noto-sans`, `black-han`, `jua`, `song-myung`, `custom-font:<파일명>`
 
 | 템플릿 ID | 스타일 이름 | 테마 / 룩 | 특징 |
 | :--- | :--- | :--- | :--- |

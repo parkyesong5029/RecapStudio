@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, BufWriter, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -300,6 +300,7 @@ struct AgentPromptOptions {
     custom_autonomous: Option<bool>,
     custom_gen_art: Option<bool>,
     custom_auto_save: Option<bool>,
+    skip_preview_render: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -507,6 +508,10 @@ fn guess_mime(path: &Path) -> &'static str {
         "png" => "image/png",
         "webp" => "image/webp",
         "gif" => "image/gif",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
         "json" => "application/json; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -522,6 +527,165 @@ fn is_video_ext(ext: &str) -> bool {
 
 fn is_audio_ext(ext: &str) -> bool {
     matches!(ext, "mp3" | "wav" | "m4a" | "flac" | "ogg" | "aac")
+}
+
+fn is_font_ext(ext: &str) -> bool {
+    matches!(ext, "ttf" | "otf" | "woff2" | "woff")
+}
+
+fn font_format_for_ext(ext: &str) -> &'static str {
+    match ext {
+        "otf" => "opentype",
+        "woff2" => "woff2",
+        "woff" => "woff",
+        _ => "truetype",
+    }
+}
+
+fn custom_font_css_family(file_name: &str) -> String {
+    let suffix: String = file_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .collect();
+    format!("RecapFont_{}", suffix)
+}
+
+fn sanitize_font_upload_filename(raw_name: &str) -> Option<(String, String)> {
+    let base = sanitize_filename(raw_name)?;
+    let p = Path::new(&base);
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())?;
+    if !is_font_ext(&ext) {
+        return None;
+    }
+    let stem = p
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("custom_font")
+        .trim();
+    let display_label = if stem.is_empty() {
+        base.clone()
+    } else {
+        stem.to_string()
+    };
+
+    let ascii_clean: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else if c == ' ' || c == '.' {
+                '_'
+            } else {
+                '\0'
+            }
+        })
+        .filter(|&c| c != '\0')
+        .collect();
+    let all_ascii = stem
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_'));
+
+    let stored_stem = if all_ascii && !ascii_clean.trim_matches('_').is_empty() {
+        ascii_clean.trim_matches('_').to_string()
+    } else {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in stem.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let prefix: String = ascii_clean
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .take(16)
+            .collect();
+        if prefix.trim_matches('_').is_empty() {
+            format!("font_{:08x}", (h & 0xffff_ffff) as u32)
+        } else {
+            format!("{}_{:08x}", prefix.trim_matches('_'), (h & 0xffff_ffff) as u32)
+        }
+    };
+
+    Some((format!("{}.{}", stored_stem, ext), display_label))
+}
+
+fn load_fonts_meta(fonts_dir: &Path) -> BTreeMap<String, String> {
+    let meta_path = fonts_dir.join("fonts_meta.json");
+    let Ok(raw) = fs::read_to_string(meta_path) else {
+        return BTreeMap::new();
+    };
+    serde_json::from_str::<BTreeMap<String, String>>(raw.trim_start_matches('\u{feff}'))
+        .unwrap_or_default()
+}
+
+fn save_fonts_meta(fonts_dir: &Path, map: &BTreeMap<String, String>) -> Result<()> {
+    fs::create_dir_all(fonts_dir)?;
+    let body = serde_json::to_string_pretty(map)?;
+    fs::write(fonts_dir.join("fonts_meta.json"), body)?;
+    Ok(())
+}
+
+fn font_entry_json(file_name: &str, label: &str, size_bytes: u64) -> Value {
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("ttf")
+        .to_ascii_lowercase();
+    json!({
+        "id": format!("custom-font:{}", file_name),
+        "fileName": file_name,
+        "label": label,
+        "familyName": custom_font_css_family(file_name),
+        "format": font_format_for_ext(&ext),
+        "ext": ext,
+        "sizeBytes": size_bytes,
+        "url": format!("/api/file/fonts/{}", urlencoding::encode(file_name))
+    })
+}
+
+fn list_custom_fonts(root: &Path) -> Vec<Value> {
+    let fonts_dir = root.join("video-engine/public/fonts");
+    let meta = load_fonts_meta(&fonts_dir);
+    list_dir_files(&fonts_dir)
+        .into_iter()
+        .filter_map(|(name, size, _)| {
+            let ext = Path::new(&name)
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !is_font_ext(&ext) {
+                return None;
+            }
+            let fallback_stem = Path::new(&name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&name)
+                .to_string();
+            let label = meta.get(&name).cloned().unwrap_or(fallback_stem);
+            Some(font_entry_json(&name, &label, size))
+        })
+        .collect()
+}
+
+fn dir_has_newer_files(src_dir: &Path, ref_file: &Path) -> bool {
+    let Ok(ref_meta) = fs::metadata(ref_file) else {
+        return true;
+    };
+    let ref_mtime = ref_meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if ref_mtime == 0 {
+        return true;
+    }
+    list_dir_files(src_dir)
+        .into_iter()
+        .any(|(_, _, mt)| mt > ref_mtime)
 }
 
 fn resolve_cli(name: &str) -> Option<CliLocation> {
@@ -1654,8 +1818,26 @@ fn compose_agent_prompt(
             spec.id, spec.theme, spec.look_preset, aspect_str, vid_w, vid_h, spec.name_ko
         ),
         "다중 사진 씬(`postcard`, `polaroid-stack`, `notebook-outro`)에는 반드시 `\"photoLayout\": \"spread\"` 를 사용하여 사진이 서로 겹치지 않게 배치하세요.".to_string(),
-        "허용 스키마 요약 -> `type`: `single|split|postcard|polaroid-stack|cutout-hero|notebook-outro|film-strip|magazine-grid|kinetic-title|collage-grid`, `transitionIn`: `none|fade|wave|diagonal|color-bars|light-leak`, `outerFrame`: `none|cream|navy|tilted-cream|cinema|filmstrip|minimal-white`, `lookPreset`: `clean|cinema-grade|vintage-35mm|bright-airy|moody-night|pastel-film`, 첫 씬 `titleOverlay`: `{title, subtitle, style: \"italic-serif\", position: \"center\"}`, 마지막 씬 `notebook-outro`: `{outroPhotos, closingLines, signature}` 또는 `kinetic-title`, 루트 `bgm`: `{src, startFromSec, volume, fadeInSec, fadeOutSec}` 및 다중곡 `bgmTracks`.".to_string(),
+        "허용 스키마 요약 -> `type`: `single|split|postcard|polaroid-stack|cutout-hero|notebook-outro|film-strip|magazine-grid|kinetic-title|collage-grid` (주의: `full-bleed`가 아니라 `single`을 사용!), `transitionIn`: `none|fade|wave|diagonal|color-bars|light-leak`, `outerFrame`: `none|cream|navy|tilted-cream|cinema|filmstrip|minimal-white`, `lookPreset`: `clean|cinema-grade|vintage-35mm|bright-airy|moody-night|pastel-film`, 첫 씬 `titleOverlay`: `{title, subtitle, style: \"italic-serif\", position: \"center\", offsetX?, offsetY?}`, 자막 `caption`: `{text, position, style, offsetX?, offsetY?}`, 마지막 씬 `notebook-outro`: `{outroPhotos, closingLines, signature}` 또는 `kinetic-title`, 루트 `bgm`: `{src, startFromSec, volume, fadeInSec, fadeOutSec}` 및 다중곡 `bgmTracks`.".to_string(),
     ];
+
+    let custom_fonts = list_custom_fonts(root);
+    if !custom_fonts.is_empty() {
+        let font_ids: Vec<String> = custom_fonts
+            .iter()
+            .filter_map(|f| {
+                let id = f.get("id").and_then(|v| v.as_str())?;
+                let lbl = f.get("label").and_then(|v| v.as_str()).unwrap_or(id);
+                Some(format!("{} ({})", id, lbl))
+            })
+            .collect();
+        if !font_ids.is_empty() {
+            rules.push(format!(
+                "사용자 업로드 폰트 사용 가능: `fontFamily` / `captionFontFamily` / `caption.fontFamily` / `titleOverlay.fontFamily` 에 {} 를 지정할 수 있습니다.",
+                font_ids.join(", ")
+            ));
+        }
+    }
 
     if let Some(sec) = target_sec {
         if sec >= 5.0 {
@@ -1821,41 +2003,59 @@ fn compose_level3_template_prompt(
 }
 
 fn preflight_timeline_bgm_sync(root: &Path) {
-    let pub_bgm_dir = root.join("video-engine/public/bgm");
     let tl_path = root.join("video-engine/src/data/timeline.json");
     if !tl_path.is_file() {
-        return;
-    }
-    let synced = list_dir_files(&pub_bgm_dir);
-    if synced.is_empty() {
         return;
     }
     let Ok(raw) = fs::read_to_string(&tl_path) else {
         return;
     };
-    let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+    let had_bom = raw.starts_with('\u{feff}');
+    let clean_raw = raw.trim_start_matches('\u{feff}');
+    let Ok(mut val) = serde_json::from_str::<Value>(clean_raw) else {
         return;
     };
-    let cur_src = val
-        .pointer("/bgm/src")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let cur_exists = !cur_src.is_empty() && root.join("video-engine/public").join(cur_src).is_file();
-    if !cur_exists {
-        let pick = synced
-            .iter()
-            .find(|(n, _, _)| n.starts_with("bgm.") || n.starts_with("track_01."))
-            .or_else(|| synced.first())
-            .map(|(n, _, _)| format!("bgm/{}", n));
-        if let Some(new_src) = pick {
-            if let Some(obj) = val.as_object_mut() {
-                if let Some(bgm_obj) = obj.get_mut("bgm").and_then(|v| v.as_object_mut()) {
-                    bgm_obj.insert("src".into(), serde_json::json!(new_src));
-                }
-                if let Ok(pretty) = serde_json::to_string_pretty(&val) {
-                    let _ = fs::write(&tl_path, pretty);
+
+    let mut dirty = had_bom;
+    if let Some(scenes) = val.get_mut("scenes").and_then(|v| v.as_array_mut()) {
+        for sc in scenes.iter_mut() {
+            if let Some(obj) = sc.as_object_mut() {
+                if obj.get("type").and_then(|v| v.as_str()) == Some("full-bleed") {
+                    obj.insert("type".into(), json!("single"));
+                    dirty = true;
                 }
             }
+        }
+    }
+
+    let pub_bgm_dir = root.join("video-engine/public/bgm");
+    let synced = list_dir_files(&pub_bgm_dir);
+    if !synced.is_empty() {
+        let cur_src = val
+            .pointer("/bgm/src")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let cur_exists = !cur_src.is_empty() && root.join("video-engine/public").join(cur_src).is_file();
+        if !cur_exists {
+            let pick = synced
+                .iter()
+                .find(|(n, _, _)| n.starts_with("bgm.") || n.starts_with("track_01."))
+                .or_else(|| synced.first())
+                .map(|(n, _, _)| format!("bgm/{}", n));
+            if let Some(new_src) = pick {
+                if let Some(obj) = val.as_object_mut() {
+                    if let Some(bgm_obj) = obj.get_mut("bgm").and_then(|v| v.as_object_mut()) {
+                        bgm_obj.insert("src".into(), serde_json::json!(new_src));
+                        dirty = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if dirty {
+        if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+            let _ = fs::write(&tl_path, pretty);
         }
     }
 }
@@ -1887,6 +2087,7 @@ enum StepKind {
     Normal,
     AgentDirecting {
         fallback_auto_timeline: bool,
+        require_change_on_prep: bool,
         display_cmd: String,
     },
 }
@@ -1973,10 +2174,22 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 if !has_raw_media && !has_pub_media {
                     anyhow::bail!("아직 사진이나 동영상이 없습니다. 좌측 '사진·영상' 탭에 파일을 올리거나 상단 '데모 체험' 버튼을 먼저 눌러주세요.");
                 }
-                if has_raw_media && (!has_pub_media || !ctx.root.join("work/media_manifest.json").is_file()) {
+                if has_raw_media
+                    && (!has_pub_media
+                        || dir_has_newer_files(
+                            &ctx.root.join("input/media"),
+                            &ctx.root.join("work/media_manifest.json"),
+                        ))
+                {
                     push_normal(&mut steps, "소재 자동 정리 (사전 준비)", self_step(vec!["index-media".into()]));
                 }
-                if has_raw_bgm && (!has_pub_bgm || !ctx.root.join("work/audio_map.json").is_file()) {
+                if has_raw_bgm
+                    && (!has_pub_bgm
+                        || dir_has_newer_files(
+                            &ctx.root.join("input/bgm"),
+                            &ctx.root.join("work/audio_map.json"),
+                        ))
+                {
                     push_normal(&mut steps, "배경음악 자동 동기화", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
                 }
                 if !has_timeline {
@@ -2079,6 +2292,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         cmd: c,
                         kind: StepKind::AgentDirecting {
                             fallback_auto_timeline: false,
+                            require_change_on_prep: false,
                             display_cmd,
                         },
                     });
@@ -2094,16 +2308,65 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         ]),
                     );
                 } else {
+                    let input_media_dir = ctx.root.join("input/media");
+                    let input_bgm_dir = ctx.root.join("input/bgm");
+                    let has_raw_media = !list_dir_files(&input_media_dir).is_empty();
+                    let has_pub_media = !list_dir_files(&ctx.root.join("video-engine/public/media")).is_empty();
+                    let has_raw_bgm = !list_dir_files(&input_bgm_dir).is_empty();
+                    let has_pub_bgm = !list_dir_files(&ctx.root.join("video-engine/public/bgm")).is_empty();
+
+                    if !has_raw_media && !has_pub_media {
+                        anyhow::bail!("먼저 좌측 '사진·영상' 탭에 회고 영상에 쓸 사진을 올려주세요.");
+                    }
+
+                    let mut prep_ran = false;
+                    if has_raw_media
+                        && (!has_pub_media
+                            || dir_has_newer_files(&input_media_dir, &ctx.root.join("work/media_manifest.json")))
+                    {
+                        push_normal(&mut steps, "1/5 사진·영상 정리", self_step(vec!["index-media".into()]));
+                        prep_ran = true;
+                    }
+                    if has_raw_bgm
+                        && (!has_pub_bgm
+                            || dir_has_newer_files(&input_bgm_dir, &ctx.root.join("work/audio_map.json")))
+                    {
+                        push_normal(&mut steps, "2/5 배경음악 박자 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
+                        prep_ran = true;
+                    }
+
                     let full_prompt = compose_agent_prompt(&ctx.root, raw_prompt, req.options.as_ref());
                     let (c, display_cmd) = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
                     steps.push(JobStep {
-                        name: "AI 에이전트 영상 연출".into(),
+                        name: "3/5 AI 요청 기반 영상 구성".into(),
                         cmd: c,
                         kind: StepKind::AgentDirecting {
-                            fallback_auto_timeline: false,
+                            fallback_auto_timeline: true,
+                            require_change_on_prep: prep_ran,
                             display_cmd,
                         },
                     });
+                    push_normal(&mut steps, "4/5 영상 구성 검증", self_step(vec!["validate".into()]));
+
+                    let skip_preview = req
+                        .options
+                        .as_ref()
+                        .and_then(|o| o.skip_preview_render)
+                        .unwrap_or(false);
+                    if !skip_preview {
+                        let out_path = build_output_file_path(&ctx.root, "draft_recap.mp4", true);
+                        push_normal(
+                            &mut steps,
+                            "5/5 720p 빠른 미리보기 생성",
+                            self_step(vec![
+                                "render".into(),
+                                "--mode".into(),
+                                "draft".into(),
+                                "--out".into(),
+                                out_path.to_string_lossy().to_string(),
+                            ]),
+                        );
+                    }
                 }
             }
             "full-pipeline" => {
@@ -2124,6 +2387,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     cmd: c,
                     kind: StepKind::AgentDirecting {
                         fallback_auto_timeline: true,
+                        require_change_on_prep: true,
                         display_cmd,
                     },
                 });
@@ -2194,14 +2458,15 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                 break;
                             }
                         }
-                        StepKind::AgentDirecting { fallback_auto_timeline, .. } => {
+                        StepKind::AgentDirecting { fallback_auto_timeline, require_change_on_prep, .. } => {
                             let _ = sync_custom_registry(&ctx.root);
                             preflight_timeline_bgm_sync(&ctx.root);
                             let val_res = validate_report(&ctx.root, &tl_path);
                             let after_mtime = fs::metadata(&tl_path).and_then(|m| m.modified()).ok();
-                            if code == 0 && val_res.is_ok() {
+                            let changed = after_mtime != before_mtime && after_mtime.is_some();
+                            let stale_after_prep = require_change_on_prep && before_mtime.is_some() && !changed;
+                            if code == 0 && val_res.is_ok() && !stale_after_prep {
                                 final_code = Some(0);
-                                let changed = after_mtime != before_mtime && after_mtime.is_some();
                                 let note = if changed {
                                     "[OK] AI 에이전트가 video-engine/src/data/timeline.json 을 정상 작성했습니다."
                                 } else {
@@ -2209,18 +2474,61 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                 };
                                 ctx.jobs.lock().unwrap().push_log("ok", note);
                             } else if fallback_auto_timeline {
-                                let reason = match &val_res {
-                                    Ok(_) => format!("에이전트 종료 코드 {}", code),
-                                    Err(e) => format!("종료 코드: {}, 검증: {}", code, e),
+                                let reason = if stale_after_prep {
+                                    "새로운 소재 정리 후 AI 에이전트가 timeline.json 을 갱신하지 않음".to_string()
+                                } else {
+                                    match &val_res {
+                                        Ok(_) => format!("에이전트 종료 코드 {}", code),
+                                        Err(e) => format!("종료 코드: {}, 검증: {}", code, e),
+                                    }
                                 };
                                 ctx.jobs.lock().unwrap().push_log(
                                     "info",
                                     &format!(
-                                        "[안내] AI 에이전트가 유효한 timeline.json 을 저장하지 못했습니다 ({}). 내장 Rust 자동 구성 엔진으로 기본 스토리보드를 생성해 계속 진행합니다.",
+                                        "[안내] AI 에이전트 결과를 보완하여 내장 Rust 자동 구성 엔진으로 선택 템플릿·비율 기준 스토리보드를 생성합니다 ({}).",
                                         reason
                                     ),
                                 );
-                                match run_auto_timeline(&ctx.root, true, None, None, None) {
+                                let brief_fb = parse_brief(&ctx.root);
+                                let fb_dur = req
+                                    .options
+                                    .as_ref()
+                                    .and_then(|o| o.target_duration_sec)
+                                    .or(brief_fb.target_duration_sec)
+                                    .or(settings.target_duration_sec);
+                                let fb_tpl = req
+                                    .options
+                                    .as_ref()
+                                    .and_then(|o| o.template_id.clone())
+                                    .filter(|s| !s.trim().is_empty())
+                                    .or_else(|| {
+                                        let t = brief_fb.template_id.trim();
+                                        if !t.is_empty() { Some(t.to_string()) } else { None }
+                                    })
+                                    .or_else(|| {
+                                        let t = settings.template_id.trim();
+                                        if !t.is_empty() { Some(t.to_string()) } else { None }
+                                    });
+                                let fb_aspect = req
+                                    .options
+                                    .as_ref()
+                                    .and_then(|o| o.aspect_ratio.clone())
+                                    .filter(|s| !s.trim().is_empty())
+                                    .or_else(|| {
+                                        let a = brief_fb.aspect_ratio.trim();
+                                        if !a.is_empty() { Some(a.to_string()) } else { None }
+                                    })
+                                    .or_else(|| {
+                                        let a = settings.aspect_ratio.trim();
+                                        if !a.is_empty() { Some(a.to_string()) } else { None }
+                                    });
+                                match run_auto_timeline(
+                                    &ctx.root,
+                                    true,
+                                    fb_dur,
+                                    fb_tpl.as_deref(),
+                                    fb_aspect.as_deref(),
+                                ) {
                                     Ok(msg) => {
                                         ctx.jobs.lock().unwrap().push_log(
                                             "ok",
@@ -2361,6 +2669,60 @@ fn handle_upload(req: &mut Request, target_dir: &Path) -> Response<Cursor<Vec<u8
             "ok": true,
             "name": filename,
             "sizeBytes": bytes
+        }),
+    )
+}
+
+fn handle_upload_font(req: &mut Request, root: &Path) -> Response<Cursor<Vec<u8>>> {
+    let raw_hdr = req
+        .headers()
+        .iter()
+        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case("x-filename"))
+        .map(|h| h.value.as_str().to_string())
+        .unwrap_or_default();
+
+    let decoded = urlencoding::decode(&raw_hdr)
+        .map(|s| s.into_owned())
+        .unwrap_or(raw_hdr);
+    let Some((safe_name, display_label)) = sanitize_font_upload_filename(&decoded) else {
+        return err_resp(400, "지원하는 폰트 파일(.ttf, .otf, .woff2, .woff)만 올릴 수 있습니다.");
+    };
+
+    const MAX_FONT_BYTES: u64 = 30 * 1024 * 1024;
+    let mut buf = Vec::new();
+    if req
+        .as_reader()
+        .take(MAX_FONT_BYTES + 1)
+        .read_to_end(&mut buf)
+        .is_err()
+    {
+        return err_resp(500, "폰트 파일 데이터를 읽지 못했습니다.");
+    }
+    if buf.is_empty() {
+        return err_resp(400, "비어 있는 폰트 파일입니다.");
+    }
+    if buf.len() as u64 > MAX_FONT_BYTES {
+        return err_resp(400, "폰트 파일 크기는 30MB 이하여야 합니다.");
+    }
+
+    let fonts_dir = root.join("video-engine/public/fonts");
+    if let Err(e) = fs::create_dir_all(&fonts_dir) {
+        return err_resp(500, &format!("폰트 폴더 생성 실패: {}", e));
+    }
+    let dest = fonts_dir.join(&safe_name);
+    if let Err(e) = fs::write(&dest, &buf) {
+        return err_resp(500, &format!("폰트 파일 저장 실패: {}", e));
+    }
+
+    let mut meta = load_fonts_meta(&fonts_dir);
+    meta.insert(safe_name.clone(), display_label.clone());
+    let _ = save_fonts_meta(&fonts_dir, &meta);
+
+    json_resp(
+        200,
+        json!({
+            "ok": true,
+            "font": font_entry_json(&safe_name, &display_label, buf.len() as u64)
         }),
     )
 }
@@ -3516,6 +3878,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "outputs" => Some(resolve_output_dir(&ctx.root)),
                     "sheets" => Some(ctx.root.join("work/sheets")),
                     "cutouts" => Some(ctx.root.join("video-engine/public/cutouts")),
+                    "fonts" => Some(ctx.root.join("video-engine/public/fonts")),
                     "public-media" => Some(ctx.root.join("video-engine/public/media")),
                     "public-bgm" => Some(ctx.root.join("video-engine/public/bgm")),
                     "work" => Some(ctx.root.join("work")),
@@ -3575,7 +3938,34 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.4.0" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.5.0" }))
+        }
+        (Method::Get, "/api/fonts") => {
+            json_resp(200, json!({ "fonts": list_custom_fonts(&ctx.root) }))
+        }
+        (Method::Post, "/api/upload/fonts") => handle_upload_font(&mut req, &ctx.root),
+        (Method::Delete, p) if p.starts_with("/api/fonts/") => {
+            let raw_name = &p["/api/fonts/".len()..];
+            let dec = urlencoding::decode(raw_name).map(|s| s.into_owned()).unwrap_or_default();
+            if let Some(name) = sanitize_filename(&dec) {
+                let fonts_dir = ctx.root.join("video-engine/public/fonts");
+                let target = fonts_dir.join(&name);
+                if target.is_file() {
+                    match fs::remove_file(&target) {
+                        Ok(_) => {
+                            let mut meta = load_fonts_meta(&fonts_dir);
+                            meta.remove(&name);
+                            let _ = save_fonts_meta(&fonts_dir, &meta);
+                            json_resp(200, json!({ "ok": true, "deleted": name }))
+                        }
+                        Err(e) => err_resp(500, &format!("Delete failed: {}", e)),
+                    }
+                } else {
+                    err_resp(404, "Font file not found")
+                }
+            } else {
+                err_resp(400, "Invalid font filename")
+            }
         }
         (Method::Get, "/api/status") => {
             let settings = ensure_default_project(&ctx.root);
@@ -3602,7 +3992,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.4.0",
+                    "version": "2.5.0",
                     "workspaceRoot": ctx.root.to_string_lossy(),
                     "outputDir": out_dir.to_string_lossy(),
                     "outputName": settings.output_name,
@@ -3736,7 +4126,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     }
                 } else if tl_path.is_file() {
                     if let Ok(raw) = fs::read_to_string(&tl_path) {
-                        if let Ok(mut tl_val) = serde_json::from_str::<Value>(&raw) {
+                        if let Ok(mut tl_val) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) {
                             if let Some(obj) = tl_val.as_object_mut() {
                                 obj.insert("aspectRatio".into(), json!(aspect_str));
                                 obj.insert("width".into(), json!(width));
@@ -4345,22 +4735,52 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
         }
         (Method::Get, "/api/timeline") => {
             let tl_path = ctx.root.join("video-engine/src/data/timeline.json");
-            if let Ok(raw) = fs::read_to_string(&tl_path) {
-                if let Ok(tl) = serde_json::from_str::<Value>(&raw) {
-                    let (valid, msg) = match validate_report(&ctx.root, &tl_path) {
-                        Ok((_, m)) => (true, m),
-                        Err(e) => (false, format!("[WARN] {}", e)),
-                    };
-                    let _ = req.respond(json_resp(
-                        200,
-                        json!({
-                            "exists": true,
-                            "timeline": tl,
-                            "valid": valid,
-                            "validationOutput": msg
-                        }),
-                    ));
-                    return;
+            if tl_path.is_file() {
+                preflight_timeline_bgm_sync(&ctx.root);
+                match fs::read_to_string(&tl_path) {
+                    Ok(raw) => match serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) {
+                        Ok(tl) => {
+                            let _ = sync_custom_registry(&ctx.root);
+                            let (valid, msg) = match validate_report(&ctx.root, &tl_path) {
+                                Ok((_, m)) => (true, m),
+                                Err(e) => (false, format!("[WARN] {}", e)),
+                            };
+                            let _ = req.respond(json_resp(
+                                200,
+                                json!({
+                                    "exists": true,
+                                    "timeline": tl,
+                                    "valid": valid,
+                                    "validationOutput": msg
+                                }),
+                            ));
+                            return;
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_resp(
+                                200,
+                                json!({
+                                    "exists": true,
+                                    "timeline": Value::Null,
+                                    "valid": false,
+                                    "validationOutput": format!("[ERROR] timeline.json JSON 파싱 오류: {}", e)
+                                }),
+                            ));
+                            return;
+                        }
+                    },
+                    Err(e) => {
+                        let _ = req.respond(json_resp(
+                            200,
+                            json!({
+                                "exists": true,
+                                "timeline": Value::Null,
+                                "valid": false,
+                                "validationOutput": format!("[ERROR] timeline.json 읽기 오류: {}", e)
+                            }),
+                        ));
+                        return;
+                    }
                 }
             }
             json_resp(200, json!({ "exists": false, "timeline": Value::Null, "valid": false, "validationOutput": "" }))
@@ -4801,7 +5221,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.4.0 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.5.0 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
@@ -4940,6 +5360,46 @@ mod tests {
         assert_eq!(loaded.nb_auth_mode, "openai");
         assert_eq!(loaded.openai_api_key, "sk-test-12345678");
         assert_eq!(loaded.openai_image_model, "gpt-image-2.5-sunburst");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_sanitize_font_upload_filename_and_css_family() {
+        let (safe_en, lbl_en) = sanitize_font_upload_filename("Nanum Myeongjo.ttf").unwrap();
+        assert_eq!(safe_en, "Nanum_Myeongjo.ttf");
+        assert_eq!(lbl_en, "Nanum Myeongjo");
+        assert_eq!(custom_font_css_family(&safe_en), "RecapFont_Nanum_Myeongjo_ttf");
+
+        let (safe_ko, lbl_ko) = sanitize_font_upload_filename("배민 주아체 (테스트).otf").unwrap();
+        assert!(safe_ko.ends_with(".otf"));
+        assert!(safe_ko.is_ascii());
+        assert!(!safe_ko.contains(' '));
+        assert_eq!(lbl_ko, "배민 주아체 (테스트)");
+        let fam = custom_font_css_family(&safe_ko);
+        assert!(fam.starts_with("RecapFont_"));
+        assert!(fam.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+
+        assert!(sanitize_font_upload_filename("evil.exe").is_none());
+        assert!(sanitize_font_upload_filename("../hack.ttf").is_none());
+    }
+
+    #[test]
+    fn test_preflight_normalizes_bom_and_full_bleed() {
+        let tmp = std::env::temp_dir().join(format!("recap_preflight_norm_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("video-engine/src/data")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/bgm")).unwrap();
+        let tl_path = tmp.join("video-engine/src/data/timeline.json");
+        fs::write(
+            &tl_path,
+            "\u{feff}{\"bgm\":{\"src\":\"bgm/bgm.wav\"},\"scenes\":[{\"id\":\"s1\",\"type\":\"full-bleed\",\"durationSec\":3}]}",
+        )
+        .unwrap();
+        preflight_timeline_bgm_sync(&tmp);
+        let written = fs::read_to_string(&tl_path).unwrap();
+        assert!(!written.starts_with('\u{feff}'));
+        let parsed: Value = serde_json::from_str(&written).unwrap();
+        assert_eq!(parsed["scenes"][0]["type"], "single");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

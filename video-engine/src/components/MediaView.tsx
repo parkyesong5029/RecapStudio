@@ -16,6 +16,7 @@ interface MediaViewProps {
   sceneDurationFrames: number;
   palette: ThemePalette;
   style?: React.CSSProperties;
+  cardPositioned?: boolean;
 }
 
 export const MediaView: React.FC<MediaViewProps> = ({
@@ -23,6 +24,7 @@ export const MediaView: React.FC<MediaViewProps> = ({
   sceneDurationFrames,
   palette,
   style,
+  cardPositioned = false,
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
@@ -54,6 +56,15 @@ export const MediaView: React.FC<MediaViewProps> = ({
     tx = -2.5 + 5.0 * progress;
   }
 
+  const ox = cardPositioned ? 0 : (item.offsetX ?? 0);
+  const oy = cardPositioned ? 0 : (item.offsetY ?? 0);
+  const userScale = cardPositioned ? 1 : (item.cardScale ?? 1);
+  const effectiveScale = scale * userScale;
+  const transformCss =
+    ox !== 0 || oy !== 0
+      ? `translate(${ox}px, ${oy}px) scale(${effectiveScale.toFixed(4)}) translateX(${tx}%)`
+      : `scale(${effectiveScale.toFixed(4)}) translateX(${tx}%)`;
+
   const mediaSrc = staticFile(item.src);
   const startFromFrames = Math.round((item.startFromSec ?? 0) * fps);
   const videoVol = item.volume ?? 0;
@@ -68,7 +79,7 @@ export const MediaView: React.FC<MediaViewProps> = ({
       height: '100%',
       objectFit: fit,
       objectPosition: `${focusX * 100}% ${focusY * 100}%`,
-      transform: `scale(${scale}) translateX(${tx}%)`,
+      transform: transformCss,
       ...extraStyle,
     };
 

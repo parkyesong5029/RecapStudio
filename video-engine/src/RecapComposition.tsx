@@ -322,7 +322,21 @@ const LookGradeLayer: React.FC<{
 };
 
 export const RecapComposition: React.FC<TimelineData> = (props) => {
-  ensureFontsLoaded();
+  const customFontIds: string[] = [];
+  const collectCustomFont = (fid: string | undefined) => {
+    if (fid && fid.startsWith('custom-font:')) {
+      customFontIds.push(fid);
+    }
+  };
+  collectCustomFont(props.fontFamily);
+  collectCustomFont(props.captionFontFamily);
+  for (const sc of props.scenes) {
+    collectCustomFont(sc.fontFamily);
+    collectCustomFont(sc.captionFontFamily);
+    collectCustomFont(sc.caption?.fontFamily);
+    collectCustomFont(sc.titleOverlay?.fontFamily);
+  }
+  ensureFontsLoaded(customFontIds);
 
   const { fps, durationInFrames } = useVideoConfig();
   const palette = resolvePalette(props.theme, props.customPalette);

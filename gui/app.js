@@ -137,6 +137,25 @@
   ];
 
   function getFontPreset(fontId) {
+    if (fontId && String(fontId).startsWith('custom-font:')) {
+      const cf = (state.customFonts || []).find((f) => f.id === fontId);
+      if (cf) {
+        return {
+          id: cf.id,
+          label: `${cf.label} (내 폰트)`,
+          css: `'${cf.familyName}', 'Noto Sans KR', 'Malgun Gothic', sans-serif`,
+          isCustom: true,
+        };
+      }
+      const fallbackFile = String(fontId).slice('custom-font:'.length);
+      const safeFam = `RecapFont_${fallbackFile.replace(/[^A-Za-z0-9_]/g, '_')}`;
+      return {
+        id: fontId,
+        label: `${fallbackFile} (내 폰트)`,
+        css: `'${safeFam}', 'Noto Sans KR', 'Malgun Gothic', sans-serif`,
+        isCustom: true,
+      };
+    }
     return FONT_PRESETS.find((f) => f.id === fontId) || FONT_PRESETS[0];
   }
 
@@ -156,10 +175,44 @@
     };
   }
 
+  function renderFontSelectOptionsHtml(selectedId, includeSameAsTitle) {
+    const customs = state.customFonts || [];
+    const customGroup = customs.length
+      ? `<optgroup label="내가 올린 폰트 (${customs.length}종)">${customs
+          .map((f) => `<option value="${escapeHtml(f.id)}" ${selectedId === f.id ? 'selected' : ''}>${escapeHtml(f.label)} (.${escapeHtml(f.ext || 'ttf')})</option>`)
+          .join('')}</optgroup>`
+      : '';
+    const builtinGroup = `<optgroup label="기본 내장 서체 (9종)">${FONT_PRESETS.map(
+      (f) => `<option value="${f.id}" ${selectedId === f.id ? 'selected' : ''}>${escapeHtml(f.label)}</option>`
+    ).join('')}</optgroup>`;
+    const firstOpt = includeSameAsTitle
+      ? `<option value="" ${!selectedId ? 'selected' : ''}>제목 글씨체와 동일</option>`
+      : '';
+    return `${firstOpt}${customGroup}${builtinGroup}`;
+  }
+
   function renderFontSectionHtml(tl, scene) {
     const fonts = resolveEffectiveSceneFonts(tl, scene);
     const sampleTitle = scene.titleOverlay?.title || scene.locationTitle || scene.bigHeadline || '우리가 함께 걸었던 순간';
     const sampleCap = scene.caption?.text || '따뜻한 마음과 감성이 담긴 자막 미리보기';
+    const customs = state.customFonts || [];
+    const customChipsHtml = customs.length
+      ? `<div class="custom-font-chip-list">
+           ${customs
+             .map((f) => {
+               const active = fonts.capFontId === f.id || fonts.titleFontId === f.id;
+               return `
+                 <div class="custom-font-chip ${active ? 'active' : ''}" title="${escapeHtml(f.label)} (${escapeHtml(f.fileName)})">
+                   <button type="button" class="custom-font-chip-apply" data-apply-custom-font="${escapeHtml(f.id)}" style="font-family:'${escapeHtml(f.familyName)}','Noto Sans KR',sans-serif;">
+                     Aa ${escapeHtml(f.label)}
+                   </button>
+                   <button type="button" class="custom-font-del-btn" data-del-custom-font="${escapeHtml(f.fileName)}" title="이 폰트 삭제">✕</button>
+                 </div>
+               `;
+             })
+             .join('')}
+         </div>`
+      : '';
     return `
       <div class="insp-section">
         <div class="insp-title">
@@ -170,23 +223,48 @@
           <div class="form-group">
             <label for="inspTitleFont">제목·장면 서체</label>
             <select id="inspTitleFont">
-              ${FONT_PRESETS.map((f) => `<option value="${f.id}" ${fonts.titleFontId === f.id ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
+              ${renderFontSelectOptionsHtml(fonts.titleFontId, false)}
             </select>
           </div>
           <div class="form-group">
             <label for="inspCapFont">자막 서체</label>
             <select id="inspCapFont">
-              <option value="" ${!fonts.capIdRaw ? 'selected' : ''}>제목 글씨체와 동일</option>
-              ${FONT_PRESETS.map((f) => `<option value="${f.id}" ${fonts.capIdRaw === f.id ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
+              ${renderFontSelectOptionsHtml(fonts.capIdRaw, true)}
             </select>
           </div>
         </div>
+        <div class="custom-font-actions">
+          <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnUploadCustomFont">+ 폰트 파일 불러오기 (.ttf/.otf/.woff2)</button>
+          <input type="file" id="customFontFileInput" accept=".ttf,.otf,.woff2,.woff" multiple hidden />
+        </div>
+        ${customChipsHtml}
         <div class="insp-font-preview" id="inspFontPreview">
           <div class="insp-font-sample-title" style="font-family:${fonts.titleCss};font-style:${fonts.titleItalicOk ? 'italic' : 'normal'};">${escapeHtml(sampleTitle)}</div>
           <div class="insp-font-sample-cap" style="font-family:${fonts.capCss};">${escapeHtml(sampleCap)}</div>
         </div>
       </div>
     `;
+  }
+
+  async function loadCustomFonts() {
+    try {
+      const res = await apiJson('/api/fonts');
+      state.customFonts = Array.isArray(res.fonts) ? res.fonts : [];
+      let styleEl = document.getElementById('recapCustomFontsStyle');
+      if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'recapCustomFontsStyle';
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = state.customFonts
+        .map(
+          (f) =>
+            `@font-face { font-family: '${f.familyName}'; src: url('${f.url}') format('${f.format || 'truetype'}'); font-display: swap; }`
+        )
+        .join('\n');
+    } catch (e) {
+      console.error('loadCustomFonts err', e);
+    }
   }
 
   const state = {
@@ -198,6 +276,7 @@
     templateCardAspects: {},
     templatesCatalog: [],
     customTemplates: [],
+    customFonts: [],
     templateAnalysis: null,
     templateCategoryFilter: 'all',
     timeline: null,
@@ -260,7 +339,7 @@
   }
 
   async function apiJson(url, opts = {}) {
-    const res = await fetch(url, opts);
+    const res = await fetch(url, { cache: 'no-store', ...opts });
     const text = await res.text();
     let data = {};
     try {
@@ -345,7 +424,7 @@
           sec.classList.toggle('active', sec.id === `centerTab-${target}`);
         });
         if (target === 'storyboard') {
-          loadPublicMedia().then(() => {
+          Promise.all([loadPublicMedia(), loadCustomFonts()]).then(() => {
             loadTimeline();
             loadSheets();
             requestAnimationFrame(updateCanvasScale);
@@ -644,6 +723,40 @@
     });
   }
 
+  async function saveBrief(silent = false) {
+    const td = getConfiguredDurationSec();
+    state.targetDurationSec = td;
+    try {
+      await apiJson('/api/brief', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: $('briefTitle').value.trim(),
+          mainTitle: $('briefMainTitle').value.trim(),
+          subTitle: $('briefSubTitle').value.trim(),
+          dateLocation: $('briefDateLocation').value.trim(),
+          theme: state.briefTheme,
+          templateId: state.templateId || 'auto',
+          aspectRatio: state.aspectRatio || '16:9',
+          tone: $('briefTone').value.trim(),
+          openingText: $('briefOpening').value.trim(),
+          endingText: $('briefEnding').value.trim(),
+          keyScenes: $('briefKeyScenes').value.trim(),
+          audioMode: $('briefAudioMode').value,
+          targetDurationSec: td,
+        }),
+      });
+      if (!silent) {
+        toast('기본 정보가 저장되었습니다.');
+        loadStatus();
+      }
+      return true;
+    } catch (e) {
+      if (!silent) toast(`저장 실패: ${e.message}`, 'err');
+      return false;
+    }
+  }
+
   function initBrief() {
     document.querySelectorAll('#themePickerGrid .theme-card').forEach((card) => {
       card.addEventListener('click', () => selectThemeCard(card.dataset.theme));
@@ -660,35 +773,7 @@
       });
     });
 
-    $('btnSaveBrief').addEventListener('click', async () => {
-      const td = getConfiguredDurationSec();
-      state.targetDurationSec = td;
-      try {
-        await apiJson('/api/brief', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: $('briefTitle').value.trim(),
-            mainTitle: $('briefMainTitle').value.trim(),
-            subTitle: $('briefSubTitle').value.trim(),
-            dateLocation: $('briefDateLocation').value.trim(),
-            theme: state.briefTheme,
-            templateId: state.templateId || 'auto',
-            aspectRatio: state.aspectRatio || '16:9',
-            tone: $('briefTone').value.trim(),
-            openingText: $('briefOpening').value.trim(),
-            endingText: $('briefEnding').value.trim(),
-            keyScenes: $('briefKeyScenes').value.trim(),
-            audioMode: $('briefAudioMode').value,
-            targetDurationSec: td,
-          }),
-        });
-        toast('기본 정보가 저장되었습니다.');
-        loadStatus();
-      } catch (e) {
-        toast(`저장 실패: ${e.message}`, 'err');
-      }
-    });
+    $('btnSaveBrief').addEventListener('click', () => saveBrief(false));
   }
 
   // ---------- Media & Bulk Delete ----------
@@ -1204,7 +1289,7 @@
   }
 
   // ---------- Preview & Output Storage Picker ----------
-  async function loadOutputs() {
+  async function loadOutputs(forceReload = false) {
     try {
       const res = await apiJson('/api/outputs');
       state.outputs = res.files || [];
@@ -1231,16 +1316,17 @@
         )
         .join('');
 
-      const target =
-        state.outputs.find((f) => f.name === prevVal) || videos[0] || images[0] || state.outputs[0];
+      const target = forceReload
+        ? (videos[0] || state.outputs.find((f) => f.name === prevVal) || images[0] || state.outputs[0])
+        : (state.outputs.find((f) => f.name === prevVal) || videos[0] || images[0] || state.outputs[0]);
       sel.value = target.name;
-      displayOutput(target);
+      displayOutput(target, forceReload);
     } catch (e) {
       console.error('outputs err', e);
     }
   }
 
-  function displayOutput(fileObj) {
+  function displayOutput(fileObj, forceReload = false) {
     if (!fileObj) return;
     $('outputInfo').textContent = `${formatBytes(fileObj.sizeBytes)}`;
     const videoEl = $('mainVideoPlayer');
@@ -1248,9 +1334,16 @@
     if (fileObj.kind === 'video') {
       imgEl.hidden = true;
       videoEl.hidden = false;
-      if (videoEl.dataset.src !== fileObj.url) {
-        videoEl.src = fileObj.url;
+      const sizeKey = `${fileObj.sizeBytes || 0}_${fileObj.modifiedMs || 0}`;
+      if (forceReload || videoEl.dataset.src !== fileObj.url || videoEl.dataset.size !== sizeKey) {
+        videoEl.src = `${fileObj.url}?v=${encodeURIComponent(sizeKey)}_${Date.now()}`;
         videoEl.dataset.src = fileObj.url;
+        videoEl.dataset.size = sizeKey;
+        try {
+          videoEl.load();
+        } catch {
+          // ignore
+        }
       }
     } else {
       videoEl.pause();
@@ -1288,7 +1381,7 @@
         });
         $('outputDirInput').value = res.effectiveOutputDir || $('outputDirInput').value;
         toast('저장 위치와 파일 이름 설정이 저장되었습니다.');
-        await loadOutputs();
+        await loadOutputs(true);
         loadStatus();
       } catch (e) {
         toast(`설정 저장 실패: ${e.message}`, 'err');
@@ -1318,7 +1411,9 @@
   }
 
   function getActiveMediaItem(scene, idx) {
-    if (scene.type === 'single') return scene.media || null;
+    if (scene.type === 'single' || scene.type === 'kinetic-title' || scene.type === 'full-bleed') {
+      return scene.media || null;
+    }
     if (scene.type === 'custom') {
       if (scene.media) return scene.media;
       if (Array.isArray(scene.photos) && scene.photos.length) return scene.photos[idx] || scene.photos[0];
@@ -1327,21 +1422,30 @@
     if (scene.type === 'split') return idx === 1 ? scene.rightMedia || null : scene.leftMedia || null;
     if (scene.type === 'cutout-hero') return scene.bgMedia || null;
     const arr = getScenePhotosArray(scene);
-    return arr && arr[idx] ? arr[idx] : arr && arr[0] ? arr[0] : null;
+    return arr && arr[idx] ? arr[idx] : arr && arr[0] ? arr[0] : (scene.media || null);
   }
 
-  function renderMediaImgOrVidHtml(item, extraStyle = '') {
+  function renderMediaImgOrVidHtml(item, extraStyle = '', applyOffset = false) {
     if (!item || !item.src) {
       return '<div style="width:100%;height:100%;background:#2a2d35;display:flex;align-items:center;justify-content:center;color:#999;font-size:28px;">사진 없음</div>';
     }
     const url = mediaSrcToPreviewUrl(item.src);
     const fx = Math.round((item.focusX ?? 0.5) * 100);
     const fy = Math.round((item.focusY ?? 0.5) * 100);
-    const posStyle = `width:100%;height:100%;object-fit:cover;object-position:${fx}% ${fy}%;display:block;${extraStyle}`;
-    if (item.kind === 'video') {
-      return `<video src="${escapeHtml(url)}#t=0.5" muted playsinline preload="metadata" style="${posStyle}"></video>`;
+    let offsetCss = '';
+    if (applyOffset) {
+      const ox = Number(item.offsetX) || 0;
+      const oy = Number(item.offsetY) || 0;
+      const sc = Number(item.cardScale ?? 1) || 1;
+      if (ox !== 0 || oy !== 0 || sc !== 1) {
+        offsetCss = `transform:translate(${ox}px,${oy}px) scale(${sc});transform-origin:center center;`;
+      }
     }
-    return `<img src="${escapeHtml(url)}" alt="" style="${posStyle}" />`;
+    const posStyle = `width:100%;height:100%;object-fit:cover;object-position:${fx}% ${fy}%;display:block;${offsetCss}${extraStyle}`;
+    if (item.kind === 'video') {
+      return `<video src="${escapeHtml(url)}#t=0.5" muted playsinline preload="metadata" draggable="false" style="${posStyle}"></video>`;
+    }
+    return `<img src="${escapeHtml(url)}" alt="" draggable="false" style="${posStyle}" />`;
   }
 
   function renderSceneCanvas() {
@@ -1369,10 +1473,10 @@
     const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
     let bodyHtml = '';
 
-    if (scene.type === 'single') {
+    if (scene.type === 'single' || scene.type === 'full-bleed') {
       bodyHtml = `
-        <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" style="position:absolute;inset:0;">
-          ${renderMediaImgOrVidHtml(scene.media)}
+        <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;">
+          ${renderMediaImgOrVidHtml(scene.media, '', true)}
         </div>
       `;
     } else if (scene.type === 'split') {
@@ -1387,11 +1491,11 @@
         : isDiag ? 'clip-path:polygon(16.5% 0,100% 0,100% 100%,0 100%);' : '';
       bodyHtml = `
         <div style="position:relative;width:100%;height:100%;background:${palette.cream};overflow:hidden;">
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" style="position:absolute;left:0;top:0;width:${paneW};height:${paneH};${lClip}">
-            ${renderMediaImgOrVidHtml(scene.leftMedia)}
+          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;left:0;top:0;width:${paneW};height:${paneH};overflow:hidden;${lClip}">
+            ${renderMediaImgOrVidHtml(scene.leftMedia, '', true)}
           </div>
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 1 ? 'active-photo' : ''}" data-photo-idx="1" style="position:absolute;right:0;bottom:0;width:${paneW};height:${paneH};${rClip}">
-            ${renderMediaImgOrVidHtml(scene.rightMedia)}
+          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 1 ? 'active-photo' : ''}" data-photo-idx="1" data-drag-mode="media" style="position:absolute;right:0;bottom:0;width:${paneW};height:${paneH};overflow:hidden;${rClip}">
+            ${renderMediaImgOrVidHtml(scene.rightMedia, '', true)}
           </div>
           ${
             isPortrait
@@ -1457,7 +1561,7 @@
           const rot = p.rotationDeg ?? l.rot;
           const sc = p.cardScale ?? 1;
           return `
-            <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+            <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${l.left}" data-base-top="${l.top}"
                  style="position:absolute;left:${lp}px;top:${tp}px;width:${l.width}px;height:${l.height}px;background:#fff;padding:16px 16px 52px 16px;border-radius:3px;box-shadow:0 16px 40px rgba(18,28,52,0.24);transform:rotate(${rot}deg) scale(${sc});z-index:${10 + idx};display:flex;flex-direction:column;">
               <div style="width:100%;flex:1;overflow:hidden;background:#eae6dc;">${renderMediaImgOrVidHtml(p)}</div>
               ${p.label ? `<div style="height:36px;display:flex;align-items:center;justify-content:center;font-family:${capCss};font-size:28px;color:${palette.textDark};margin-top:8px;">${escapeHtml(p.label)}</div>` : ''}
@@ -1536,7 +1640,7 @@
               const sc = p.cardScale ?? 1;
               const lbl = isHero ? scene.stackCaption || p.label : p.label;
               return `
-                <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+                <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${s.left}" data-base-top="${s.top}"
                      style="position:absolute;left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;background:#fff;padding:${isHero ? '22px 22px 76px 22px' : '16px 16px 56px 16px'};border-radius:4px;box-shadow:0 24px 60px rgba(5,10,26,0.5);transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};display:flex;flex-direction:column;">
                   <div style="width:100%;flex:1;overflow:hidden;background:#e5e1d8;">${renderMediaImgOrVidHtml(p)}</div>
                   <div ${isHero ? 'class="canvas-clickable-text" data-edit-field="stackCaption"' : ''} style="position:absolute;left:20px;right:20px;bottom:14px;text-align:center;font-family:${capCss};font-size:${isHero ? 38 : 26}px;color:${palette.textDark};">
@@ -1552,9 +1656,9 @@
       const cutUrl = scene.cutoutSrc ? mediaSrcToPreviewUrl(scene.cutoutSrc) : '';
       bodyHtml = `
         <div style="position:relative;width:100%;height:100%;background:${scene.bgColor || palette.cream};overflow:hidden;">
-          ${scene.bgMedia ? `<div style="position:absolute;inset:0;opacity:0.45;filter:blur(8px);">${renderMediaImgOrVidHtml(scene.bgMedia)}</div>` : ''}
-          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:${isPortrait ? 520 : 680}px;height:${isPortrait ? 520 : 680}px;border-radius:50%;background:${palette.secondary};opacity:0.45;"></div>
-          ${cutUrl ? `<img src="${escapeHtml(cutUrl)}" style="position:relative;z-index:10;height:86%;margin:7% auto 0;display:block;object-fit:contain;filter:drop-shadow(0 0 14px #fff);" />` : ''}
+          ${scene.bgMedia ? `<div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;opacity:0.45;filter:blur(8px);">${renderMediaImgOrVidHtml(scene.bgMedia, '', true)}</div>` : ''}
+          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:${isPortrait ? 520 : 680}px;height:${isPortrait ? 520 : 680}px;border-radius:50%;background:${palette.secondary};opacity:0.45;pointer-events:none;"></div>
+          ${cutUrl ? `<img src="${escapeHtml(cutUrl)}" draggable="false" style="position:relative;z-index:10;height:86%;margin:7% auto 0;display:block;object-fit:contain;filter:drop-shadow(0 0 14px #fff);pointer-events:none;" />` : ''}
           <div class="canvas-clickable-text" data-edit-field="heroWord" style="position:absolute;right:${isPortrait ? '60px' : '130px'};top:38%;z-index:20;font-size:${isPortrait ? 72 : 100}px;font-weight:700;color:${palette.navy};">
             ${escapeHtml(scene.heroWord || 'Moments')}
           </div>
@@ -1614,7 +1718,7 @@
               const rot = p.rotationDeg ?? s.rot;
               const sc = p.cardScale ?? 1;
               return `
-                <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+                <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${s.left}" data-base-top="${s.top}"
                      style="position:absolute;left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;background:#fff;padding:16px 16px 52px 16px;border-radius:4px;box-shadow:0 18px 42px rgba(20,32,60,0.22);transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};display:flex;flex-direction:column;">
                   <div style="width:100%;flex:1;overflow:hidden;background:#eae6dc;">${renderMediaImgOrVidHtml(p)}</div>
                   ${p.label ? `<div style="position:absolute;left:16px;right:16px;bottom:10px;text-align:center;font-family:${capCss};font-size:28px;color:${palette.textDark};">${escapeHtml(p.label)}</div>` : ''}
@@ -1643,21 +1747,21 @@
             ${photos
               .map(
                 (p, idx) => `
-              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media"
                    style="flex:1;position:relative;overflow:hidden;border-radius:8px;border:3px solid rgba(255,240,215,0.24);background:#1a1512;">
-                ${renderMediaImgOrVidHtml(p)}
+                ${renderMediaImgOrVidHtml(p, '', true)}
               </div>
             `
               )
               .join('')}
           </div>
-          <div style="position:absolute;top:${isPortrait ? 24 : 84}px;left:${padH + 10}px;right:${padH + 10}px;display:flex;justify-content:space-between;color:${palette.secondary};font-size:22px;font-weight:700;">
+          <div style="position:absolute;top:${isPortrait ? 24 : 84}px;left:${padH + 10}px;right:${padH + 10}px;display:flex;justify-content:space-between;color:${palette.secondary};font-size:22px;font-weight:700;pointer-events:none;">
             <span>${escapeHtml(scene.dateStamp || '35MM · KODAK PORTRA')}</span>
             <span style="color:#ffb25c;">REC ● FILM</span>
           </div>
           ${
             scene.locationTitle
-              ? `<div style="position:absolute;bottom:${padV + 16}px;left:${padH + 18}px;color:#fff7ea;font-size:${isPortrait ? 42 : 52}px;font-weight:700;text-shadow:0 4px 16px rgba(0,0,0,0.8);">${escapeHtml(scene.locationTitle)}</div>`
+              ? `<div style="position:absolute;bottom:${padV + 16}px;left:${padH + 18}px;color:#fff7ea;font-size:${isPortrait ? 42 : 52}px;font-weight:700;text-shadow:0 4px 16px rgba(0,0,0,0.8);pointer-events:none;">${escapeHtml(scene.locationTitle)}</div>`
               : ''
           }
         </div>
@@ -1676,10 +1780,10 @@
             ${photos
               .map(
                 (p, idx) => `
-              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media"
                    style="position:relative;overflow:hidden;border-radius:6px;border:1.5px solid ${palette.textDark}22;">
-                ${renderMediaImgOrVidHtml(p)}
-                <div style="position:absolute;top:12px;left:12px;padding:4px 10px;border-radius:4px;background:${palette.cream};color:${palette.textDark};font-size:16px;font-weight:700;">0${idx + 1}</div>
+                ${renderMediaImgOrVidHtml(p, '', true)}
+                <div style="position:absolute;top:12px;left:12px;padding:4px 10px;border-radius:4px;background:${palette.cream};color:${palette.textDark};font-size:16px;font-weight:700;pointer-events:none;">0${idx + 1}</div>
               </div>
             `
               )
@@ -1691,9 +1795,9 @@
       const m = scene.media || (scene.photos && scene.photos[0]);
       bodyHtml = `
         <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
-          ${m ? `<div class="canvas-photo-slot active-photo" data-photo-idx="0" style="position:absolute;inset:0;">${renderMediaImgOrVidHtml(m)}</div>` : ''}
+          ${m ? `<div class="canvas-photo-slot active-photo" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;">${renderMediaImgOrVidHtml(m, '', true)}</div>` : ''}
           <div style="position:absolute;inset:0;background:linear-gradient(160deg,${palette.navy}95 0%,rgba(0,0,0,0.4) 50%,${palette.navy}CC 100%);pointer-events:none;"></div>
-          <div style="position:relative;z-index:20;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 72px;text-align:center;">
+          <div style="position:relative;z-index:20;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 72px;text-align:center;pointer-events:none;">
             <div style="padding:10px 24px;border-radius:999px;background:${palette.accent || palette.primary};color:#fff;font-size:24px;font-weight:800;letter-spacing:3px;">${escapeHtml(scene.kickerText || scene.dateStamp || 'HIGHLIGHT REEL')}</div>
             <div style="margin-top:26px;font-size:${isPortrait ? 78 : 104}px;font-weight:800;color:#fff;line-height:1.08;text-shadow:0 8px 30px rgba(0,0,0,0.75);">${escapeHtml(scene.bigHeadline || scene.locationTitle || 'ON THE MOVE')}</div>
             ${scene.subHeadline ? `<div style="margin-top:18px;padding:8px 22px;border-radius:10px;background:rgba(10,12,20,0.58);color:${palette.secondary};font-size:28px;font-weight:600;">${escapeHtml(scene.subHeadline)}</div>` : ''}
@@ -1714,9 +1818,9 @@
             ${photos
               .map(
                 (p, idx) => `
-              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media"
                    style="position:relative;background:#fff;padding:12px;border-radius:14px;box-shadow:0 12px 28px rgba(15,22,42,0.16);display:flex;flex-direction:column;">
-                <div style="flex:1;overflow:hidden;border-radius:8px;">${renderMediaImgOrVidHtml(p)}</div>
+                <div style="flex:1;overflow:hidden;border-radius:8px;">${renderMediaImgOrVidHtml(p, '', true)}</div>
               </div>
             `
               )
@@ -1728,7 +1832,7 @@
       const heroMedia = scene.media || (Array.isArray(scene.photos) && scene.photos[0]) || null;
       const assets = Array.isArray(scene.customAssets) ? scene.customAssets : [];
       const assetsHtml = assets.length
-        ? `<div style="position:absolute;top:24px;right:24px;display:flex;gap:10px;z-index:26;">
+        ? `<div style="position:absolute;top:24px;right:24px;display:flex;gap:10px;z-index:26;pointer-events:none;">
              ${assets
                .slice(0, 3)
                .map((a) => `<img src="${escapeHtml(mediaSrcToPreviewUrl(a))}" alt="" style="height:${isPortrait ? 92 : 112}px;width:auto;border-radius:10px;border:2px solid rgba(255,255,255,0.45);background:rgba(0,0,0,0.28);object-fit:contain;padding:4px;" />`)
@@ -1737,14 +1841,21 @@
         : '';
       bodyHtml = `
         <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" style="position:absolute;inset:0;">
-            ${heroMedia ? renderMediaImgOrVidHtml(heroMedia) : `<div style="width:100%;height:100%;background:radial-gradient(circle at 30% 25%, ${palette.primary}, ${palette.navy});"></div>`}
+          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;overflow:hidden;">
+            ${heroMedia ? renderMediaImgOrVidHtml(heroMedia, '', true) : `<div style="width:100%;height:100%;background:radial-gradient(circle at 30% 25%, ${palette.primary}, ${palette.navy});"></div>`}
           </div>
           <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,24,0.16) 0%,rgba(8,12,24,0.52) 100%);pointer-events:none;"></div>
-          <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;">
+          <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;pointer-events:none;">
             ✨ AI 커스텀 TSX · ${escapeHtml(scene.customComponent || 'default')}
           </div>
           ${assetsHtml}
+        </div>
+      `;
+    } else {
+      const m = scene.media || (scene.photos && scene.photos[0]) || null;
+      bodyHtml = `
+        <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;overflow:hidden;">
+          ${renderMediaImgOrVidHtml(m, '', true)}
         </div>
       `;
     }
@@ -1759,23 +1870,45 @@
     else if (frameStyle === 'filmstrip') outerPad = `padding:40px 28px;background:#100E0C;`;
     else if (frameStyle === 'minimal-white') outerPad = `padding:44px;background:#FFFFFF;`;
 
-    // Title Overlay
+    // Title Overlay (matches TitleCardOverlay.tsx positioning + offsetX/offsetY)
+    const titleOx = Number(scene.titleOverlay?.offsetX) || 0;
+    const titleOy = Number(scene.titleOverlay?.offsetY) || 0;
+    const titlePos = scene.titleOverlay?.position || 'center';
+    const buildTitleTransformCss = (p, ox, oy) => {
+      if (p === 'top-right') return `translate(${ox}px, ${oy}px)`;
+      if (p === 'center-top') return `translate(calc(-50% + ${ox}px), ${oy}px)`;
+      return `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
+    };
+    const titleAnchorCss =
+      titlePos === 'top-right'
+        ? `top:28%;right:11%;transform:${buildTitleTransformCss(titlePos, titleOx, titleOy)};`
+        : titlePos === 'center-top'
+          ? `top:16%;left:50%;transform:${buildTitleTransformCss(titlePos, titleOx, titleOy)};text-align:center;`
+          : `top:48%;left:50%;transform:${buildTitleTransformCss(titlePos, titleOx, titleOy)};text-align:center;`;
+
     const titleHtml = scene.titleOverlay
       ? `
-        <div class="canvas-clickable-text" data-edit-field="title" style="position:absolute;left:50%;top:${scene.titleOverlay.position === 'top-right' ? '14%' : '50%'};transform:translate(-50%,-50%);text-align:center;z-index:35;text-shadow:0 6px 26px rgba(10,16,32,0.55);padding:12px 28px;border-radius:12px;background:rgba(16,22,38,0.22);max-width:88%;">
+        <div class="canvas-clickable-text" data-edit-field="title" data-draggable-text="title" style="position:absolute;${titleAnchorCss}z-index:35;text-shadow:0 6px 26px rgba(10,16,32,0.55);padding:12px 28px;border-radius:12px;background:rgba(16,22,38,0.22);max-width:88%;">
           <div style="font-family:${titleCss};font-size:${isPortrait ? 70 : 112}px;font-weight:700;font-style:${titleItalicOk ? 'italic' : 'normal'};color:#FFFFFF;line-height:1.05;">${escapeHtml(scene.titleOverlay.title || '')}</div>
           ${scene.titleOverlay.subtitle ? `<div style="font-family:${capCss};font-size:${isPortrait ? 28 : 38}px;color:#F8F5EF;margin-top:14px;">${escapeHtml(scene.titleOverlay.subtitle)}</div>` : ''}
         </div>
       `
       : '';
 
-    // Caption Overlay
-    let capPosStyle = `left:50%;bottom:${isPortrait ? '90px' : '70px'};transform:translateX(-50%);text-align:center;`;
+    // Caption Overlay (matches EmotionalCaption.tsx positioning + offsetX/offsetY)
+    const capOx = Number(scene.caption?.offsetX) || 0;
+    const capOy = Number(scene.caption?.offsetY) || 0;
     const pos = scene.caption?.position || 'bottom-center';
-    if (pos === 'top-left') capPosStyle = 'left:76px;top:64px;';
-    else if (pos === 'center') capPosStyle = 'left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;';
-    else if (pos === 'lower-third') capPosStyle = 'left:86px;bottom:92px;';
-    else if (pos === 'mid-left') capPosStyle = 'left:86px;top:44%;';
+    const buildCaptionTransformCss = (p, ox, oy) => {
+      if (p === 'top-left' || p === 'mid-left') return `translate(${ox}px, ${oy}px)`;
+      if (p === 'center') return `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
+      return `translate(calc(-50% + ${ox}px), ${oy}px)`;
+    };
+    let capPosStyle = `left:50%;bottom:${isPortrait ? '12%' : '11%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
+    if (pos === 'top-left') capPosStyle = `left:8%;top:${isPortrait ? '9%' : '12%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:left;`;
+    else if (pos === 'center') capPosStyle = `left:50%;top:48%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
+    else if (pos === 'lower-third') capPosStyle = `left:50%;bottom:${isPortrait ? '15%' : '18%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
+    else if (pos === 'mid-left') capPosStyle = `left:10%;top:44%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:left;`;
 
     const capStyle = scene.caption?.style || 'handwritten';
     const capBg =
@@ -1784,7 +1917,7 @@
         : 'background:rgba(16,20,30,0.48);color:#FFFFFF;padding:12px 28px;border-radius:10px;text-shadow:0 4px 14px rgba(0,0,0,0.65);';
 
     const captionHtml = scene.caption?.text
-      ? `<div class="canvas-clickable-text" data-edit-field="caption" style="position:absolute;${capPosStyle}font-family:${capCss};font-size:${isPortrait ? 38 : 44}px;font-weight:600;z-index:38;max-width:${Math.round(tlW * 0.84)}px;${capBg}">${escapeHtml(scene.caption.text)}</div>`
+      ? `<div class="canvas-clickable-text" data-edit-field="caption" data-draggable-text="caption" style="position:absolute;${capPosStyle}font-family:${capCss};font-size:${isPortrait ? 38 : 44}px;font-weight:600;z-index:38;max-width:${Math.round(tlW * 0.84)}px;white-space:pre-wrap;${capBg}">${escapeHtml(scene.caption.text)}</div>`
       : '';
 
     stage.innerHTML = `
@@ -1797,20 +1930,161 @@
       </div>
     `;
 
-    // Wire clickable text and photo slots inside dynamic stage
+    // Interactive direct mouse drag + click handlers
+    const dragHud = $('canvasDragHud');
+    const clampOffset = (v) => Math.max(-900, Math.min(900, Math.round(v)));
+    const getLiveScale = () => {
+      const rect = stage.getBoundingClientRect();
+      return rect.width > 10 ? rect.width / tlW : 0.35;
+    };
+
     stage.querySelectorAll('.canvas-clickable-text').forEach((el) => {
-      el.addEventListener('click', (e) => {
+      const dragType = el.dataset.draggableText;
+      if (!dragType) {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openInlineEdit(el.dataset.editField);
+        });
+        return;
+      }
+
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
         e.stopPropagation();
-        openInlineEdit(el.dataset.editField);
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const targetObj = dragType === 'title' ? scene.titleOverlay : scene.caption;
+        const origOx = Number(targetObj?.offsetX) || 0;
+        const origOy = Number(targetObj?.offsetY) || 0;
+        let dragged = false;
+
+        const onMove = (ev) => {
+          const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+          if (!dragged && dist <= 4) return;
+          dragged = true;
+          el.classList.add('is-dragging');
+          const sc = getLiveScale();
+          const nx = clampOffset(origOx + (ev.clientX - startX) / sc);
+          const ny = clampOffset(origOy + (ev.clientY - startY) / sc);
+          if (targetObj) {
+            targetObj.offsetX = nx;
+            targetObj.offsetY = ny;
+          }
+          el.style.transform =
+            dragType === 'title'
+              ? buildTitleTransformCss(scene.titleOverlay?.position || 'center', nx, ny)
+              : buildCaptionTransformCss(scene.caption?.position || 'bottom-center', nx, ny);
+          if (dragHud) {
+            dragHud.hidden = false;
+            dragHud.textContent = `${dragType === 'title' ? '제목' : '자막'} 위치 · X: ${nx}px, Y: ${ny}px`;
+          }
+        };
+
+        const onEnd = () => {
+          el.removeEventListener('pointermove', onMove);
+          el.removeEventListener('pointerup', onEnd);
+          el.removeEventListener('pointercancel', onEnd);
+          try {
+            el.releasePointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+          el.classList.remove('is-dragging');
+          if (dragHud) dragHud.hidden = true;
+          if (!dragged) {
+            openInlineEdit(el.dataset.editField);
+          } else {
+            renderSceneInspector();
+          }
+        };
+
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onEnd);
+        el.addEventListener('pointercancel', onEnd);
       });
     });
 
     stage.querySelectorAll('.canvas-photo-slot').forEach((el) => {
-      el.addEventListener('click', (e) => {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest('.canvas-clickable-text')) return;
+        e.preventDefault();
         e.stopPropagation();
-        state.selectedPhotoIdx = Number(el.dataset.photoIdx) || 0;
-        renderSceneCanvas();
-        renderSceneInspector();
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+
+        const idx = Number(el.dataset.photoIdx) || 0;
+        const dragMode = el.dataset.dragMode || 'media';
+        state.selectedPhotoIdx = idx;
+        stage.querySelectorAll('.canvas-photo-slot').forEach((slot) => {
+          slot.classList.toggle('active-photo', (Number(slot.dataset.photoIdx) || 0) === idx);
+        });
+
+        const item = getActiveMediaItem(scene, idx);
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origOx = Number(item?.offsetX) || 0;
+        const origOy = Number(item?.offsetY) || 0;
+        const baseLeft = Number(el.dataset.baseLeft) || 0;
+        const baseTop = Number(el.dataset.baseTop) || 0;
+        let dragged = false;
+
+        const onMove = (ev) => {
+          if (!item) return;
+          const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+          if (!dragged && dist <= 4) return;
+          dragged = true;
+          el.classList.add('is-dragging');
+          const sc = getLiveScale();
+          const nx = clampOffset(origOx + (ev.clientX - startX) / sc);
+          const ny = clampOffset(origOy + (ev.clientY - startY) / sc);
+          item.offsetX = nx;
+          item.offsetY = ny;
+
+          if (dragMode === 'card') {
+            el.style.left = `${baseLeft + nx}px`;
+            el.style.top = `${baseTop + ny}px`;
+          } else {
+            const mediaEl = el.querySelector('img, video');
+            if (mediaEl) {
+              const cardScale = Number(item.cardScale ?? 1) || 1;
+              mediaEl.style.transform = `translate(${nx}px,${ny}px) scale(${cardScale})`;
+              mediaEl.style.transformOrigin = 'center center';
+            }
+          }
+          if (dragHud) {
+            dragHud.hidden = false;
+            dragHud.textContent = `사진 #${idx + 1} 위치 · X: ${nx}px, Y: ${ny}px`;
+          }
+        };
+
+        const onEnd = () => {
+          el.removeEventListener('pointermove', onMove);
+          el.removeEventListener('pointerup', onEnd);
+          el.removeEventListener('pointercancel', onEnd);
+          try {
+            el.releasePointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+          el.classList.remove('is-dragging');
+          if (dragHud) dragHud.hidden = true;
+          renderSceneInspector();
+        };
+
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onEnd);
+        el.addEventListener('pointercancel', onEnd);
       });
     });
 
@@ -1919,14 +2193,23 @@
   function renderSceneNavigator() {
     const tl = state.timeline;
     const strip = $('scenePillsStrip');
+    const badge = $('sbSceneCountBadge');
     if (!tl || !Array.isArray(tl.scenes) || !tl.scenes.length) {
       $('sceneTotalSpan').textContent = '/ 0';
       $('sceneJumpInput').value = '0';
       $('sbStatsText').textContent = '0.0초';
       strip.innerHTML = '';
+      if (badge) {
+        badge.textContent = '0';
+        badge.hidden = true;
+      }
       return;
     }
     const total = tl.scenes.length;
+    if (badge) {
+      badge.textContent = String(total);
+      badge.hidden = false;
+    }
     const totalSec = tl.scenes.reduce((a, s) => a + (Number(s.durationSec) || 0), 0);
     const { w: tlW, h: tlH } = getTimelineDims();
     $('sceneTotalSpan').textContent = `/ ${total}`;
@@ -2096,8 +2379,8 @@
 
       <div class="insp-section">
         <div class="insp-title">
-          <span>사진 배치 · 겹침 조절</span>
-          ${multiPhotos ? `<button type="button" class="btn btn-ghost btn-xs" id="btnResetPhotoOffsets">초기화</button>` : ''}
+          <span>사진 배치 · 위치 이동</span>
+          ${activeItem || multiPhotos ? `<button type="button" class="btn btn-ghost btn-xs" id="btnResetPhotoOffsets">위치 초기화</button>` : ''}
         </div>
 
         ${
@@ -2147,21 +2430,21 @@
             <div class="insp-slider-head"><span>안쪽 초점 (상하)</span><span class="insp-slider-val">${Math.round((activeItem.focusY ?? 0.5) * 100)}%</span></div>
             <input type="range" id="inspFocusY" min="0" max="1" step="0.02" value="${activeItem.focusY ?? 0.5}" />
           </div>
+          <div class="insp-slider-row">
+            <div class="insp-slider-head"><span>사진 가로 위치 (드래그 가능)</span><span class="insp-slider-val">${Math.round(activeItem.offsetX ?? 0)}px</span></div>
+            <input type="range" id="inspOffsetX" min="-900" max="900" step="5" value="${activeItem.offsetX ?? 0}" />
+          </div>
+          <div class="insp-slider-row">
+            <div class="insp-slider-head"><span>사진 세로 위치 (드래그 가능)</span><span class="insp-slider-val">${Math.round(activeItem.offsetY ?? 0)}px</span></div>
+            <input type="range" id="inspOffsetY" min="-900" max="900" step="5" value="${activeItem.offsetY ?? 0}" />
+          </div>
+          <div class="insp-slider-row">
+            <div class="insp-slider-head"><span>사진/카드 크기</span><span class="insp-slider-val">${Math.round((activeItem.cardScale ?? 1) * 100)}%</span></div>
+            <input type="range" id="inspCardScale" min="0.5" max="1.6" step="0.05" value="${activeItem.cardScale ?? 1}" />
+          </div>
           ${
             multiPhotos
               ? `
-            <div class="insp-slider-row">
-              <div class="insp-slider-head"><span>카드 가로 위치</span><span class="insp-slider-val">${Math.round(activeItem.offsetX ?? 0)}px</span></div>
-              <input type="range" id="inspOffsetX" min="-450" max="450" step="10" value="${activeItem.offsetX ?? 0}" />
-            </div>
-            <div class="insp-slider-row">
-              <div class="insp-slider-head"><span>카드 세로 위치</span><span class="insp-slider-val">${Math.round(activeItem.offsetY ?? 0)}px</span></div>
-              <input type="range" id="inspOffsetY" min="-320" max="320" step="10" value="${activeItem.offsetY ?? 0}" />
-            </div>
-            <div class="insp-slider-row">
-              <div class="insp-slider-head"><span>카드 크기</span><span class="insp-slider-val">${Math.round((activeItem.cardScale ?? 1) * 100)}%</span></div>
-              <input type="range" id="inspCardScale" min="0.5" max="1.4" step="0.05" value="${activeItem.cardScale ?? 1}" />
-            </div>
             <div class="insp-slider-row">
               <div class="insp-slider-head"><span>기울기</span><span class="insp-slider-val">${Math.round(activeItem.rotationDeg ?? 0)}°</span></div>
               <input type="range" id="inspRotDeg" min="-20" max="20" step="0.5" value="${activeItem.rotationDeg ?? 0}" />
@@ -2184,19 +2467,43 @@
         }
       </div>
 
+      ${
+        scene.titleOverlay
+          ? `
       <div class="insp-section">
         <div class="insp-title">
-          <span>자막 스타일 & 위치</span>
-          ${scene.caption?.text ? '<button type="button" class="btn btn-ghost btn-xs" id="btnRemoveCap">자막 제거</button>' : ''}
+          <span>메인 제목 위치 (드래그 가능)</span>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnResetTitleOffset">위치 초기화</button>
+        </div>
+        <div class="insp-slider-row">
+          <div class="insp-slider-head"><span>제목 가로 이동</span><span class="insp-slider-val">${Math.round(scene.titleOverlay.offsetX ?? 0)}px</span></div>
+          <input type="range" id="inspTitleOffsetX" min="-900" max="900" step="5" value="${scene.titleOverlay.offsetX ?? 0}" />
+        </div>
+        <div class="insp-slider-row">
+          <div class="insp-slider-head"><span>제목 세로 이동</span><span class="insp-slider-val">${Math.round(scene.titleOverlay.offsetY ?? 0)}px</span></div>
+          <input type="range" id="inspTitleOffsetY" min="-900" max="900" step="5" value="${scene.titleOverlay.offsetY ?? 0}" />
+        </div>
+      </div>
+      `
+          : ''
+      }
+
+      <div class="insp-section">
+        <div class="insp-title">
+          <span>자막 스타일 & 위치 (드래그 가능)</span>
+          <div style="display:flex;gap:4px;">
+            ${scene.caption?.text ? '<button type="button" class="btn btn-ghost btn-xs" id="btnResetCapOffset">위치 초기화</button>' : ''}
+            ${scene.caption?.text ? '<button type="button" class="btn btn-ghost btn-xs" id="btnRemoveCap">자막 제거</button>' : ''}
+          </div>
         </div>
         <div class="form-row-2">
           <div class="form-group">
-            <label for="inspCapPos">위치</label>
+            <label for="inspCapPos">기본 위치</label>
             <select id="inspCapPos">
               <option value="bottom-center" ${(scene.caption?.position || 'bottom-center') === 'bottom-center' ? 'selected' : ''}>하단 가운데</option>
               <option value="top-left" ${scene.caption?.position === 'top-left' ? 'selected' : ''}>왼쪽 위</option>
               <option value="center" ${scene.caption?.position === 'center' ? 'selected' : ''}>정중앙</option>
-              <option value="lower-third" ${scene.caption?.position === 'lower-third' ? 'selected' : ''}>왼쪽 아래</option>
+              <option value="lower-third" ${scene.caption?.position === 'lower-third' ? 'selected' : ''}>하단 3분의1</option>
               <option value="mid-left" ${scene.caption?.position === 'mid-left' ? 'selected' : ''}>왼쪽 중간</option>
             </select>
           </div>
@@ -2209,6 +2516,20 @@
             </select>
           </div>
         </div>
+        ${
+          scene.caption?.text
+            ? `
+          <div class="insp-slider-row">
+            <div class="insp-slider-head"><span>자막 가로 이동</span><span class="insp-slider-val">${Math.round(scene.caption.offsetX ?? 0)}px</span></div>
+            <input type="range" id="inspCapOffsetX" min="-900" max="900" step="5" value="${scene.caption.offsetX ?? 0}" />
+          </div>
+          <div class="insp-slider-row">
+            <div class="insp-slider-head"><span>자막 세로 이동</span><span class="insp-slider-val">${Math.round(scene.caption.offsetY ?? 0)}px</span></div>
+            <input type="range" id="inspCapOffsetY" min="-900" max="900" step="5" value="${scene.caption.offsetY ?? 0}" />
+          </div>
+        `
+            : ''
+        }
       </div>
 
       ${renderFontSectionHtml(tl, scene)}
@@ -2318,14 +2639,21 @@
 
     if ($('btnResetPhotoOffsets')) {
       $('btnResetPhotoOffsets').addEventListener('click', () => {
-        scene.photoLayout = 'spread';
         if (multiPhotos) {
+          scene.photoLayout = 'spread';
           multiPhotos.forEach((p) => {
             delete p.offsetX;
             delete p.offsetY;
             delete p.cardScale;
             delete p.rotationDeg;
           });
+        } else {
+          const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
+          if (item) {
+            delete item.offsetX;
+            delete item.offsetY;
+            delete item.cardScale;
+          }
         }
         renderSceneCanvas();
         renderSceneInspector();
@@ -2419,6 +2747,45 @@
       });
     }
 
+    const bindOverlayOffsetSlider = (id, getTarget, key) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const obj = getTarget();
+        if (!obj) return;
+        obj[key] = Number(el.value);
+        const valSpan = el.parentElement?.querySelector('.insp-slider-val');
+        if (valSpan) valSpan.textContent = `${el.value}px`;
+        renderSceneCanvas();
+      });
+    };
+    bindOverlayOffsetSlider('inspTitleOffsetX', () => scene.titleOverlay, 'offsetX');
+    bindOverlayOffsetSlider('inspTitleOffsetY', () => scene.titleOverlay, 'offsetY');
+    bindOverlayOffsetSlider('inspCapOffsetX', () => scene.caption, 'offsetX');
+    bindOverlayOffsetSlider('inspCapOffsetY', () => scene.caption, 'offsetY');
+
+    if ($('btnResetTitleOffset')) {
+      $('btnResetTitleOffset').addEventListener('click', () => {
+        if (scene.titleOverlay) {
+          delete scene.titleOverlay.offsetX;
+          delete scene.titleOverlay.offsetY;
+        }
+        renderSceneCanvas();
+        renderSceneInspector();
+      });
+    }
+
+    if ($('btnResetCapOffset')) {
+      $('btnResetCapOffset').addEventListener('click', () => {
+        if (scene.caption) {
+          delete scene.caption.offsetX;
+          delete scene.caption.offsetY;
+        }
+        renderSceneCanvas();
+        renderSceneInspector();
+      });
+    }
+
     $('inspCapPos').addEventListener('change', (e) => {
       scene.caption = scene.caption || { text: '자막을 입력하세요', position: e.target.value, style: 'handwritten' };
       scene.caption.position = e.target.value;
@@ -2484,6 +2851,65 @@
         toast('선택한 글씨체를 전체 장면에 적용했습니다! 상단 "저장 & 검증"을 눌러 반영하세요.');
       });
     }
+    if ($('btnUploadCustomFont') && $('customFontFileInput')) {
+      $('btnUploadCustomFont').addEventListener('click', () => $('customFontFileInput').click());
+      $('customFontFileInput').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!files.length) return;
+        let lastFont = null;
+        for (const f of files) {
+          try {
+            const res = await uploadRawFile('/api/upload/fonts', f);
+            if (res && res.font) lastFont = res.font;
+          } catch (err) {
+            toast(`${f.name} 업로드 실패: ${err.message}`, 'err');
+          }
+        }
+        await loadCustomFonts();
+        if (lastFont && lastFont.id) {
+          scene.captionFontFamily = lastFont.id;
+          if (scene.caption) scene.caption.fontFamily = lastFont.id;
+          toast(`'${lastFont.label}' 폰트를 불러와 자막에 적용했습니다! "저장 & 검증"을 눌러 반영하세요.`);
+        }
+        renderSceneCanvas();
+        renderSceneInspector();
+      });
+    }
+    insp.querySelectorAll('[data-apply-custom-font]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fontId = btn.dataset.applyCustomFont;
+        if (!fontId) return;
+        scene.captionFontFamily = fontId;
+        if (scene.caption) scene.caption.fontFamily = fontId;
+        renderSceneCanvas();
+        renderSceneInspector();
+      });
+    });
+    insp.querySelectorAll('[data-del-custom-font]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fileName = btn.dataset.delCustomFont;
+        if (!fileName) return;
+        try {
+          await apiJson(`/api/fonts/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+          const removedId = `custom-font:${fileName}`;
+          if (tl.fontFamily === removedId) tl.fontFamily = 'default';
+          if (tl.captionFontFamily === removedId) delete tl.captionFontFamily;
+          (tl.scenes || []).forEach((s) => {
+            if (s.fontFamily === removedId) s.fontFamily = 'default';
+            if (s.captionFontFamily === removedId) delete s.captionFontFamily;
+            if (s.caption?.fontFamily === removedId) delete s.caption.fontFamily;
+            if (s.titleOverlay?.fontFamily === removedId) s.titleOverlay.fontFamily = 'default';
+          });
+          await loadCustomFonts();
+          toast('업로드된 폰트를 삭제했습니다.');
+          renderSceneCanvas();
+          renderSceneInspector();
+        } catch (err) {
+          toast(`폰트 삭제 실패: ${err.message}`, 'err');
+        }
+      });
+    });
 
     insp.querySelectorAll('.insp-ov').forEach((chk) => {
       chk.addEventListener('change', () => {
@@ -3072,9 +3498,17 @@
       }
 
       if (wasRunning && !state.isJobRunning) {
-        await refreshWorkspace();
-        if (job?.status === 'succeeded') toast(`완료: ${job.label}`);
-        else if (job?.status === 'failed') toast(`작업 중단됨 (상세 로그 확인)`, 'err');
+        await refreshWorkspace(true);
+        if (job?.status === 'succeeded') {
+          const scCount = state.timeline?.scenes?.length || 0;
+          toast(
+            scCount > 0
+              ? `완료: ${job.label} (장면 ${scCount}개가 '장면 편집'에 반영되었습니다)`
+              : `완료: ${job.label}`
+          );
+        } else if (job?.status === 'failed') {
+          toast(`작업 중단됨 (상세 로그 확인)`, 'err');
+        }
       }
     } catch {
       // ignore transient shutdown polling errors
@@ -3086,6 +3520,13 @@
 
   async function startJob(payload) {
     try {
+      if (
+        ['agent', 'full-pipeline', 'create-custom-template', 'render-draft', 'render-final'].includes(
+          payload.action
+        )
+      ) {
+        await saveBrief(true);
+      }
       const fullPayload = {
         agentId: state.selectedAgentId,
         customTemplate: $('customAgentInput').value.trim(),
@@ -3157,9 +3598,12 @@
       btn.addEventListener('click', () => {
         const key = btn.dataset.quick;
         if (key === 'full') {
+          const typedPrompt = $('agentPromptInput').value.trim();
           startJob({
             action: 'full-pipeline',
-            prompt: '올린 사진과 음악을 분석해서 기본 정보 분위기에 어울리는 감성 회고 영상을 완성해줘.',
+            prompt:
+              typedPrompt ||
+              '올린 사진과 음악을 분석해서 기본 정보 분위기에 어울리는 감성 회고 영상을 완성해줘.',
           });
         } else if (key === 'direct') {
           startJob({
@@ -3742,17 +4186,20 @@
     });
   }
 
-  async function refreshWorkspace() {
+  async function refreshWorkspace(forceReloadOutputs = false) {
     await Promise.all([
       loadStatus(),
       loadPublicMedia(),
+      loadCustomFonts(),
       loadMedia(),
       loadBgm(),
       loadAudioMap(),
-      loadOutputs(),
-      loadTimeline(),
       loadSheets(),
       loadTemplates(),
+    ]);
+    await Promise.all([
+      loadTimeline(),
+      loadOutputs(forceReloadOutputs),
     ]);
   }
 
