@@ -2,7 +2,12 @@ import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_SCRIPT, FONT_SERIF } from '../../utils/fonts';
+import {
+  FONT_SCRIPT,
+  FONT_SERIF,
+  isKoreanDisplayFont,
+  useSceneFonts,
+} from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface SplitScreenSceneProps {
@@ -52,6 +57,7 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { titleFontId, resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
 
   const isDiagonal = (scene.splitDirection ?? 'diagonal') === 'diagonal';
@@ -203,8 +209,8 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
             opacity: tagEnterL,
             backgroundColor: palette.cream,
             color: palette.textDark,
-            fontFamily: /[\u3131-\uD79D]/.test(scene.leftLabel) ? FONT_SCRIPT : FONT_SERIF,
-            fontStyle: /[\u3131-\uD79D]/.test(scene.leftLabel) ? 'normal' : 'italic',
+            fontFamily: resolveTitleFont(/[\u3131-\uD79D]/.test(scene.leftLabel) ? FONT_SCRIPT : FONT_SERIF),
+            fontStyle: isKoreanDisplayFont(titleFontId) || /[\u3131-\uD79D]/.test(scene.leftLabel) ? 'normal' : 'italic',
             fontSize: 40,
             padding: '10px 30px',
             boxShadow: '0 8px 24px rgba(15,24,48,0.22)',
@@ -226,8 +232,8 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
             opacity: tagEnterR,
             backgroundColor: palette.cream,
             color: palette.textDark,
-            fontFamily: /[\u3131-\uD79D]/.test(scene.rightLabel) ? FONT_SCRIPT : FONT_SERIF,
-            fontStyle: /[\u3131-\uD79D]/.test(scene.rightLabel) ? 'normal' : 'italic',
+            fontFamily: resolveTitleFont(/[\u3131-\uD79D]/.test(scene.rightLabel) ? FONT_SCRIPT : FONT_SERIF),
+            fontStyle: isKoreanDisplayFont(titleFontId) || /[\u3131-\uD79D]/.test(scene.rightLabel) ? 'normal' : 'italic',
             fontSize: 40,
             padding: '10px 30px',
             boxShadow: '0 8px 24px rgba(15,24,48,0.22)',

@@ -8,7 +8,7 @@ import {
 } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_HANDWRITING, FONT_SANS, FONT_SERIF } from '../../utils/fonts';
+import { FONT_HANDWRITING, FONT_SANS, FONT_SERIF, useSceneFonts } from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface CollageGridSceneProps {
@@ -24,6 +24,7 @@ export const CollageGridScene: React.FC<CollageGridSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
   const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.12;
 
@@ -105,7 +106,7 @@ export const CollageGridScene: React.FC<CollageGridSceneProps> = ({
         >
           <div
             style={{
-              fontFamily: FONT_SERIF,
+              fontFamily: resolveTitleFont(FONT_SERIF),
               fontSize: isPortrait ? 40 : 48,
               fontWeight: 700,
               color: palette.textDark,
@@ -121,7 +122,7 @@ export const CollageGridScene: React.FC<CollageGridSceneProps> = ({
                 borderRadius: 999,
                 backgroundColor: palette.secondary,
                 color: palette.textDark,
-                fontFamily: FONT_HANDWRITING,
+                fontFamily: resolveTitleFont(FONT_HANDWRITING),
                 fontSize: isPortrait ? 26 : 30,
                 whiteSpace: 'nowrap',
               }}
@@ -216,7 +217,7 @@ export const CollageGridScene: React.FC<CollageGridSceneProps> = ({
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  fontFamily: FONT_SANS,
+                  fontFamily: resolveTitleFont(FONT_SANS),
                   fontSize: 15,
                   color: `${palette.textDark}88`,
                 }}

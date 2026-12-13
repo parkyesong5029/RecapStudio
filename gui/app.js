@@ -124,12 +124,78 @@
     },
   };
 
+  const FONT_PRESETS = [
+    { id: 'default', label: '기본 테마 서체 (감성 명조+돋움)', css: "'Cormorant Garamond', 'Gowun Batang', 'Gowun Dodum', 'Noto Sans KR', serif", capCss: "'Gowun Batang', 'Gowun Dodum', 'Noto Sans KR', sans-serif" },
+    { id: 'gowun-batang', label: '고운 바탕 (감성 명조)', css: "'Gowun Batang', 'Cormorant Garamond', 'Noto Sans KR', serif" },
+    { id: 'gowun-dodum', label: '고운 돋움 (따뜻한 산세리프)', css: "'Gowun Dodum', 'Noto Sans KR', sans-serif" },
+    { id: 'nanum-pen', label: '나눔 손글씨 펜', css: "'Nanum Pen Script', 'Gaegu', 'Gowun Dodum', cursive, sans-serif" },
+    { id: 'gaegu', label: '개구쟁이 손글씨 (Gaegu)', css: "'Gaegu', 'Nanum Pen Script', 'Gowun Dodum', cursive, sans-serif" },
+    { id: 'noto-sans', label: '본고딕 (깔끔 모던 Noto Sans KR)', css: "'Noto Sans KR', sans-serif" },
+    { id: 'black-han', label: '검은고딕 (강렬한 타이틀 Black Han)', css: "'Black Han Sans', 'Noto Sans KR', sans-serif" },
+    { id: 'jua', label: '주아체 (둥근 브이로그 Jua)', css: "'Jua', 'Gowun Dodum', 'Noto Sans KR', sans-serif" },
+    { id: 'song-myung', label: '송명체 (클래식 명조 Song Myung)', css: "'Song Myung', 'Gowun Batang', 'Noto Sans KR', serif" },
+  ];
+
+  function getFontPreset(fontId) {
+    return FONT_PRESETS.find((f) => f.id === fontId) || FONT_PRESETS[0];
+  }
+
+  function resolveEffectiveSceneFonts(tl, scene) {
+    const titleFontId = scene?.titleOverlay?.fontFamily || scene?.fontFamily || tl?.fontFamily || 'default';
+    const rawCap = scene?.caption?.fontFamily || scene?.captionFontFamily || tl?.captionFontFamily || '';
+    const capFontId = rawCap || titleFontId;
+    const titlePreset = getFontPreset(titleFontId);
+    const capPreset = getFontPreset(capFontId);
+    return {
+      titleFontId,
+      capFontId,
+      capIdRaw: rawCap,
+      titleCss: titlePreset.css,
+      capCss: capFontId === 'default' ? (capPreset.capCss || capPreset.css) : capPreset.css,
+      titleItalicOk: !titleFontId || titleFontId === 'default',
+    };
+  }
+
+  function renderFontSectionHtml(tl, scene) {
+    const fonts = resolveEffectiveSceneFonts(tl, scene);
+    const sampleTitle = scene.titleOverlay?.title || scene.locationTitle || scene.bigHeadline || '우리가 함께 걸었던 순간';
+    const sampleCap = scene.caption?.text || '따뜻한 마음과 감성이 담긴 자막 미리보기';
+    return `
+      <div class="insp-section">
+        <div class="insp-title">
+          <span>글씨체 (폰트) 변경</span>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnApplyFontAll">전체 장면에 적용</button>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="inspTitleFont">제목·장면 서체</label>
+            <select id="inspTitleFont">
+              ${FONT_PRESETS.map((f) => `<option value="${f.id}" ${fonts.titleFontId === f.id ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="inspCapFont">자막 서체</label>
+            <select id="inspCapFont">
+              <option value="" ${!fonts.capIdRaw ? 'selected' : ''}>제목 글씨체와 동일</option>
+              ${FONT_PRESETS.map((f) => `<option value="${f.id}" ${fonts.capIdRaw === f.id ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="insp-font-preview" id="inspFontPreview">
+          <div class="insp-font-sample-title" style="font-family:${fonts.titleCss};font-style:${fonts.titleItalicOk ? 'italic' : 'normal'};">${escapeHtml(sampleTitle)}</div>
+          <div class="insp-font-sample-cap" style="font-family:${fonts.capCss};">${escapeHtml(sampleCap)}</div>
+        </div>
+      </div>
+    `;
+  }
+
   const state = {
     selectedAgentId: 'claude',
     agents: [],
     briefTheme: 'warm-retreat',
     templateId: 'auto',
     aspectRatio: '16:9',
+    templateCardAspects: {},
     templatesCatalog: [],
     templateAnalysis: null,
     templateCategoryFilter: 'all',
@@ -1289,6 +1355,7 @@
 
     const scene = tl.scenes[state.selectedSceneIdx];
     const palette = THEME_PALETTES[tl.theme] || THEME_PALETTES['warm-retreat'];
+    const { titleCss, capCss, titleItalicOk } = resolveEffectiveSceneFonts(tl, scene);
     const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
     let bodyHtml = '';
 
@@ -1321,10 +1388,10 @@
               ? `<svg viewBox="0 0 1080 1920" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;"><line x1="0" y1="${isDiag ? 1046 : 960}" x2="1080" y2="${isDiag ? 874 : 960}" stroke="#FFFFFF" stroke-width="10"/></svg>`
               : `<svg viewBox="0 0 1920 1080" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;"><line x1="${isDiag ? 1046 : 960}" y1="0" x2="${isDiag ? 874 : 960}" y2="1080" stroke="#FFFFFF" stroke-width="10"/></svg>`
           }
-          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '21%'};${isPortrait ? 'top:24%;' : 'bottom:22%;'}transform:translateX(-50%) rotate(-2deg);background:${palette.cream};color:${palette.textDark};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
+          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '21%'};${isPortrait ? 'top:24%;' : 'bottom:22%;'}transform:translateX(-50%) rotate(-2deg);background:${palette.cream};color:${palette.textDark};font-family:${capCss};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
             ${escapeHtml(scene.leftLabel || '왼쪽 문구 (클릭 수정)')}
           </div>
-          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '77%'};bottom:${isPortrait ? '16%' : '22%'};transform:translateX(-50%) rotate(1.8deg);background:${palette.cream};color:${palette.textDark};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
+          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '77%'};bottom:${isPortrait ? '16%' : '22%'};transform:translateX(-50%) rotate(1.8deg);background:${palette.cream};color:${palette.textDark};font-family:${capCss};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
             ${escapeHtml(scene.rightLabel || '오른쪽 문구 (클릭 수정)')}
           </div>
         </div>
@@ -1383,7 +1450,7 @@
             <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
                  style="position:absolute;left:${lp}px;top:${tp}px;width:${l.width}px;height:${l.height}px;background:#fff;padding:16px 16px 52px 16px;border-radius:3px;box-shadow:0 16px 40px rgba(18,28,52,0.24);transform:rotate(${rot}deg) scale(${sc});z-index:${10 + idx};display:flex;flex-direction:column;">
               <div style="width:100%;flex:1;overflow:hidden;background:#eae6dc;">${renderMediaImgOrVidHtml(p)}</div>
-              ${p.label ? `<div style="height:36px;display:flex;align-items:center;justify-content:center;font-size:28px;color:${palette.textDark};margin-top:8px;">${escapeHtml(p.label)}</div>` : ''}
+              ${p.label ? `<div style="height:36px;display:flex;align-items:center;justify-content:center;font-family:${capCss};font-size:28px;color:${palette.textDark};margin-top:8px;">${escapeHtml(p.label)}</div>` : ''}
             </div>
           `;
         })
@@ -1393,10 +1460,10 @@
         <div style="position:relative;width:100%;height:100%;padding:${isPortrait || isSquare ? 18 : 28}px;background:repeating-linear-gradient(-45deg,${sa} 0 24px,${palette.cream} 24px 44px,${sb} 44px 68px,${palette.cream} 68px 88px);">
           <div style="position:relative;width:100%;height:100%;background:${palette.cream};border-radius:4px;overflow:hidden;">
             <div class="canvas-clickable-text" data-edit-field="location" style="position:absolute;left:${isPortrait || isSquare ? 64 : 110}px;top:${isPortrait ? 68 : isSquare ? 48 : 220}px;width:${isPortrait || isSquare ? tlW - 160 : 580}px;z-index:20;">
-              <div style="font-style:italic;font-weight:700;font-size:${isPortrait ? 78 : isSquare ? 74 : 120}px;line-height:1.02;color:${palette.primary};transform:${isPortrait || isSquare ? 'rotate(-2.5deg)' : 'rotate(-6deg)'};transform-origin:left center;">
+              <div style="font-family:${titleCss};font-style:${titleItalicOk ? 'italic' : 'normal'};font-weight:700;font-size:${isPortrait ? 78 : isSquare ? 74 : 120}px;line-height:1.02;color:${palette.primary};transform:${isPortrait || isSquare ? 'rotate(-2.5deg)' : 'rotate(-6deg)'};transform-origin:left center;">
                 ${escapeHtml(scene.locationTitle || 'Memories')}
               </div>
-              <div style="margin-top:${isPortrait ? 18 : 42}px;margin-left:18px;font-size:${isPortrait ? 24 : 28}px;font-weight:600;letter-spacing:4px;color:${palette.textDark};opacity:0.78;">
+              <div style="margin-top:${isPortrait ? 18 : 42}px;margin-left:18px;font-family:${capCss};font-size:${isPortrait ? 24 : 28}px;font-weight:600;letter-spacing:4px;color:${palette.textDark};opacity:0.78;">
                 ${escapeHtml(scene.locationSubtitle || '부제 클릭하여 수정')}
               </div>
             </div>
@@ -1462,7 +1529,7 @@
                 <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
                      style="position:absolute;left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;background:#fff;padding:${isHero ? '22px 22px 76px 22px' : '16px 16px 56px 16px'};border-radius:4px;box-shadow:0 24px 60px rgba(5,10,26,0.5);transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};display:flex;flex-direction:column;">
                   <div style="width:100%;flex:1;overflow:hidden;background:#e5e1d8;">${renderMediaImgOrVidHtml(p)}</div>
-                  <div ${isHero ? 'class="canvas-clickable-text" data-edit-field="stackCaption"' : ''} style="position:absolute;left:20px;right:20px;bottom:14px;text-align:center;font-size:${isHero ? 38 : 26}px;color:${palette.textDark};">
+                  <div ${isHero ? 'class="canvas-clickable-text" data-edit-field="stackCaption"' : ''} style="position:absolute;left:20px;right:20px;bottom:14px;text-align:center;font-family:${capCss};font-size:${isHero ? 38 : 26}px;color:${palette.textDark};">
                     ${escapeHtml(lbl || (isHero ? '문구 클릭 수정' : ''))}
                   </div>
                 </div>
@@ -1540,15 +1607,15 @@
                 <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
                      style="position:absolute;left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;background:#fff;padding:16px 16px 52px 16px;border-radius:4px;box-shadow:0 18px 42px rgba(20,32,60,0.22);transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};display:flex;flex-direction:column;">
                   <div style="width:100%;flex:1;overflow:hidden;background:#eae6dc;">${renderMediaImgOrVidHtml(p)}</div>
-                  ${p.label ? `<div style="position:absolute;left:16px;right:16px;bottom:10px;text-align:center;font-size:28px;color:${palette.textDark};">${escapeHtml(p.label)}</div>` : ''}
+                  ${p.label ? `<div style="position:absolute;left:16px;right:16px;bottom:10px;text-align:center;font-family:${capCss};font-size:28px;color:${palette.textDark};">${escapeHtml(p.label)}</div>` : ''}
                 </div>
               `;
             })
             .join('')}
           <div class="canvas-clickable-text" data-edit-field="closing" style="position:absolute;left:${isPortrait || isSquare ? 84 : 980}px;top:${isPortrait ? Math.round(tlH * 0.56) : isSquare ? 690 : 310}px;width:${isPortrait || isSquare ? tlW - 168 : 780}px;z-index:25;">
-            <div style="font-size:${isPortrait || isSquare ? 42 : 56}px;line-height:1.45;color:${palette.textDark};">${closing}</div>
+            <div style="font-family:${capCss};font-size:${isPortrait || isSquare ? 42 : 56}px;line-height:1.45;color:${palette.textDark};">${closing}</div>
             <div style="width:${isPortrait || isSquare ? 320 : 550}px;height:3px;background:${palette.primary};margin-top:20px;"></div>
-            <div style="margin-top:22px;margin-left:${isPortrait || isSquare ? 40 : 240}px;font-size:${isPortrait || isSquare ? 38 : 52}px;font-style:italic;color:${palette.primary};">${escapeHtml(scene.signature || '서명 클릭 수정')}</div>
+            <div style="margin-top:22px;margin-left:${isPortrait || isSquare ? 40 : 240}px;font-family:${titleCss};font-size:${isPortrait || isSquare ? 38 : 52}px;font-style:${titleItalicOk ? 'italic' : 'normal'};color:${palette.primary};">${escapeHtml(scene.signature || '서명 클릭 수정')}</div>
           </div>
         </div>
       `;
@@ -1663,8 +1730,8 @@
     const titleHtml = scene.titleOverlay
       ? `
         <div class="canvas-clickable-text" data-edit-field="title" style="position:absolute;left:50%;top:${scene.titleOverlay.position === 'top-right' ? '14%' : '50%'};transform:translate(-50%,-50%);text-align:center;z-index:35;text-shadow:0 6px 26px rgba(10,16,32,0.55);padding:12px 28px;border-radius:12px;background:rgba(16,22,38,0.22);max-width:88%;">
-          <div style="font-size:${isPortrait ? 70 : 112}px;font-weight:700;font-style:italic;color:#FFFFFF;line-height:1.05;">${escapeHtml(scene.titleOverlay.title || '')}</div>
-          ${scene.titleOverlay.subtitle ? `<div style="font-size:${isPortrait ? 28 : 38}px;color:#F8F5EF;margin-top:14px;">${escapeHtml(scene.titleOverlay.subtitle)}</div>` : ''}
+          <div style="font-family:${titleCss};font-size:${isPortrait ? 70 : 112}px;font-weight:700;font-style:${titleItalicOk ? 'italic' : 'normal'};color:#FFFFFF;line-height:1.05;">${escapeHtml(scene.titleOverlay.title || '')}</div>
+          ${scene.titleOverlay.subtitle ? `<div style="font-family:${capCss};font-size:${isPortrait ? 28 : 38}px;color:#F8F5EF;margin-top:14px;">${escapeHtml(scene.titleOverlay.subtitle)}</div>` : ''}
         </div>
       `
       : '';
@@ -1684,11 +1751,11 @@
         : 'background:rgba(16,20,30,0.48);color:#FFFFFF;padding:12px 28px;border-radius:10px;text-shadow:0 4px 14px rgba(0,0,0,0.65);';
 
     const captionHtml = scene.caption?.text
-      ? `<div class="canvas-clickable-text" data-edit-field="caption" style="position:absolute;${capPosStyle}font-size:${isPortrait ? 38 : 44}px;font-weight:600;z-index:38;max-width:${Math.round(tlW * 0.84)}px;${capBg}">${escapeHtml(scene.caption.text)}</div>`
+      ? `<div class="canvas-clickable-text" data-edit-field="caption" style="position:absolute;${capPosStyle}font-family:${capCss};font-size:${isPortrait ? 38 : 44}px;font-weight:600;z-index:38;max-width:${Math.round(tlW * 0.84)}px;${capBg}">${escapeHtml(scene.caption.text)}</div>`
       : '';
 
     stage.innerHTML = `
-      <div style="position:relative;width:${tlW}px;height:${tlH}px;${outerPad}">
+      <div style="position:relative;width:${tlW}px;height:${tlH}px;font-family:${titleCss};${outerPad}">
         <div style="position:relative;width:100%;height:100%;overflow:hidden;border-radius:${frameStyle === 'none' || frameStyle === 'cinema' ? '0' : '8px'};box-shadow:${frameStyle === 'none' ? 'none' : '0 14px 36px rgba(0,0,0,0.35)'};transform:${frameStyle === 'tilted-cream' ? 'rotate(-1.2deg)' : 'none'};">
           ${bodyHtml}
           ${titleHtml}
@@ -2098,6 +2165,8 @@
         </div>
       </div>
 
+      ${renderFontSectionHtml(tl, scene)}
+
       <div class="insp-section">
         <div class="insp-title"><span>꾸미기 효과</span></div>
         <div class="insp-check-grid">
@@ -2310,6 +2379,54 @@
         delete scene.caption;
         renderSceneCanvas();
         renderSceneInspector();
+      });
+    }
+    if ($('inspTitleFont')) {
+      $('inspTitleFont').addEventListener('change', (e) => {
+        const fontId = e.target.value || 'default';
+        scene.fontFamily = fontId;
+        if (scene.titleOverlay) scene.titleOverlay.fontFamily = fontId;
+        renderSceneCanvas();
+        renderSceneInspector();
+      });
+    }
+    if ($('inspCapFont')) {
+      $('inspCapFont').addEventListener('change', (e) => {
+        const capFont = e.target.value;
+        if (capFont) {
+          scene.captionFontFamily = capFont;
+          if (scene.caption) scene.caption.fontFamily = capFont;
+        } else {
+          delete scene.captionFontFamily;
+          if (scene.caption) delete scene.caption.fontFamily;
+        }
+        renderSceneCanvas();
+        renderSceneInspector();
+      });
+    }
+    if ($('btnApplyFontAll')) {
+      $('btnApplyFontAll').addEventListener('click', () => {
+        const titleFont = $('inspTitleFont')?.value || 'default';
+        const capFont = $('inspCapFont')?.value || '';
+        tl.fontFamily = titleFont;
+        if (capFont) tl.captionFontFamily = capFont;
+        else delete tl.captionFontFamily;
+
+        (tl.scenes || []).forEach((s) => {
+          s.fontFamily = titleFont;
+          if (s.titleOverlay) s.titleOverlay.fontFamily = titleFont;
+          if (capFont) {
+            s.captionFontFamily = capFont;
+            if (s.caption) s.caption.fontFamily = capFont;
+          } else {
+            delete s.captionFontFamily;
+            if (s.caption) delete s.caption.fontFamily;
+          }
+        });
+
+        renderSceneCanvas();
+        renderSceneInspector();
+        toast('선택한 글씨체를 전체 장면에 적용했습니다! 상단 "저장 & 검증"을 눌러 반영하세요.');
       });
     }
 
@@ -2927,44 +3044,35 @@
       nameEl.textContent = `🎨 ${state.templateId}`;
       metaEl.textContent = `비율 ${state.aspectRatio}`;
     }
-    if (spec?.accent_hex) {
+
+    if (spec?.preview_image) {
+      swatchEl.style.background = spec.bg_hex || '#181c26';
+      swatchEl.innerHTML = `<img src="${escapeHtml(spec.preview_image)}" alt="${escapeHtml(spec.name_ko || '')}" class="brief-tpl-thumb" />`;
+    } else if (spec?.accent_hex) {
+      swatchEl.innerHTML = '';
       swatchEl.style.background = `linear-gradient(135deg, ${spec.accent_hex}, ${spec.bg_hex || '#222'})`;
     }
   }
 
   function buildTemplateMiniPreviewHtml(t) {
     const bg = t.bg_hex || '#161b26';
-    const acc = t.accent_hex || '#e59a3c';
-    const cleanHex = bg.replace('#', '');
-    const hex6 = cleanHex.length === 3
-      ? cleanHex.split('').map((c) => c + c).join('')
-      : cleanHex;
-    const r = parseInt(hex6.slice(0, 2), 16) || 0;
-    const g = parseInt(hex6.slice(2, 4), 16) || 0;
-    const b = parseInt(hex6.slice(4, 6), 16) || 0;
-    const isDark = (0.299 * r + 0.587 * g + 0.114 * b) < 145;
-    const textColor = isDark ? '#F7F9FC' : '#1E2534';
-
-    let decor = '';
-    if (t.outer_frame === 'cinema') {
-      decor = `<div style="position:absolute;left:0;right:0;top:0;height:14px;background:#05070a;"></div><div style="position:absolute;left:0;right:0;bottom:0;height:14px;background:#05070a;"></div>`;
-    } else if (t.outer_frame === 'filmstrip') {
-      decor = `<div style="position:absolute;left:0;right:0;top:4px;height:8px;background-image:repeating-linear-gradient(90deg,rgba(0,0,0,0.55) 0 12px,transparent 12px 22px);"></div><div style="position:absolute;left:0;right:0;bottom:4px;height:8px;background-image:repeating-linear-gradient(90deg,rgba(0,0,0,0.55) 0 12px,transparent 12px 22px);"></div>`;
-    } else if (t.hero_scene_type === 'postcard') {
-      decor = `<div style="position:absolute;inset:0;border:4px solid transparent;border-image:repeating-linear-gradient(-45deg,${acc} 0 8px,transparent 8px 16px) 4;pointer-events:none;"></div>`;
-    } else if (t.outer_frame === 'minimal-white') {
-      decor = `<div style="position:absolute;inset:5px;border:2px solid #ffffff;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,0.08);"></div>`;
-    }
+    const imgUrl = t.preview_image || '';
+    const zoomTitle = `${t.name_ko || ''} — ${t.subtitle_ko || t.name_en || ''}`;
 
     return `
-      <div class="tpl-mini-stage" style="background:${bg};color:${textColor};">
-        ${decor}
-        <div class="tpl-mini-title">${escapeHtml(t.name_ko)}</div>
-        <div class="tpl-mini-bars">
-          <span style="background:${acc};"></span>
-          <span style="background:${acc}99;height:78%;"></span>
-          <span style="background:${isDark ? '#ffffff33' : '#0000001a'};height:62%;"></span>
-        </div>
+      <div class="tpl-preview-box" style="background:${bg};">
+        ${
+          imgUrl
+            ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(t.name_ko)}" class="tpl-preview-img" loading="lazy" />`
+            : ''
+        }
+        <div class="tpl-preview-scrim"></div>
+        ${
+          imgUrl
+            ? `<button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(zoomTitle)}" data-zoom-url="${escapeHtml(imgUrl)}">🔍 크게</button>`
+            : ''
+        }
+        <div class="tpl-preview-caption">${escapeHtml(t.subtitle_ko || t.name_en)}</div>
       </div>
     `;
   }
@@ -2994,13 +3102,20 @@
         .map((rec, i) => {
           const reason = (rec.reasons && rec.reasons[0]) || '';
           const isCurrent = state.templateId === rec.template_id;
+          const spec = (state.templatesCatalog || []).find((x) => x.id === rec.template_id);
+          const thumbUrl = spec?.preview_image || '';
           return `
             <div class="tpl-rec-chip ${i === 0 ? 'top-1' : ''}">
-              <div class="tpl-rec-head">
-                <span>${i === 0 ? '🏆 ' : `#${i + 1} `}${escapeHtml(rec.name_ko)}</span>
-                <span class="tpl-score-pill">매칭 ${rec.score}점</span>
+              <div class="tpl-rec-top">
+                ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(rec.name_ko)}" class="tpl-rec-thumb" loading="lazy" />` : ''}
+                <div style="flex:1;min-width:0;">
+                  <div class="tpl-rec-head">
+                    <span>${i === 0 ? '🏆 ' : `#${i + 1} `}${escapeHtml(rec.name_ko)}</span>
+                    <span class="tpl-score-pill">매칭 ${rec.score}점</span>
+                  </div>
+                  <div class="tpl-rec-reason">${escapeHtml(reason)}</div>
+                </div>
               </div>
-              <div class="tpl-rec-reason">${escapeHtml(reason)}</div>
               <div style="display:flex;justify-content:flex-end;margin-top:auto;">
                 <button type="button" class="btn ${isCurrent ? 'btn-secondary' : 'btn-primary'} btn-xs tpl-quick-apply" data-tpl-id="${escapeHtml(rec.template_id)}">
                   ${isCurrent ? '선택됨 · 재생성' : '이 템플릿 적용'}
@@ -3013,7 +3128,9 @@
 
       topEl.querySelectorAll('.tpl-quick-apply').forEach((btn) => {
         btn.addEventListener('click', () => {
-          applyTemplateOrAspect({ templateId: btn.dataset.tplId, regenerateTimeline: true, jumpToStoryboard: true });
+          const tplId = btn.dataset.tplId;
+          const ratio = state.templateCardAspects[tplId] || state.aspectRatio;
+          applyTemplateOrAspect({ templateId: tplId, aspectRatio: ratio, regenerateTimeline: true, jumpToStoryboard: true });
         });
       });
     }
@@ -3026,6 +3143,7 @@
     const recId = analysis?.recommended_template_id;
     const cat = state.templateCategoryFilter || 'all';
     const items = (state.templatesCatalog || []).filter((t) => cat === 'all' || t.category === cat);
+    const ratios = ['16:9', '9:16', '4:5', '1:1'];
 
     gridEl.innerHTML = items
       .map((t) => {
@@ -3033,8 +3151,14 @@
         const isSelected = state.templateId === t.id || (state.templateId === 'auto' && t.id === recId);
         const badgeText = t.id === recId ? `AI 1순위 · ${sc?.score ?? 90}점` : `${sc?.score ?? 65}점`;
         const tagsHtml = (t.reference_tags || []).map((tag) => `<span class="tpl-tag">${escapeHtml(tag)}</span>`).join('');
+        const activeCardAspect = state.templateCardAspects[t.id] || state.aspectRatio || t.recommended_aspect || '16:9';
+        const ratioPillsHtml = ratios
+          .map(
+            (r) => `<button type="button" class="tpl-card-ratio-pill ${activeCardAspect === r ? 'active' : ''}" data-tpl-id="${escapeHtml(t.id)}" data-ratio="${r}">${r}</button>`
+          )
+          .join('');
         return `
-          <div class="tpl-card ${isSelected ? 'selected' : ''}">
+          <div class="tpl-card ${isSelected ? 'selected' : ''}" data-card-tpl="${escapeHtml(t.id)}">
             <div style="position:relative;">
               ${buildTemplateMiniPreviewHtml(t)}
               <span class="tpl-mini-badge">${escapeHtml(badgeText)}</span>
@@ -3046,6 +3170,10 @@
               </div>
               <div class="tpl-card-desc">${escapeHtml(t.description_ko)}</div>
               <div class="tpl-tags">${tagsHtml}</div>
+              <div class="tpl-card-aspect-row">
+                <div class="tpl-card-aspect-pills">${ratioPillsHtml}</div>
+                <span class="tpl-rec-aspect-note">추천 ${escapeHtml(t.recommended_aspect || '16:9')} · 4종 가능</span>
+              </div>
             </div>
             <div class="tpl-card-foot">
               <button type="button" class="btn btn-ghost btn-xs flex-1 tpl-pick-btn" data-tpl-id="${escapeHtml(t.id)}">
@@ -3060,14 +3188,33 @@
       })
       .join('');
 
+    gridEl.querySelectorAll('.tpl-zoom-btn').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (b.dataset.zoomUrl) openLightbox(b.dataset.zoomTitle, b.dataset.zoomUrl);
+      });
+    });
+    gridEl.querySelectorAll('.tpl-card-ratio-pill').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tplId = b.dataset.tplId;
+        const ratio = b.dataset.ratio;
+        state.templateCardAspects[tplId] = ratio;
+        applyTemplateOrAspect({ templateId: tplId, aspectRatio: ratio, regenerateTimeline: false });
+      });
+    });
     gridEl.querySelectorAll('.tpl-pick-btn').forEach((b) => {
       b.addEventListener('click', () => {
-        applyTemplateOrAspect({ templateId: b.dataset.tplId, regenerateTimeline: false });
+        const tplId = b.dataset.tplId;
+        const ratio = state.templateCardAspects[tplId] || state.aspectRatio;
+        applyTemplateOrAspect({ templateId: tplId, aspectRatio: ratio, regenerateTimeline: false });
       });
     });
     gridEl.querySelectorAll('.tpl-apply-btn').forEach((b) => {
       b.addEventListener('click', () => {
-        applyTemplateOrAspect({ templateId: b.dataset.tplId, regenerateTimeline: true, jumpToStoryboard: true });
+        const tplId = b.dataset.tplId;
+        const ratio = state.templateCardAspects[tplId] || state.aspectRatio;
+        applyTemplateOrAspect({ templateId: tplId, aspectRatio: ratio, regenerateTimeline: true, jumpToStoryboard: true });
       });
     });
   }
@@ -3087,7 +3234,7 @@
     }
   }
 
-  async function applyTemplateOrAspect({ templateId, aspectRatio, regenerateTimeline = false, jumpToStoryboard = false }) {
+  async function applyTemplateOrAspect({ templateId, aspectRatio, regenerateTimeline = false, jumpToStoryboard = false, clearCardOverrides = false }) {
     try {
       const payload = { regenerateTimeline };
       if (templateId !== undefined) payload.templateId = templateId;
@@ -3099,8 +3246,14 @@
         body: JSON.stringify(payload),
       });
 
+      if (clearCardOverrides && aspectRatio !== undefined) {
+        state.templateCardAspects = {};
+      }
       if (res.templateId) state.templateId = res.templateId;
       if (res.aspectRatio) syncAspectUi(res.aspectRatio);
+      if (res.resolvedTemplateId && res.aspectRatio && !clearCardOverrides) {
+        state.templateCardAspects[res.resolvedTemplateId] = res.aspectRatio;
+      }
       if (res.theme) selectThemeCard(res.theme);
 
       if (state.timeline && !res.timelineRegenerated) {
@@ -3138,7 +3291,7 @@
   function initTemplatesAndAspect() {
     document.querySelectorAll('#briefAspectGrid .aspect-card').forEach((card) => {
       card.addEventListener('click', () => {
-        applyTemplateOrAspect({ aspectRatio: card.dataset.aspect, regenerateTimeline: false });
+        applyTemplateOrAspect({ aspectRatio: card.dataset.aspect, regenerateTimeline: false, clearCardOverrides: true });
       });
     });
 
@@ -3171,13 +3324,13 @@
 
     document.querySelectorAll('#tplAspectQuickBar [data-aspect-val]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        applyTemplateOrAspect({ aspectRatio: btn.dataset.aspectVal, regenerateTimeline: false });
+        applyTemplateOrAspect({ aspectRatio: btn.dataset.aspectVal, regenerateTimeline: false, clearCardOverrides: true });
       });
     });
 
     document.querySelectorAll('#sbAspectQuickBar [data-sb-aspect]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        applyTemplateOrAspect({ aspectRatio: btn.dataset.sbAspect, regenerateTimeline: false });
+        applyTemplateOrAspect({ aspectRatio: btn.dataset.sbAspect, regenerateTimeline: false, clearCardOverrides: true });
       });
     });
   }

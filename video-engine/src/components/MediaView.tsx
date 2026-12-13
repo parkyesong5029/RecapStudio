@@ -9,7 +9,7 @@ import {
 } from 'remotion';
 import type { MediaItem } from '../schema/timeline';
 import type { ThemePalette } from '../themes/palettes';
-import { FONT_HANDWRITING } from '../utils/fonts';
+import { FONT_HANDWRITING, useSceneFonts } from '../utils/fonts';
 
 interface MediaViewProps {
   item: MediaItem;
@@ -26,6 +26,7 @@ export const MediaView: React.FC<MediaViewProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { resolveTitleFont } = useSceneFonts();
   const isPortraitCanvas = height > width;
 
   const focusX = item.focusX ?? 0.5;
@@ -176,7 +177,7 @@ export const MediaView: React.FC<MediaViewProps> = ({
             <div
               style={{
                 marginTop: 14,
-                fontFamily: FONT_HANDWRITING,
+                fontFamily: resolveTitleFont(FONT_HANDWRITING),
                 fontSize: 34,
                 color: palette.textDark,
                 letterSpacing: 0.5,

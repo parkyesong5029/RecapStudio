@@ -17,6 +17,20 @@ export const ThemeIdSchema = z.enum([
 
 export type ThemeId = z.infer<typeof ThemeIdSchema>;
 
+export const FontFamilyIdSchema = z.enum([
+  'default',
+  'gowun-batang',
+  'gowun-dodum',
+  'nanum-pen',
+  'gaegu',
+  'noto-sans',
+  'black-han',
+  'jua',
+  'song-myung',
+]);
+
+export type FontFamilyId = z.infer<typeof FontFamilyIdSchema>;
+
 export const LookPresetSchema = z.enum([
   'clean',
   'cinema-grade',
@@ -90,6 +104,7 @@ export const CaptionSchema = z.object({
     .enum(['bottom-center', 'top-left', 'center', 'lower-third', 'mid-left'])
     .default('bottom-center'),
   style: z.enum(['handwritten', 'clean', 'note-tag']).default('handwritten'),
+  fontFamily: FontFamilyIdSchema.optional(),
   delaySec: z.number().min(0).optional(),
 });
 
@@ -99,6 +114,7 @@ export const TitleOverlaySchema = z.object({
   title: z.string().min(1),
   subtitle: z.string().optional(),
   style: z.enum(['italic-serif', 'script', 'clean']).default('italic-serif'),
+  fontFamily: FontFamilyIdSchema.optional(),
   position: z.enum(['center', 'top-right', 'center-top']).default('center'),
   underline: z.boolean().optional(),
 });
@@ -157,6 +173,8 @@ export const SceneSchema = z.object({
   transitionIn: TransitionTypeSchema.default('fade'),
   transitionDurationSec: z.number().min(0.1).max(2.5).default(0.7),
   outerFrame: OuterFrameSchema.default('none'),
+  fontFamily: FontFamilyIdSchema.optional(),
+  captionFontFamily: FontFamilyIdSchema.optional(),
   photoLayout: z.enum(['spread', 'overlap']).default('spread').optional(),
   caption: CaptionSchema.optional(),
   titleOverlay: TitleOverlaySchema.optional(),
@@ -224,6 +242,8 @@ export const TimelineSchema = z.object({
   aspectRatio: z.enum(['16:9', '9:16', '4:5', '1:1']).default('16:9'),
   lookPreset: LookPresetSchema.default('clean'),
   theme: ThemeIdSchema.default('blue-letter'),
+  fontFamily: FontFamilyIdSchema.optional(),
+  captionFontFamily: FontFamilyIdSchema.optional(),
   fps: z.number().int().min(15).max(120).default(30),
   width: z.number().int().min(640).max(3840).default(1920),
   height: z.number().int().min(360).max(2160).default(1080),

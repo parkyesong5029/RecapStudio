@@ -5,15 +5,15 @@
 
 ---
 
-## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.2.0
+## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.3.0
 
 Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크톱 GUI 런처) 및 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 기본 사용합니다. (Python 스크립트 `scripts/*.py` 역시 `bin/recap-core` 가 있으면 자동으로 Rust 바이너리에 위임합니다.)
 
-- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — 에이전트(`claude`, `agy`, `codex`, `gemini`) 직접 선택 (`work/.agent_prompt.md` + 단일 ASCII 트리거 및 `auto-timeline` 자동 폴백), **유튜브 스타일 12종 템플릿 + AI 미디어 분석 자동 추천/선택**, **PC(16:9)·릴스/쇼츠(9:16)·인스타 피드(4:5)·정방형(1:1) 비율 전환**, Premiere 스타일 프로젝트 전환(`projects/`), 유튜브(`yt-dlp`) 다중 BGM 순서 지정, WYSIWYG 단일 씬 편집, 공식 나노 바나나 3(`gemini-nano-banana-3`) 지원
+- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — 에이전트(`claude`, `agy`, `codex`, `gemini`) 직접 선택 (`work/.agent_prompt.md` + 단일 ASCII 트리거 및 `auto-timeline` 자동 폴백), **나노 바나나 3 미리보기 포함 12종 템플릿 + 템플릿별 4종 비율(`16:9`/`9:16`/`4:5`/`1:1`) 개별 선택**, **장면별 9종 한글/영문 서체 변경 및 전체 적용**, Premiere 스타일 프로젝트 전환(`projects/`), 유튜브(`yt-dlp`) 다중 BGM 순서 지정, 공식 나노 바나나 3(`gemini-nano-banana-3`) 지원
 - `recap-core auto-timeline [--force] [--target-sec SEC] [--template ID|auto] [--aspect 16:9|9:16|4:5|1:1]`: `work/media_manifest.json`, `work/audio_map.json`, `input/brief.md` 를 분석해 선택한(또는 AI 자동 추천된) 템플릿과 화면 비율에 맞는 `timeline.json` 생성
 - `recap-core analyze-audio --sync-public`: 다중 BGM 플레이리스트 지원 MP3/WAV/M4A/FLAC/OGG 디코딩 + STFT FFT 비트·에너지·구간 분석 + `timeline.bgmTracks` 자동 동기화
 - `recap-core index-media`: 멀티스레드(Rayon) + SIMD(Lanczos3) 이미지 리사이즈, EXIF 정렬, 동영상 키프레임 추출, 색감·밝기·채도·따뜻함 시각 무드(`brightness`/`saturation`/`warmth`) 분석, 4×3 Contact Sheet 생성
-- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마(12종 테마, 10종 씬 타입, 7종 액자 프레임, `lookPreset`, `aspectRatio`, `bgmTracks`, `photoLayout`)와 모든 에셋 파일 존재 여부 검증
+- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마(12종 테마, 10종 씬 타입, 7종 액자 프레임, 9종 서체 `fontFamily`/`captionFontFamily`, `lookPreset`, `aspectRatio`, `bgmTracks`, `photoLayout`)와 모든 에셋 파일 존재 여부 검증
 - `recap-core render --mode draft|final|still|studio`: Windows에서도 `npx.cmd` 대신 `node` + `@remotion/cli/remotion-cli.js` 직접 실행 및 ANGLE 폴백 지원, `--scale=0.6666666666666666` 기반 720p 초고속 드래프트(`9:16` 시 `720×1280` 지원), RTX GPU 가속(`--nvenc`)
 
 > **로컬 GPU AI 옵션 (Python)**: 인물 누끼(`scripts/cutout.py`) 또는 Whisper 가사 추출(`--transcribe`)이 필요할 때만 Python `.venv` 를 사용합니다.
@@ -31,7 +31,7 @@ Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크
    - `work/media_manifest.json`: EXIF 시간순 정렬, `dayIndex`(`Day 1`, `Day 2`...), 초점(`focusX`, `focusY`), 시각 무드(`brightness`, `saturation`, `warmth`), 해상도/길이 정보.
    - `work/sheets/sheet_*.jpg`: 4×3 라벨링된 연락처 시트(Contact Sheet). 에이전트는 이 이미지를 직접 읽어 장면을 이해합니다(외부 비전 API 키 불필요).
 6. `video-engine/public/`: Remotion `staticFile()`이 직접 접근하는 정규화된 에셋 (`media/`, `cutouts/`, `bgm/`).
-7. `video-engine/src/data/timeline.json`: **최종 영상 설계도**. `templateId`, `aspectRatio`, `lookPreset`, `theme`, `width`, `height`, 다중 사진 씬(`postcard`, `polaroid-stack`, `magazine-grid`, `collage-grid`, `notebook-outro`)은 `recap-core validate` 를 반드시 통과해야 합니다.
+7. `video-engine/src/data/timeline.json`: **최종 영상 설계도**. `templateId`, `aspectRatio`, `lookPreset`, `theme`, `width`, `height`, `fontFamily`, `captionFontFamily`, 다중 사진 씬(`postcard`, `polaroid-stack`, `magazine-grid`, `collage-grid`, `notebook-outro`)은 `recap-core validate` 를 반드시 통과해야 합니다.
 8. `out/`: 기본 렌더링 MP4 출력 폴더 (GUI 저장 바에서 변경 가능).
 
 ---
@@ -42,6 +42,7 @@ Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크
 - **씬 타입 (10종)**: `single`, `split`, `postcard`, `polaroid-stack`, `cutout-hero`, `notebook-outro`, `film-strip`, `magazine-grid`, `kinetic-title`, `collage-grid`
 - **액자 프레임 (7종)**: `none`, `cream`, `navy`, `tilted-cream`, `cinema`, `filmstrip`, `minimal-white`
 - **색보정 룩 (`lookPreset`)**: `clean`, `cinema-grade`, `vintage-35mm`, `bright-airy`, `moody-night`, `pastel-film`
+- **한글/영문 서체 (`fontFamily` / `captionFontFamily`, 9종)**: `default`, `gowun-batang`, `gowun-dodum`, `nanum-pen`, `gaegu`, `noto-sans`, `black-han`, `jua`, `song-myung`
 
 | 템플릿 ID | 스타일 이름 | 테마 / 룩 | 특징 |
 | :--- | :--- | :--- | :--- |

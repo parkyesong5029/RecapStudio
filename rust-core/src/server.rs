@@ -31,6 +31,18 @@ const THEME_BLUE_LETTER_JPG: &[u8] = include_bytes!("../../gui/assets/theme_blue
 const THEME_WARM_RETREAT_JPG: &[u8] = include_bytes!("../../gui/assets/theme_warm_retreat.jpg");
 const THEME_SUNNY_TRAVEL_JPG: &[u8] = include_bytes!("../../gui/assets/theme_sunny_travel.jpg");
 const THEME_AUTUMN_MEMORY_JPG: &[u8] = include_bytes!("../../gui/assets/theme_autumn_memory.jpg");
+const TPL_BLUE_POSTCARD_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_blue_postcard.jpg");
+const TPL_CINEMATIC_LETTERBOX_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_cinematic_letterbox.jpg");
+const TPL_SUPER8_FILM_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_super8_film.jpg");
+const TPL_REELS_BEAT_DROP_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_reels_beat_drop.jpg");
+const TPL_EDITORIAL_MAGAZINE_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_editorial_magazine.jpg");
+const TPL_DIARY_SCRAPBOOK_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_diary_scrapbook.jpg");
+const TPL_WARM_WORSHIP_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_warm_worship.jpg");
+const TPL_SUMMER_COASTAL_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_summer_coastal.jpg");
+const TPL_CITY_NIGHT_NEON_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_city_night_neon.jpg");
+const TPL_MINIMAL_LOOKBOOK_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_minimal_lookbook.jpg");
+const TPL_PASTEL_WES_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_pastel_wes.jpg");
+const TPL_DYNAMIC_HIGHLIGHTS_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_dynamic_highlights.jpg");
 
 #[derive(Clone, Serialize)]
 struct LogLine {
@@ -777,7 +789,7 @@ fn normalize_theme_name(v: &str) -> Option<&'static str> {
 }
 
 fn normalize_aspect_choice(v: &str) -> String {
-    let t = v.trim().trim_matches('`');
+    let t = v.split('(').next().unwrap_or(v).trim().trim_matches('`');
     for opt in ["9:16", "4:5", "1:1", "16:9"] {
         if t.contains(opt) {
             return opt.to_string();
@@ -843,7 +855,8 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
             }
         } else if let Some(v) = extract_md_field(trimmed, "**화면 비율") {
             in_key_scenes = false;
-            b.aspect_ratio = normalize_aspect_choice(&v);
+            let chosen = v.split('(').next().unwrap_or(&v);
+            b.aspect_ratio = normalize_aspect_choice(chosen);
         } else if let Some(v) = extract_md_field(trimmed, "**목표 영상 길이") {
             in_key_scenes = false;
             let digits: String = v.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
@@ -942,8 +955,8 @@ fn serialize_brief(b: &BriefData) -> String {
          - **서브 타이틀 (한글)**: {}\n\
          - **날짜 & 장소**: {}\n\
          - **원하는 분위기 / 테마 프리셋**: `{}`\n\
-         - **영상 템플릿**: `{}` (선택: `auto` 또는 12종 템플릿 ID)\n\
-         - **화면 비율**: `{}` (선택: `16:9` | `9:16` | `4:5` | `1:1`)\n\
+         - **영상 템플릿**: `{}`\n\
+         - **화면 비율**: `{}`\n\
          - **목표 영상 길이**: {}\n\
          - **대상 / 톤앤매너**: {}\n\
          - **특별히 넣고 싶은 문구 / 성경 말씀 / 편지**:\n  \
@@ -2734,6 +2747,54 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 let _ = req.respond(bytes_resp(200, "image/jpeg", THEME_AUTUMN_MEMORY_JPG));
                 return;
             }
+            "/assets/tpl_blue_postcard.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_BLUE_POSTCARD_JPG));
+                return;
+            }
+            "/assets/tpl_cinematic_letterbox.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_CINEMATIC_LETTERBOX_JPG));
+                return;
+            }
+            "/assets/tpl_super8_film.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_SUPER8_FILM_JPG));
+                return;
+            }
+            "/assets/tpl_reels_beat_drop.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_REELS_BEAT_DROP_JPG));
+                return;
+            }
+            "/assets/tpl_editorial_magazine.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_EDITORIAL_MAGAZINE_JPG));
+                return;
+            }
+            "/assets/tpl_diary_scrapbook.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_DIARY_SCRAPBOOK_JPG));
+                return;
+            }
+            "/assets/tpl_warm_worship.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_WARM_WORSHIP_JPG));
+                return;
+            }
+            "/assets/tpl_summer_coastal.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_SUMMER_COASTAL_JPG));
+                return;
+            }
+            "/assets/tpl_city_night_neon.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_CITY_NIGHT_NEON_JPG));
+                return;
+            }
+            "/assets/tpl_minimal_lookbook.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_MINIMAL_LOOKBOOK_JPG));
+                return;
+            }
+            "/assets/tpl_pastel_wes.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_PASTEL_WES_JPG));
+                return;
+            }
+            "/assets/tpl_dynamic_highlights.jpg" => {
+                let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_DYNAMIC_HIGHLIGHTS_JPG));
+                return;
+            }
             _ => {}
         }
     }
@@ -2774,7 +2835,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.2.0" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.3.0" }))
         }
         (Method::Get, "/api/status") => {
             let settings = ensure_default_project(&ctx.root);
@@ -2801,7 +2862,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.2.0",
+                    "version": "2.3.0",
                     "workspaceRoot": ctx.root.to_string_lossy(),
                     "outputDir": out_dir.to_string_lossy(),
                     "outputName": settings.output_name,
@@ -3881,7 +3942,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.2.0 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.3.0 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
@@ -3949,6 +4010,45 @@ mod tests {
         let prompt = compose_agent_prompt(&tmp, "제주 여행 영상", None);
         assert!(prompt.contains("video-engine/src/data/timeline.json"));
         assert!(prompt.contains("\"photoLayout\": \"spread\""));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_brief_aspect_ratio_roundtrip_and_legacy_hint() {
+        let tmp = std::env::temp_dir().join(format!("recap_brief_aspect_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("input")).unwrap();
+        fs::create_dir_all(tmp.join("work")).unwrap();
+
+        for ratio in ["16:9", "9:16", "4:5", "1:1"] {
+            let brief = BriefData {
+                title: "테스트 영상".into(),
+                main_title: "Test Recap".into(),
+                sub_title: "부제".into(),
+                date_location: "2026.08".into(),
+                theme: "blue-letter".into(),
+                template_id: "blue-postcard".into(),
+                aspect_ratio: ratio.into(),
+                ..Default::default()
+            };
+            fs::write(tmp.join("input/brief.md"), serialize_brief(&brief)).unwrap();
+            let parsed = parse_brief(&tmp);
+            assert_eq!(parsed.aspect_ratio, ratio);
+        }
+
+        // Legacy brief with parenthetical hint must NOT lock to 9:16
+        fs::write(
+            tmp.join("input/brief.md"),
+            "- **주제 / 이벤트명**: 제주 여행\n- **영상 템플릿**: `blue-postcard` (선택: `auto` 또는 12종 템플릿 ID)\n- **화면 비율**: `16:9` (선택: `16:9` | `9:16` | `4:5` | `1:1`)\n",
+        ).unwrap();
+        assert_eq!(parse_brief(&tmp).aspect_ratio, "16:9");
+
+        fs::write(
+            tmp.join("input/brief.md"),
+            "- **화면 비율**: `4:5` (선택: `16:9` | `9:16` | `4:5` | `1:1`)\n",
+        ).unwrap();
+        assert_eq!(parse_brief(&tmp).aspect_ratio, "4:5");
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -11,7 +11,7 @@ import {
 } from 'remotion';
 import type { SceneConfig, TimelineData } from './schema/timeline';
 import { getPalette } from './themes/palettes';
-import { ensureFontsLoaded } from './utils/fonts';
+import { ensureFontsLoaded, SceneFontProvider } from './utils/fonts';
 import { EmotionalCaption } from './components/EmotionalCaption';
 import { OuterFrame } from './components/OuterFrame';
 import { TitleCardOverlay } from './components/TitleCardOverlay';
@@ -43,6 +43,8 @@ const SceneContent: React.FC<{
   beatTimesSec?: number[];
   showProgressBar: boolean;
   palette: ReturnType<typeof getPalette>;
+  defaultFontFamily?: string;
+  defaultCaptionFontFamily?: string;
 }> = ({
   scene,
   durationFrames,
@@ -50,8 +52,17 @@ const SceneContent: React.FC<{
   beatTimesSec,
   showProgressBar,
   palette,
+  defaultFontFamily,
+  defaultCaptionFontFamily,
 }) => {
   const { fps } = useVideoConfig();
+  const titleFontId = scene.fontFamily ?? defaultFontFamily;
+  const captionFontId =
+    scene.caption?.fontFamily ??
+    scene.captionFontFamily ??
+    defaultCaptionFontFamily ??
+    scene.fontFamily ??
+    defaultFontFamily;
 
   const renderBody = () => {
     switch (scene.type) {
@@ -144,37 +155,39 @@ const SceneContent: React.FC<{
   const fadeFrames = Math.max(6, Math.round(Math.min(0.4, scene.transitionDurationSec) * fps));
 
   return (
-    <OuterFrame
-      frameStyle={scene.outerFrame}
-      palette={palette}
-      showProgressBar={showProgressBar && scene.type !== 'notebook-outro' && scene.type !== 'postcard'}
-    >
-      <SceneFadeWrapper enabled={scene.transitionIn === 'fade'} fadeFrames={fadeFrames}>
-        {renderBody()}
-        <OverlayLayer
-          overlays={scene.overlays}
-          sceneId={scene.id}
-          sceneStartSec={startSec}
-          sceneDurationFrames={durationFrames}
-          beatTimesSec={beatTimesSec}
-          palette={palette}
-        />
-        {scene.titleOverlay && (
-          <TitleCardOverlay
-            config={scene.titleOverlay}
-            palette={palette}
+    <SceneFontProvider titleFontId={titleFontId} captionFontId={captionFontId}>
+      <OuterFrame
+        frameStyle={scene.outerFrame}
+        palette={palette}
+        showProgressBar={showProgressBar && scene.type !== 'notebook-outro' && scene.type !== 'postcard'}
+      >
+        <SceneFadeWrapper enabled={scene.transitionIn === 'fade'} fadeFrames={fadeFrames}>
+          {renderBody()}
+          <OverlayLayer
+            overlays={scene.overlays}
+            sceneId={scene.id}
+            sceneStartSec={startSec}
             sceneDurationFrames={durationFrames}
-          />
-        )}
-        {scene.caption && (
-          <EmotionalCaption
-            caption={scene.caption}
-            sceneDurationFrames={durationFrames}
+            beatTimesSec={beatTimesSec}
             palette={palette}
           />
-        )}
-      </SceneFadeWrapper>
-    </OuterFrame>
+          {scene.titleOverlay && (
+            <TitleCardOverlay
+              config={scene.titleOverlay}
+              palette={palette}
+              sceneDurationFrames={durationFrames}
+            />
+          )}
+          {scene.caption && (
+            <EmotionalCaption
+              caption={scene.caption}
+              sceneDurationFrames={durationFrames}
+              palette={palette}
+            />
+          )}
+        </SceneFadeWrapper>
+      </OuterFrame>
+    </SceneFontProvider>
   );
 };
 
@@ -450,6 +463,8 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
             beatTimesSec={props.beatTimesSec}
             showProgressBar={props.showProgressBar}
             palette={palette}
+            defaultFontFamily={props.fontFamily}
+            defaultCaptionFontFamily={props.captionFontFamily}
           />
         </Sequence>
       ))}

@@ -2,7 +2,13 @@ import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_HANDWRITING, FONT_SANS, FONT_SERIF } from '../../utils/fonts';
+import {
+  FONT_HANDWRITING,
+  FONT_SANS,
+  FONT_SERIF,
+  isKoreanDisplayFont,
+  useSceneFonts,
+} from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface PostcardSceneProps {
@@ -18,6 +24,7 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { titleFontId, resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
 
   const [stripeA, stripeB] = palette.airmailColors;
@@ -133,8 +140,8 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
         >
           <div
             style={{
-              fontFamily: FONT_SERIF,
-              fontStyle: 'italic',
+              fontFamily: resolveTitleFont(FONT_SERIF),
+              fontStyle: isKoreanDisplayFont(titleFontId) ? 'normal' : 'italic',
               fontWeight: 700,
               fontSize: isPortrait ? 78 : isSquare ? 74 : 124,
               lineHeight: 1.02,
@@ -152,7 +159,7 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
               style={{
                 marginTop: 42,
                 marginLeft: 18,
-                fontFamily: FONT_SANS,
+                fontFamily: resolveTitleFont(FONT_SANS),
                 fontSize: 28,
                 fontWeight: 600,
                 letterSpacing: 4,
@@ -229,7 +236,7 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontFamily: FONT_HANDWRITING,
+                    fontFamily: resolveTitleFont(FONT_HANDWRITING),
                     fontSize: 30,
                     color: palette.textDark,
                     marginTop: 8,

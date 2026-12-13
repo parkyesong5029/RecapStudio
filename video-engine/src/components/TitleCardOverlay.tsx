@@ -2,7 +2,14 @@ import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { TitleOverlayConfig } from '../schema/timeline';
 import type { ThemePalette } from '../themes/palettes';
-import { FONT_SANS, FONT_SCRIPT, FONT_SERIF } from '../utils/fonts';
+import {
+  FONT_SANS,
+  FONT_SCRIPT,
+  FONT_SERIF,
+  isKoreanDisplayFont,
+  resolveFontStack,
+  useSceneFonts,
+} from '../utils/fonts';
 
 interface TitleCardOverlayProps {
   config: TitleOverlayConfig;
@@ -35,6 +42,7 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { titleFontId, resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
 
   const enter = spring({
@@ -71,12 +79,17 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
         ? { top: '16%', left: '50%', transform: 'translateX(-50%)', alignItems: 'center' }
         : { top: '48%', left: '50%', transform: 'translate(-50%, -50%)', alignItems: 'center' };
 
-  const titleFont =
+  const fallbackTitleFont =
     config.style === 'italic-serif'
       ? FONT_SERIF
       : config.style === 'script'
         ? FONT_SCRIPT
         : FONT_SANS;
+
+  const effectiveFontId = config.fontFamily ?? titleFontId;
+  const titleFont = config.fontFamily
+    ? resolveFontStack(config.fontFamily, fallbackTitleFont)
+    : resolveTitleFont(fallbackTitleFont);
 
   const scaleRatio = width < 1250 ? 0.64 : 1;
   const lineW = isPortrait ? 240 : 360;
@@ -107,7 +120,10 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
         <div
           style={{
             fontFamily: titleFont,
-            fontStyle: config.style === 'italic-serif' ? 'italic' : 'normal',
+            fontStyle:
+              !isKoreanDisplayFont(effectiveFontId) && config.style === 'italic-serif'
+                ? 'italic'
+                : 'normal',
             fontWeight: 700,
             fontSize: Math.round((config.style === 'italic-serif' ? 116 : 92) * scaleRatio),
             lineHeight: 1.04,
@@ -141,7 +157,7 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
         <div
           style={{
             marginTop: 10,
-            fontFamily: FONT_SANS,
+            fontFamily: resolveTitleFont(FONT_SANS),
             fontSize: Math.round(28 * (width < 1250 ? 0.85 : 1)),
             textAlign: 'center',
             fontWeight: 600,

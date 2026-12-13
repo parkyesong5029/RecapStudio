@@ -62,7 +62,7 @@ description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네�
 
 ## Step 6: 스토리보드 설계 & `timeline.json` 작성
 
-`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `10종 씬 타입: full-bleed / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid`, `7종 외곽 프레임`)한 뒤 Rust 초고속 검증을 실행합니다(`npx tsc` 대비 수백 배 빠름):
+`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `10종 씬 타입: full-bleed / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid`, `7종 외곽 프레임`, `9종 서체 fontFamily / captionFontFamily: default | gowun-batang | gowun-dodum | nanum-pen | gaegu | noto-sans | black-han | jua | song-myung`)한 뒤 Rust 초고속 검증을 실행합니다(`npx tsc` 대비 수백 배 빠름):
 
 ```bash
 # AI 추천 템플릿·비율 자동 초안 생성도 가능 (--template auto 또는 ID, --aspect auto 또는 16:9|9:16|4:5|1:1):

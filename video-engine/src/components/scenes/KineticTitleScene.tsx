@@ -8,7 +8,7 @@ import {
 } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_SANS, FONT_SERIF } from '../../utils/fonts';
+import { FONT_SANS, FONT_SERIF, useSceneFonts } from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface KineticTitleSceneProps {
@@ -24,6 +24,7 @@ export const KineticTitleScene: React.FC<KineticTitleSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
   const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.12;
 
@@ -136,7 +137,7 @@ export const KineticTitleScene: React.FC<KineticTitleSceneProps> = ({
             borderRadius: 999,
             backgroundColor: palette.accent,
             color: '#FFFFFF',
-            fontFamily: FONT_SANS,
+            fontFamily: resolveTitleFont(FONT_SANS),
             fontSize: isPortrait ? 22 : 24,
             fontWeight: 800,
             letterSpacing: '0.16em',
@@ -152,7 +153,7 @@ export const KineticTitleScene: React.FC<KineticTitleSceneProps> = ({
         <div
           style={{
             marginTop: 28,
-            fontFamily: FONT_SERIF,
+            fontFamily: resolveTitleFont(FONT_SERIF),
             fontSize: headlineSize,
             fontWeight: 700,
             lineHeight: 1.08,
@@ -174,7 +175,7 @@ export const KineticTitleScene: React.FC<KineticTitleSceneProps> = ({
               borderRadius: 12,
               backgroundColor: 'rgba(10, 12, 20, 0.52)',
               border: `1px solid ${palette.secondary}66`,
-              fontFamily: FONT_SANS,
+              fontFamily: resolveTitleFont(FONT_SANS),
               fontSize: isPortrait ? 26 : 30,
               fontWeight: 600,
               color: palette.secondary,

@@ -2,7 +2,13 @@ import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_HANDWRITING, FONT_SCRIPT, FONT_SERIF } from '../../utils/fonts';
+import {
+  FONT_HANDWRITING,
+  FONT_SCRIPT,
+  FONT_SERIF,
+  isKoreanDisplayFont,
+  useSceneFonts,
+} from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface NotebookOutroSceneProps {
@@ -18,6 +24,7 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { titleFontId, resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
 
   const photos = scene.outroPhotos ?? scene.photos ?? [];
@@ -158,7 +165,7 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
                   right: 16,
                   bottom: 11,
                   textAlign: 'center',
-                  fontFamily: FONT_HANDWRITING,
+                  fontFamily: resolveTitleFont(FONT_HANDWRITING),
                   fontSize: 30,
                   color: palette.textDark,
                 }}
@@ -221,7 +228,7 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
             <div
               key={idx}
               style={{
-                fontFamily: FONT_SCRIPT,
+                fontFamily: resolveTitleFont(FONT_SCRIPT),
                 fontSize: isPortrait || isSquare ? 42 : 58,
                 lineHeight: 1.45,
                 color: palette.textDark,
@@ -261,8 +268,8 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
           >
             <span
               style={{
-                fontFamily: /[\u3131-\uD79D]/.test(scene.signature) ? FONT_SCRIPT : FONT_SERIF,
-                fontStyle: /[\u3131-\uD79D]/.test(scene.signature) ? 'normal' : 'italic',
+                fontFamily: resolveTitleFont(/[\u3131-\uD79D]/.test(scene.signature) ? FONT_SCRIPT : FONT_SERIF),
+                fontStyle: isKoreanDisplayFont(titleFontId) || /[\u3131-\uD79D]/.test(scene.signature) ? 'normal' : 'italic',
                 fontSize: 56,
                 color: palette.primary,
               }}

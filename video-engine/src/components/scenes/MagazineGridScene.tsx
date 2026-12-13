@@ -8,7 +8,7 @@ import {
 } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_SANS, FONT_SERIF } from '../../utils/fonts';
+import { FONT_SANS, FONT_SERIF, useSceneFonts } from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface MagazineGridSceneProps {
@@ -24,6 +24,7 @@ export const MagazineGridScene: React.FC<MagazineGridSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
   const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.12;
 
@@ -74,7 +75,7 @@ export const MagazineGridScene: React.FC<MagazineGridSceneProps> = ({
             alignItems: 'center',
             borderBottom: `1.5px solid ${hairColor}`,
             paddingBottom: 14,
-            fontFamily: FONT_SANS,
+            fontFamily: resolveTitleFont(FONT_SANS),
             fontSize: isPortrait ? 18 : 20,
             letterSpacing: '0.16em',
             color: palette.primary,
@@ -97,7 +98,7 @@ export const MagazineGridScene: React.FC<MagazineGridSceneProps> = ({
         >
           <div
             style={{
-              fontFamily: FONT_SERIF,
+              fontFamily: resolveTitleFont(FONT_SERIF),
               fontSize: isPortrait ? 56 : isSquare ? 58 : 72,
               fontWeight: 700,
               lineHeight: 1.05,
@@ -110,7 +111,7 @@ export const MagazineGridScene: React.FC<MagazineGridSceneProps> = ({
           {subHeadline && (
             <div
               style={{
-                fontFamily: FONT_SANS,
+                fontFamily: resolveTitleFont(FONT_SANS),
                 fontSize: isPortrait ? 22 : 24,
                 color: palette.primary,
                 opacity: 0.85,
@@ -185,7 +186,7 @@ export const MagazineGridScene: React.FC<MagazineGridSceneProps> = ({
                   borderRadius: 4,
                   backgroundColor: `${palette.cream}DE`,
                   color: palette.textDark,
-                  fontFamily: FONT_SANS,
+                  fontFamily: resolveTitleFont(FONT_SANS),
                   fontSize: 16,
                   fontWeight: 700,
                   letterSpacing: '0.08em',
@@ -206,7 +207,7 @@ export const MagazineGridScene: React.FC<MagazineGridSceneProps> = ({
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          fontFamily: FONT_SANS,
+          fontFamily: resolveTitleFont(FONT_SANS),
           fontSize: isPortrait ? 18 : 19,
           color: `${palette.textDark}B0`,
         }}

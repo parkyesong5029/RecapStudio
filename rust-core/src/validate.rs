@@ -15,6 +15,12 @@ pub struct MediaRef {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FontTagRef {
+    pub font_family: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SceneValidation {
     pub id: String,
     pub duration_sec: f64,
@@ -22,6 +28,10 @@ pub struct SceneValidation {
     pub scene_type: String,
     pub transition_in: Option<String>,
     pub outer_frame: Option<String>,
+    pub font_family: Option<String>,
+    pub caption_font_family: Option<String>,
+    pub caption: Option<FontTagRef>,
+    pub title_overlay: Option<FontTagRef>,
     pub media: Option<MediaRef>,
     pub left_media: Option<MediaRef>,
     pub right_media: Option<MediaRef>,
@@ -41,6 +51,8 @@ pub struct BgmValidation {
 #[serde(rename_all = "camelCase")]
 pub struct TimelineSummary {
     pub theme: Option<String>,
+    pub font_family: Option<String>,
+    pub caption_font_family: Option<String>,
     pub fps: Option<u32>,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -77,6 +89,28 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
     if !valid_themes.contains(&theme) {
         bail!("Unknown theme '{}'. Expected one of {:?}", theme, valid_themes);
     }
+
+    let valid_fonts = [
+        "default",
+        "gowun-batang",
+        "gowun-dodum",
+        "nanum-pen",
+        "gaegu",
+        "noto-sans",
+        "black-han",
+        "jua",
+        "song-myung",
+    ];
+    let check_font = |opt: Option<&str>, ctx: &str| -> Result<()> {
+        if let Some(f) = opt {
+            if !valid_fonts.contains(&f) {
+                bail!("Invalid font '{}' in {}. Expected one of {:?}", f, ctx, valid_fonts);
+            }
+        }
+        Ok(())
+    };
+    check_font(tl.font_family.as_deref(), "timeline.fontFamily")?;
+    check_font(tl.caption_font_family.as_deref(), "timeline.captionFontFamily")?;
 
     let fps = tl.fps.unwrap_or(30);
     if !(15..=120).contains(&fps) {
@@ -154,6 +188,14 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
             if !valid_frames.contains(&fr) {
                 bail!("Scene '{}' has invalid outerFrame '{}'", s.id, fr);
             }
+        }
+        check_font(s.font_family.as_deref(), &format!("{}.fontFamily", s.id))?;
+        check_font(s.caption_font_family.as_deref(), &format!("{}.captionFontFamily", s.id))?;
+        if let Some(c) = &s.caption {
+            check_font(c.font_family.as_deref(), &format!("{}.caption.fontFamily", s.id))?;
+        }
+        if let Some(t) = &s.title_overlay {
+            check_font(t.font_family.as_deref(), &format!("{}.titleOverlay.fontFamily", s.id))?;
         }
 
         let check_media = |m: &MediaRef, field: &str| -> Result<()> {

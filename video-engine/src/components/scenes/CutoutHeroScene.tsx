@@ -2,7 +2,7 @@ import React from 'react';
 import { Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_SERIF } from '../../utils/fonts';
+import { FONT_SERIF, isKoreanDisplayFont, useSceneFonts } from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface CutoutHeroSceneProps {
@@ -18,6 +18,7 @@ export const CutoutHeroScene: React.FC<CutoutHeroSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { titleFontId, resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
 
   const enter = spring({
@@ -121,8 +122,8 @@ export const CutoutHeroScene: React.FC<CutoutHeroSceneProps> = ({
         >
           <div
             style={{
-              fontFamily: FONT_SERIF,
-              fontStyle: 'italic',
+              fontFamily: resolveTitleFont(FONT_SERIF),
+              fontStyle: isKoreanDisplayFont(titleFontId) ? 'normal' : 'italic',
               fontWeight: 700,
               fontSize: isPortrait ? 128 : width < 1400 ? 185 : 270,
               color: palette.secondary,

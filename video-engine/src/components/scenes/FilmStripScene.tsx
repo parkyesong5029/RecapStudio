@@ -9,7 +9,7 @@ import {
 } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_SANS, FONT_SERIF } from '../../utils/fonts';
+import { FONT_SANS, FONT_SERIF, useSceneFonts } from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface FilmStripSceneProps {
@@ -25,6 +25,7 @@ export const FilmStripScene: React.FC<FilmStripSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
   const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.12;
 
@@ -294,7 +295,7 @@ export const FilmStripScene: React.FC<FilmStripSceneProps> = ({
             backgroundColor: 'rgba(18, 15, 13, 0.72)',
             border: `1px solid ${palette.secondary}88`,
             color: palette.secondary,
-            fontFamily: FONT_SANS,
+            fontFamily: resolveTitleFont(FONT_SANS),
             fontSize: isPortrait ? 20 : 20,
             fontWeight: 700,
             letterSpacing: '0.14em',
@@ -305,7 +306,7 @@ export const FilmStripScene: React.FC<FilmStripSceneProps> = ({
         <div
           style={{
             color: 'rgba(255, 178, 92, 0.9)',
-            fontFamily: FONT_SANS,
+            fontFamily: resolveTitleFont(FONT_SANS),
             fontSize: isPortrait ? 19 : 20,
             fontWeight: 700,
             letterSpacing: '0.12em',
@@ -329,7 +330,7 @@ export const FilmStripScene: React.FC<FilmStripSceneProps> = ({
           {title && (
             <div
               style={{
-                fontFamily: FONT_SERIF,
+                fontFamily: resolveTitleFont(FONT_SERIF),
                 fontSize: isPortrait ? 44 : isSquare ? 48 : 54,
                 fontWeight: 700,
                 color: '#FFF7EA',
@@ -344,7 +345,7 @@ export const FilmStripScene: React.FC<FilmStripSceneProps> = ({
             <div
               style={{
                 marginTop: 6,
-                fontFamily: FONT_SANS,
+                fontFamily: resolveTitleFont(FONT_SANS),
                 fontSize: isPortrait ? 23 : 24,
                 color: palette.secondary,
                 textShadow: '0 2px 12px rgba(0,0,0,0.8)',

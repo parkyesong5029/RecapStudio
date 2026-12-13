@@ -2,7 +2,7 @@ import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { SceneConfig } from '../../schema/timeline';
 import type { ThemePalette } from '../../themes/palettes';
-import { FONT_HANDWRITING } from '../../utils/fonts';
+import { FONT_HANDWRITING, useSceneFonts } from '../../utils/fonts';
 import { MediaView } from '../MediaView';
 
 interface PolaroidStackSceneProps {
@@ -18,6 +18,7 @@ export const PolaroidStackScene: React.FC<PolaroidStackSceneProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { resolveTitleFont } = useSceneFonts();
   const isPortrait = height > width;
 
   const photos = scene.photos ?? (scene.media ? [scene.media] : []);
@@ -147,7 +148,7 @@ export const PolaroidStackScene: React.FC<PolaroidStackSceneProps> = ({
                   right: 20,
                   bottom: isHero ? 16 : 12,
                   textAlign: 'center',
-                  fontFamily: FONT_HANDWRITING,
+                  fontFamily: resolveTitleFont(FONT_HANDWRITING),
                   fontSize: isHero ? 42 : 28,
                   color: palette.textDark,
                 }}

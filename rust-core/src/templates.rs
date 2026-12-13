@@ -23,6 +23,8 @@ pub struct TemplateSpec {
     pub default_transition: &'static str,
     pub accent_hex: &'static str,
     pub bg_hex: &'static str,
+    pub recommended_aspect: &'static str,
+    pub preview_image: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -77,6 +79,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "diagonal",
         accent_hex: "#1B49C8",
         bg_hex: "#FAF7F0",
+        recommended_aspect: "16:9",
+        preview_image: "/assets/tpl_blue_postcard.jpg",
     },
     TemplateSpec {
         id: "cinematic-letterbox",
@@ -97,6 +101,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "fade",
         accent_hex: "#E09F5A",
         bg_hex: "#121820",
+        recommended_aspect: "16:9",
+        preview_image: "/assets/tpl_cinematic_letterbox.jpg",
     },
     TemplateSpec {
         id: "super8-film",
@@ -117,6 +123,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "fade",
         accent_hex: "#E6B24A",
         bg_hex: "#F4ECDD",
+        recommended_aspect: "16:9",
+        preview_image: "/assets/tpl_super8_film.jpg",
     },
     TemplateSpec {
         id: "reels-beat-drop",
@@ -137,6 +145,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "diagonal",
         accent_hex: "#EC4899",
         bg_hex: "#0D0B18",
+        recommended_aspect: "9:16",
+        preview_image: "/assets/tpl_reels_beat_drop.jpg",
     },
     TemplateSpec {
         id: "editorial-magazine",
@@ -157,6 +167,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "fade",
         accent_hex: "#B8432F",
         bg_hex: "#F7F5F0",
+        recommended_aspect: "4:5",
+        preview_image: "/assets/tpl_editorial_magazine.jpg",
     },
     TemplateSpec {
         id: "diary-scrapbook",
@@ -177,6 +189,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "wave",
         accent_hex: "#D9822B",
         bg_hex: "#FBF6EE",
+        recommended_aspect: "16:9",
+        preview_image: "/assets/tpl_diary_scrapbook.jpg",
     },
     TemplateSpec {
         id: "warm-worship",
@@ -197,6 +211,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "fade",
         accent_hex: "#5C8D76",
         bg_hex: "#FBF6EE",
+        recommended_aspect: "16:9",
+        preview_image: "/assets/tpl_warm_worship.jpg",
     },
     TemplateSpec {
         id: "summer-coastal",
@@ -217,6 +233,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "diagonal",
         accent_hex: "#1C7ED6",
         bg_hex: "#FAF9F5",
+        recommended_aspect: "16:9",
+        preview_image: "/assets/tpl_summer_coastal.jpg",
     },
     TemplateSpec {
         id: "city-night-neon",
@@ -237,6 +255,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "diagonal",
         accent_hex: "#38BDF8",
         bg_hex: "#0B1120",
+        recommended_aspect: "9:16",
+        preview_image: "/assets/tpl_city_night_neon.jpg",
     },
     TemplateSpec {
         id: "minimal-lookbook",
@@ -257,6 +277,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "fade",
         accent_hex: "#7D6A58",
         bg_hex: "#FAF8F5",
+        recommended_aspect: "4:5",
+        preview_image: "/assets/tpl_minimal_lookbook.jpg",
     },
     TemplateSpec {
         id: "pastel-wes",
@@ -277,6 +299,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "wave",
         accent_hex: "#D97B8C",
         bg_hex: "#FBF2EB",
+        recommended_aspect: "4:5",
+        preview_image: "/assets/tpl_pastel_wes.jpg",
     },
     TemplateSpec {
         id: "dynamic-highlights",
@@ -297,6 +321,8 @@ pub static TEMPLATE_CATALOG: &[TemplateSpec] = &[
         default_transition: "diagonal",
         accent_hex: "#FF5A36",
         bg_hex: "#F8FAFC",
+        recommended_aspect: "9:16",
+        preview_image: "/assets/tpl_dynamic_highlights.jpg",
     },
 ];
 
@@ -352,7 +378,19 @@ pub fn recommend_templates(root: &Path) -> TemplateAnalysis {
     let audio: Option<AudioMap> = serde_json::from_str(&audio_raw).ok();
 
     let brief_raw = fs::read_to_string(root.join("input/brief.md")).unwrap_or_default();
-    let brief_lo = brief_raw.to_lowercase();
+    let brief_filtered: String = brief_raw
+        .lines()
+        .filter(|line| {
+            let t = line.trim();
+            !t.starts_with('>')
+                && !t.contains("**화면 비율**")
+                && !t.contains("**영상 템플릿**")
+                && !t.contains("**원하는 분위기**")
+        })
+        .map(|line| line.split('(').next().unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let brief_lo = brief_filtered.to_lowercase();
 
     let total_assets = manifest.items.len();
     let mut photo_count = 0usize;
@@ -738,7 +776,10 @@ mod tests {
                 "energyCurve": []
             }).to_string(),
         ).unwrap();
-        fs::write(tmp.join("input/brief.md"), "- **주제**: 2026 여름 교회 수련회 찬양 회고\n").unwrap();
+        fs::write(
+            tmp.join("input/brief.md"),
+            "- **주제**: 2026 여름 교회 수련회 찬양 회고\n- **화면 비율**: `16:9` (선택: `16:9` | `9:16` | `4:5` | `1:1`)\n",
+        ).unwrap();
 
         let analysis2 = recommend_templates(&tmp);
         assert_eq!(analysis2.recommended_aspect, "16:9");

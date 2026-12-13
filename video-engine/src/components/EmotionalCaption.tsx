@@ -2,7 +2,7 @@ import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { CaptionConfig } from '../schema/timeline';
 import type { ThemePalette } from '../themes/palettes';
-import { FONT_SANS, FONT_SCRIPT } from '../utils/fonts';
+import { FONT_SANS, FONT_SCRIPT, resolveFontStack, useSceneFonts } from '../utils/fonts';
 
 interface EmotionalCaptionProps {
   caption: CaptionConfig;
@@ -17,8 +17,14 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
+  const { resolveCaptionFont } = useSceneFonts();
   const isPortrait = height > width;
   const scaleFactor = width < 1250 ? 0.88 : 1;
+
+  const pickCaptionFont = (fallback: string) =>
+    caption.fontFamily
+      ? resolveFontStack(caption.fontFamily, fallback)
+      : resolveCaptionFont(fallback);
 
   const delayFrames = Math.round((caption.delaySec ?? 0.35) * fps);
   const localFrame = frame - delayFrames;
@@ -81,7 +87,7 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
           style={{
             backgroundColor: palette.cream,
             color: palette.textDark,
-            fontFamily: FONT_SCRIPT,
+            fontFamily: pickCaptionFont(FONT_SCRIPT),
             fontSize: Math.round(36 * scaleFactor),
             padding: isPortrait ? '8px 20px' : '10px 26px',
             borderRadius: 4,
@@ -111,7 +117,7 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
     >
       <div
         style={{
-          fontFamily: isClean ? FONT_SANS : FONT_SCRIPT,
+          fontFamily: pickCaptionFont(isClean ? FONT_SANS : FONT_SCRIPT),
           fontSize: Math.round((isClean ? 34 : 52) * scaleFactor),
           fontWeight: isClean ? 500 : 400,
           lineHeight: 1.38,

@@ -133,6 +133,27 @@ def main() -> None:
             GUI_ASSETS_DIR / f"theme_{slug}.jpg", format="JPEG", quality=82, optimize=True
         )
 
+    # 6. Twelve Template Preview JPEGs (560x315)
+    tpl_map = {
+        "blue_postcard": "tpl_blue_postcard",
+        "cinematic_letterbox": "tpl_cinematic_letterbox",
+        "super8_film": "tpl_super8_film",
+        "reels_beat_drop": "tpl_reels_beat",
+        "editorial_magazine": "tpl_editorial_mag",
+        "diary_scrapbook": "tpl_diary_scrapbook",
+        "warm_worship": "tpl_warm_worship",
+        "summer_coastal": "tpl_summer_coastal",
+        "city_night_neon": "tpl_city_neon",
+        "minimal_lookbook": "tpl_minimal_lookbook",
+        "pastel_wes": "tpl_pastel_wes",
+        "dynamic_highlights": "tpl_dynamic_highlights",
+    }
+    for target_slug, artifact_prefix in tpl_map.items():
+        img = Image.open(find_latest(artifact_prefix)).convert("RGB")
+        fit_cover(img, 560, 315).save(
+            GUI_ASSETS_DIR / f"tpl_{target_slug}.jpg", format="JPEG", quality=82, optimize=True
+        )
+
     print("Generated all assets successfully:")
     for p in sorted(list(ASSETS_DIR.glob("*")) + list(GUI_ASSETS_DIR.glob("*"))):
         print(f"  {p.relative_to(ROOT)} ({p.stat().st_size:,} bytes)")
