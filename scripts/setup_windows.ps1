@@ -51,9 +51,15 @@ if ((Test-Path ".\bin\yt-dlp.exe") -or (Get-Command yt-dlp -ErrorAction Silently
 }
 
 # 4. Check NVIDIA GPU (RTX 3060)
+$hasNvidiaGpu = $false
 if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
-    $gpuInfo = nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
-    Write-Host "[OK] NVIDIA GPU detected: $gpuInfo" -ForegroundColor Green
+    $gpuInfo = (& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>$null)
+    if (($LASTEXITCODE -eq 0) -and $gpuInfo) {
+        $hasNvidiaGpu = $true
+        Write-Host "[OK] NVIDIA GPU detected: $gpuInfo" -ForegroundColor Green
+    } else {
+        Write-Host "[WARN] nvidia-smi returned no active GPU. Hardware encoding (--nvenc) will fall back to CPU." -ForegroundColor Yellow
+    }
 } else {
     Write-Host "[WARN] nvidia-smi not found. Hardware encoding (--nvenc) will fall back to CPU." -ForegroundColor Yellow
 }
@@ -65,12 +71,62 @@ if ((Test-Path $remotionPkg) -and (-not $Force)) {
 } else {
     Write-Host "Installing Remotion video-engine dependencies..." -ForegroundColor Cyan
     Push-Location .\video-engine
+    $prevEapNpm = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
-        npm install
-        npx tsc --noEmit
+        & npm install
+        if ($LASTEXITCODE -ne 0) {
+            throw "npm install failed with exit code $LASTEXITCODE"
+        }
+        & npx tsc --noEmit
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[WARN] TypeScript check returned exit code $LASTEXITCODE; continuing setup." -ForegroundColor Yellow
+        }
     } finally {
+        $ErrorActionPreference = $prevEapNpm
         Pop-Location
     }
+}
+
+function Resolve-RealPython {
+    $candidates = @()
+    $pyLauncher = Get-Command py -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($pyLauncher -and ($pyLauncher.Source -notmatch '[\\/]Microsoft[\\/]WindowsApps[\\/]')) {
+        foreach ($verFlag in @('-3.12', '-3.11', '-3.10', '-3')) {
+            $candidates += [PSCustomObject]@{ Exe = $pyLauncher.Source; Args = @($verFlag) }
+        }
+    }
+    foreach ($name in @('python', 'python3')) {
+        $cmds = @(Get-Command $name -All -ErrorAction SilentlyContinue)
+        foreach ($cmd in $cmds) {
+            if (-not $cmd.Source) { continue }
+            if ($cmd.Source -match '[\\/]Microsoft[\\/]WindowsApps[\\/]') { continue }
+            $candidates += [PSCustomObject]@{ Exe = $cmd.Source; Args = @() }
+        }
+    }
+
+    foreach ($cand in $candidates) {
+        try {
+            $candArgs = @($cand.Args)
+            $probeOut = & $cand.Exe @candArgs -c "import sys, venv; print(sys.executable); print(sys.version.split()[0])" 2>$null
+            if ($LASTEXITCODE -ne 0) { continue }
+            $lines = @($probeOut | Where-Object { $_ -and ($_.ToString().Trim() -ne '') })
+            if ($lines.Count -lt 2) { continue }
+            $resolvedExe = $lines[0].ToString().Trim()
+            $pyVer = $lines[1].ToString().Trim()
+            if (-not $resolvedExe) { continue }
+            if ($resolvedExe -match '[\\/]Microsoft[\\/]WindowsApps[\\/]') { continue }
+            if (Test-Path $resolvedExe) {
+                return [PSCustomObject]@{
+                    Exe = $resolvedExe
+                    Version = $pyVer
+                }
+            }
+        } catch {
+            continue
+        }
+    }
+    return $null
 }
 
 # 6. Optional Python AI Extras (only needed for cutout.py BiRefNet GPU & faster-whisper)
@@ -78,32 +134,54 @@ $venvPy = ".\.venv\Scripts\python.exe"
 if ((Test-Path $venvPy) -and (-not $Force)) {
     Write-Host "[OK] Existing RTX Python AI environment preserved (.venv; use -Force to refresh)." -ForegroundColor Green
 } else {
-    $pythonCmd = $null
-    if (Get-Command py -ErrorAction SilentlyContinue) {
-        $pythonCmd = "py -3.12"
-        try { & py -3.12 --version 2>$null | Out-Null } catch { $pythonCmd = "py -3" }
-    } elseif (Get-Command python -ErrorAction SilentlyContinue) {
-        $pythonCmd = "python"
-    }
-
-    if ($pythonCmd) {
-        Write-Host "[OK] Optional Python detected ($pythonCmd)." -ForegroundColor Green
-        $installPy = Read-Host "Install optional GPU AI tools (cutout.py BiRefNet & faster-whisper)? [y/N]"
+    $pyInfo = Resolve-RealPython
+    if (-not $pyInfo) {
+        Write-Host "[INFO] Real Python 3.10+ not found (Windows Store alias ignored). Core Rust + Remotion works 100% WITHOUT Python!" -ForegroundColor Cyan
+        Write-Host "       (Install Python 3.12 from python.org later only if you want GPU cutout.py or faster-whisper.)" -ForegroundColor Gray
+    } else {
+        Write-Host "[OK] Optional Python detected: $($pyInfo.Version) ($($pyInfo.Exe))." -ForegroundColor Green
+        if (-not $hasNvidiaGpu) {
+            Write-Host "[INFO] No NVIDIA GPU detected; optional AI tools are not required (press Enter to skip)." -ForegroundColor Cyan
+        }
+        $installPy = Read-Host "Install optional Python AI tools (cutout.py & faster-whisper)? [y/N]"
         if ($installPy -match "^[Yy]") {
-            if (-not (Test-Path ".venv")) {
-                Write-Host "Creating Python virtual environment (.venv)..." -ForegroundColor Cyan
-                Invoke-Expression "$pythonCmd -m venv .venv"
+            try {
+                if ((Test-Path ".venv") -and (-not (Test-Path $venvPy))) {
+                    Remove-Item -Recurse -Force ".venv"
+                }
+                if (-not (Test-Path $venvPy)) {
+                    Write-Host "Creating Python virtual environment (.venv)..." -ForegroundColor Cyan
+                    & $pyInfo.Exe -m venv .venv
+                    if (($LASTEXITCODE -ne 0) -or (-not (Test-Path $venvPy))) {
+                        throw "Failed to create Python virtual environment (.venv)."
+                    }
+                }
+                $prevEap = $ErrorActionPreference
+                $ErrorActionPreference = "Continue"
+                try {
+                    & $venvPy -m pip install --upgrade pip
+                    if ($hasNvidiaGpu) {
+                        & $venvPy -m pip install -r .\scripts\requirements.txt
+                    } else {
+                        & $venvPy -m pip install pillow pillow-heif numpy scipy librosa soundfile opencv-python-headless faster-whisper rembg onnxruntime
+                    }
+                    $pipExit = $LASTEXITCODE
+                } finally {
+                    $ErrorActionPreference = $prevEap
+                }
+                if ($pipExit -eq 0) {
+                    Write-Host "[OK] Optional Python AI environment ready." -ForegroundColor Green
+                } else {
+                    Write-Host "[WARN] Optional Python AI package install exited with code $pipExit (skipped cleanly)." -ForegroundColor Yellow
+                    Write-Host "       Core Recap Studio (Rust + Remotion) is unaffected and ready to use!" -ForegroundColor Cyan
+                }
+            } catch {
+                Write-Host "[WARN] Optional Python AI setup skipped due to error: $($_.Exception.Message)" -ForegroundColor Yellow
+                Write-Host "       Core Recap Studio (Rust + Remotion) is unaffected and ready to use!" -ForegroundColor Cyan
             }
-            $venvPip = ".\.venv\Scripts\pip.exe"
-            & $venvPy -m pip install --upgrade pip
-            & $venvPip install -r .\scripts\requirements.txt
-            Write-Host "[OK] Optional Python AI environment ready." -ForegroundColor Green
         } else {
             Write-Host "[INFO] Skipped optional Python AI install. Core Rust + Remotion pipeline works without Python!" -ForegroundColor Cyan
         }
-    } else {
-        Write-Host "[INFO] Python not found. Core Rust engine + Remotion works without Python!" -ForegroundColor Cyan
-        Write-Host "       (Install Python 3.12 later only if you want GPU cutout.py or faster-whisper.)" -ForegroundColor Gray
     }
 }
 

@@ -51,7 +51,7 @@ Function LaunchAfterInstall
     Exec '"$INSTDIR\bin\recap-studio.exe"'
     Goto DoneLaunch
   RunSetupThenGui:
-    ExecShell "open" "powershell.exe" `-ExecutionPolicy Bypass -NoExit -Command "Set-Location '$INSTDIR'; .\scripts\setup_windows.ps1; Start-Process '.\bin\recap-studio.exe'"`
+    ExecShell "open" "powershell.exe" `-ExecutionPolicy Bypass -NoExit -Command "Set-Location '$INSTDIR'; try { .\scripts\setup_windows.ps1 } catch { Write-Host ('[WARN] Setup error: ' + $$_.Exception.Message) -ForegroundColor Red }; if (Test-Path '.\video-engine\node_modules\remotion\package.json') { Start-Process '.\bin\recap-studio.exe' }"`
   DoneLaunch:
 FunctionEnd
 
