@@ -60,13 +60,17 @@ description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네�
 
 ---
 
-## Step 6: 스토리보드 설계 & `timeline.json` 작성
+## Step 6: 스토리보드 설계 & `timeline.json` (및 선택적 레벨 3 커스텀 TSX) 작성
 
-`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `10종 씬 타입: full-bleed / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid`, `7종 외곽 프레임`, `9종 서체 fontFamily / captionFontFamily: default | gowun-batang | gowun-dodum | nanum-pen | gaegu | noto-sans | black-han | jua | song-myung`)한 뒤 Rust 초고속 검증을 실행합니다(`npx tsc` 대비 수백 배 빠름):
+`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿 + 레벨 3 customTemplateId/customPalette`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `11종 씬 타입: full-bleed / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid / custom`, `7종 외곽 프레임`, `9종 서체`)합니다.
+레벨 3 맞춤 템플릿 요청 시 `video-engine/src/components/custom/<slug>.tsx` 작성 및 `./bin/recap-core generate-image --provider auto --transparent ...` 아트워크 생성을 함께 수행할 수 있습니다.
 
 ```bash
-# AI 추천 템플릿·비율 자동 초안 생성도 가능 (--template auto 또는 ID, --aspect auto 또는 16:9|9:16|4:5|1:1):
+# AI 추천 템플릿·비율 자동 초안 생성도 가능:
 ./bin/recap-core auto-timeline --force --template auto --aspect auto
+
+# 커스텀 TSX 린트 & registry.generated.ts 동기화:
+./bin/recap-core lint-custom --sync
 
 ./bin/recap-core validate
 # Windows: .\bin\recap-core.exe validate
@@ -74,16 +78,16 @@ description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네�
 
 ---
 
-## Step 7: 스틸 검증 → 최적화 렌더링 (`recap-core render`)
+## Step 7: 고속 Rust 검증(`verify`) → 최적화 렌더링 (`recap-core render`)
 
-1. **주요 씬 스틸 프레임 3~4장 렌더링 및 시각 검증**:
+1. **원스텝 Rust 고속 검증 (Lint + 증분 TSC + 캐시 번들 + 병렬 스틸 3장 + 픽셀 검사)**:
    ```bash
-   ./bin/recap-core render --mode still --sec 1.5 --out work/verify_open.png
-   ./bin/recap-core render --mode still --sec 15.0 --out work/verify_mid.png
-   ./bin/recap-core render --mode still --sec 35.0 --out work/verify_chorus.png
+   ./bin/recap-core verify --typecheck --stills 3 --json
+   # Windows: .\bin\recap-core.exe verify --typecheck --stills 3 --json
    ```
+   *(생성된 `work/verify/still_*.jpg` 를 `Read` / `view_file` 로 직접 확인하세요.)*
 2. **초고속 720p 드래프트 또는 Studio 프리뷰**:
-   - `--scale=0.6666666666666666` + 멀티코어 `--concurrency` + `ultrafast` 프리셋으로 레이아웃 잘림 없이 빠르게 확인:
+   - `--scale=0.6666666666666666` + 캐시 번들 + 멀티코어 `--concurrency` + `ultrafast` 프리셋으로 빠르게 확인:
      ```bash
      ./bin/recap-core render --mode draft --out out/draft_recap.mp4
      ```

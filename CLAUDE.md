@@ -5,16 +5,19 @@
 
 ---
 
-## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.3.0
+## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.4.0
 
 Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크톱 GUI 런처) 및 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 기본 사용합니다. (Python 스크립트 `scripts/*.py` 역시 `bin/recap-core` 가 있으면 자동으로 Rust 바이너리에 위임합니다.)
 
-- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — 에이전트(`claude`, `agy`, `codex`, `gemini`) 직접 선택 (`work/.agent_prompt.md` + 단일 ASCII 트리거 및 `auto-timeline` 자동 폴백), **나노 바나나 3 미리보기 포함 12종 템플릿 + 템플릿별 4종 비율(`16:9`/`9:16`/`4:5`/`1:1`) 개별 선택**, **장면별 9종 한글/영문 서체 변경 및 전체 적용**, Premiere 스타일 프로젝트 전환(`projects/`), 유튜브(`yt-dlp`) 다중 BGM 순서 지정, 공식 나노 바나나 3(`gemini-nano-banana-3`) 지원
+- `recap-core gui [--port 3456]`: 로컬 Rust HTTP + Byte-Range 스트리밍 스튜디오 웹 UI (`gui/` 내장) 실행 — **레벨 3 AI 자유 템플릿 창작(`create-custom-template`)**, **AI 이미지 스튜디오(Antigravity Pro Google 로그인 시 나노/네온 바나나 3 + 프리뷰 잠금 해제, Gemini API 키, OpenAI GPT Image 탭)**, **고속 Rust 검증(`POST /api/verify`)**, Premiere 스타일 프로젝트(`projects/`), 유튜브(`yt-dlp`) 다중 BGM
+- `recap-core verify [--typecheck] [--stills 3] [--auto-quarantine] [--json]`: **원스텝 Rust 고속 검증** (Rayon 병렬 TSX 정적 린트 + `registry.generated.ts` 동기화 + 스키마/파일 검증 + 증분 `tsc` & 깨진 TSX 자동 격리 + FNV-1a 캐시 `work/remotion-bundle/` + 병렬 스틸 3장 렌더링 + Rust 픽셀 휘도 검사)
+- `recap-core lint-custom [--sync] [--json]`: `video-engine/src/components/custom/*.tsx` 정적 Remotion 규칙 린트 및 `registry.generated.ts` 자동 생성
+- `recap-core generate-image --provider auto|antigravity|apikey|openai --prompt "..." --out ...`: AI 에이전트가 커스텀 템플릿용 투명 PNG 아트워크·스티커를 직접 생성할 때 호출
 - `recap-core auto-timeline [--force] [--target-sec SEC] [--template ID|auto] [--aspect 16:9|9:16|4:5|1:1]`: `work/media_manifest.json`, `work/audio_map.json`, `input/brief.md` 를 분석해 선택한(또는 AI 자동 추천된) 템플릿과 화면 비율에 맞는 `timeline.json` 생성
 - `recap-core analyze-audio --sync-public`: 다중 BGM 플레이리스트 지원 MP3/WAV/M4A/FLAC/OGG 디코딩 + STFT FFT 비트·에너지·구간 분석 + `timeline.bgmTracks` 자동 동기화
 - `recap-core index-media`: 멀티스레드(Rayon) + SIMD(Lanczos3) 이미지 리사이즈, EXIF 정렬, 동영상 키프레임 추출, 색감·밝기·채도·따뜻함 시각 무드(`brightness`/`saturation`/`warmth`) 분석, 4×3 Contact Sheet 생성
-- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마(12종 테마, 10종 씬 타입, 7종 액자 프레임, 9종 서체 `fontFamily`/`captionFontFamily`, `lookPreset`, `aspectRatio`, `bgmTracks`, `photoLayout`)와 모든 에셋 파일 존재 여부 검증
-- `recap-core render --mode draft|final|still|studio`: Windows에서도 `npx.cmd` 대신 `node` + `@remotion/cli/remotion-cli.js` 직접 실행 및 ANGLE 폴백 지원, `--scale=0.6666666666666666` 기반 720p 초고속 드래프트(`9:16` 시 `720×1280` 지원), RTX GPU 가속(`--nvenc`)
+- `recap-core validate`: `<2ms` 만에 `timeline.json` 스키마(12종 테마 + `customPalette`, 11종 씬 타입 `custom` 포함, 7종 액자 프레임, 9종 서체 `fontFamily`/`captionFontFamily`, `lookPreset`, `aspectRatio`, `bgmTracks`, `photoLayout`)와 모든 에셋 파일 존재 여부 검증
+- `recap-core render --mode draft|final|still|studio`: 캐시된 `work/remotion-bundle/` + `<5ms` `public/` 증분 동기화 기반 고속 렌더링(Windows `node` 직접 실행, `--scale=0.6666666666666666` 720p 드래프트, `--nvenc` 지원)
 
 > **로컬 GPU AI 옵션 (Python)**: 인물 누끼(`scripts/cutout.py`) 또는 Whisper 가사 추출(`--transcribe`)이 필요할 때만 Python `.venv` 를 사용합니다.
 
@@ -22,24 +25,24 @@ Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크
 
 ## 2. 폴더 구조 및 데이터 계약 (Folder Contract)
 
-1. `input/brief.md`: 주제, 타이틀, 날짜/장소, 테마 프리셋, 영상 템플릿(`auto` 또는 12종 ID), 화면 비율(`16:9` | `9:16` | `4:5` | `1:1`), 목표 영상 길이(`targetDurationSec` — BGM보다 짧게 설정 가능), 현장음 처리(`audioMode`), 자막 문구, 필수 포함 장면.
+1. `input/brief.md`: 주제, 타이틀, 날짜/장소, 테마 프리셋, 영상 템플릿(`auto`, 12종 ID, 또는 커스텀 슬러그), 화면 비율(`16:9` | `9:16` | `4:5` | `1:1`), 목표 영상 길이(`targetDurationSec` — BGM보다 짧게 설정 가능), 현장음 처리(`audioMode`), 자막 문구, 필수 포함 장면.
 2. `input/media/`: 사용자가 넣은 원본 사진(`.jpg`, `.png`, `.webp`, `.heic`) 및 동영상(`.mp4`, `.mov`, `.mkv`, `.webm`).
 3. `input/bgm/`: 배경음악(`.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, 유튜브 `yt-dlp` 추출곡 포함) 및 선택적 가사 파일(`.lrc`).
-4. `projects/`: Premiere 스타일 멀티 프로젝트 작업공간 보관 폴더.
+4. `projects/` & `custom_templates/`: Premiere 스타일 프로젝트 저장소 및 레벨 3 AI 커스텀 템플릿 보관함(`preview.jpg`, `manifest.json`, `components/*.tsx`, `timeline.template.json`).
 5. `work/` *(자동 생성)*:
    - `work/audio_map.json`: BPM, 비트 타임스탬프(`beatsSec`), 4비트 마디(`downbeatsSec`), `tracks` 목록, 곡 구간(`intro`/`verse`/`pre-chorus`/`chorus`/`bridge`/`outro`).
    - `work/media_manifest.json`: EXIF 시간순 정렬, `dayIndex`(`Day 1`, `Day 2`...), 초점(`focusX`, `focusY`), 시각 무드(`brightness`, `saturation`, `warmth`), 해상도/길이 정보.
-   - `work/sheets/sheet_*.jpg`: 4×3 라벨링된 연락처 시트(Contact Sheet). 에이전트는 이 이미지를 직접 읽어 장면을 이해합니다(외부 비전 API 키 불필요).
-6. `video-engine/public/`: Remotion `staticFile()`이 직접 접근하는 정규화된 에셋 (`media/`, `cutouts/`, `bgm/`).
-7. `video-engine/src/data/timeline.json`: **최종 영상 설계도**. `templateId`, `aspectRatio`, `lookPreset`, `theme`, `width`, `height`, `fontFamily`, `captionFontFamily`, 다중 사진 씬(`postcard`, `polaroid-stack`, `magazine-grid`, `collage-grid`, `notebook-outro`)은 `recap-core validate` 를 반드시 통과해야 합니다.
+   - `work/sheets/sheet_*.jpg`, `work/remotion-bundle/`, `work/verify/`: Contact Sheet, FNV-1a Remotion 번들 캐시, 스틸 검증 프레임.
+6. `video-engine/public/`: Remotion `staticFile()`이 직접 접근하는 정규화된 에셋 (`media/`, `cutouts/`, `bgm/`, `custom_assets/`).
+7. `video-engine/src/data/timeline.json` & `video-engine/src/components/custom/<slug>.tsx`: **최종 영상 설계도 및 레벨 3 AI 커스텀 TSX 컴포넌트** (`customPalette`, `customComponent`, `customAssets`, `customConfig` 지원). 다중 사진 씬은 반드시 `"photoLayout": "spread"` 를 사용하며 `recap-core validate` / `verify` 를 통과해야 합니다.
 8. `out/`: 기본 렌더링 MP4 출력 폴더 (GUI 저장 바에서 변경 가능).
 
 ---
 
-## 3. 12가지 유튜브 스타일 템플릿 (`templateId`) & 4가지 화면 비율 (`aspectRatio`)
+## 3. 12가지 유튜브 스타일 템플릿 (`templateId`) + 레벨 3 커스텀 & 4가지 화면 비율 (`aspectRatio`)
 
 - **화면 비율**: `16:9` (`1920×1080` PC·유튜브 가로), `9:16` (`1080×1920` 유튜브 쇼츠·인스타 릴스 세로), `4:5` (`1080×1350` 인스타 피드), `1:1` (`1080×1080` 정방형)
-- **씬 타입 (10종)**: `single`, `split`, `postcard`, `polaroid-stack`, `cutout-hero`, `notebook-outro`, `film-strip`, `magazine-grid`, `kinetic-title`, `collage-grid`
+- **씬 타입 (11종)**: `single`, `split`, `postcard`, `polaroid-stack`, `cutout-hero`, `notebook-outro`, `film-strip`, `magazine-grid`, `kinetic-title`, `collage-grid`, `custom`
 - **액자 프레임 (7종)**: `none`, `cream`, `navy`, `tilted-cream`, `cinema`, `filmstrip`, `minimal-white`
 - **색보정 룩 (`lookPreset`)**: `clean`, `cinema-grade`, `vintage-35mm`, `bright-airy`, `moody-night`, `pastel-film`
 - **한글/영문 서체 (`fontFamily` / `captionFontFamily`, 9종)**: `default`, `gowun-batang`, `gowun-dodum`, `nanum-pen`, `gaegu`, `noto-sans`, `black-han`, `jua`, `song-myung`

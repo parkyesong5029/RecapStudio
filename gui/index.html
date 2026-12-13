@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.3 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v2.4 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Gaegu:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Song+Myung&display=swap" />
   <link rel="stylesheet" href="/styles.css" />
@@ -18,7 +18,7 @@
           <div class="brand-meta">
             <div class="brand-title-row">
               <span class="brand-title">Recap Studio</span>
-              <span class="brand-ver">v2.3</span>
+              <span class="brand-ver">v2.4</span>
             </div>
             <span class="brand-path" id="workspacePath" title="작업 폴더 경로">로딩 중...</span>
           </div>
@@ -320,16 +320,16 @@
         <div class="center-header">
           <div class="center-tabs" role="tablist" aria-label="스튜디오 작업 화면">
             <button class="center-tab active" data-center-tab="preview" role="tab" aria-selected="true">미리보기</button>
-            <button class="center-tab" data-center-tab="templates" role="tab" aria-selected="false">템플릿 12종 <span class="tab-badge-new">NEW</span></button>
+            <button class="center-tab" data-center-tab="templates" role="tab" aria-selected="false">템플릿 12종+AI <span class="tab-badge-new">NEW</span></button>
             <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false">장면 편집 & 사진표</button>
-            <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false">나노 바나나 3 스튜디오</button>
+            <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false">AI 이미지 스튜디오</button>
           </div>
           <div class="center-meta">
             <span class="hw-badge" id="hwBadge">환경 확인 중</span>
           </div>
         </div>
 
-        <!-- Center Tab: 12 YouTube-Inspired Templates & AI Recommendation -->
+        <!-- Center Tab: 12 YouTube-Inspired Templates & Level-3 AI Autonomous Creator -->
         <div class="center-section" id="centerTab-templates">
           <div class="templates-wrap">
             <div class="tpl-ai-banner">
@@ -349,9 +349,34 @@
               <div class="tpl-top-recs" id="tplTopRecommendations"></div>
             </div>
 
+            <!-- Level 3: AI Autonomous Custom Template Creator -->
+            <div class="level3-creator-card" id="level3CreatorCard">
+              <div class="level3-head">
+                <div class="level3-title-row">
+                  <span class="level3-badge">레벨 3 · AI 자율 창작</span>
+                  <strong>AI 자율 커스텀 템플릿 만들기</strong>
+                  <span class="muted-note" style="margin:0;">원하는 분위기를 적으면 AI가 전용 Remotion TSX 씬·색상 팔레트·아트워크를 직접 코딩하고 Rust 검증기(스틸 3장)로 검증해 저장합니다.</span>
+                </div>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnSaveCurAsCustomTpl" title="현재 편집 중인 장면 구성을 내 커스텀 템플릿으로 보관">💾 현재 구성 템플릿 보관</button>
+              </div>
+              <div class="level3-inputs">
+                <input type="text" id="customTplName" class="level3-name-input" placeholder="템플릿 이름 (예: 노을 바다 필름, 네온 청춘 브이로그)" />
+                <textarea id="customTplPrompt" class="level3-prompt-input" rows="2" placeholder="원하는 스타일을 자유롭게 설명하세요 (예: 코닥 35mm 필름 레일과 따뜻한 살구색 빛번짐, 손글씨 자막, 리듬감 있는 컷 전환으로 수련회 하이라이트 템플릿을 창작해줘)"></textarea>
+              </div>
+              <div class="level3-foot">
+                <div class="level3-checks">
+                  <label class="toggle-inline"><input type="checkbox" id="chkCustomAutonomous" checked /><span>색감·속도·연출 AI 자율 결정</span></label>
+                  <label class="toggle-inline"><input type="checkbox" id="chkCustomGenArt" checked /><span>맞춤 일러스트·스티커 자동 생성</span></label>
+                  <label class="toggle-inline"><input type="checkbox" id="chkCustomAutoSave" checked /><span>완성 후 보관함에 자동 저장</span></label>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btnCreateCustomTemplate">✨ AI 맞춤 템플릿 창작 시작</button>
+              </div>
+            </div>
+
             <div class="tpl-toolbar-row">
               <div class="tpl-filter-bar" id="tplFilterBar">
                 <button type="button" class="chip-btn active" data-tpl-cat="all">전체 (12)</button>
+                <button type="button" class="chip-btn" data-tpl-cat="custom">✨ 내 커스텀 (<span id="customTplCountBadge">0</span>)</button>
                 <button type="button" class="chip-btn" data-tpl-cat="travel">여행·브이로그</button>
                 <button type="button" class="chip-btn" data-tpl-cat="cinema">시네마·필름</button>
                 <button type="button" class="chip-btn" data-tpl-cat="reels">릴스·쇼츠</button>
@@ -365,6 +390,14 @@
                 <button type="button" class="aspect-mini-btn" data-aspect-val="4:5">4:5 인스타</button>
                 <button type="button" class="aspect-mini-btn" data-aspect-val="1:1">1:1 정방</button>
               </div>
+            </div>
+
+            <div class="custom-tpl-section" id="customTemplatesSection" hidden>
+              <div class="custom-tpl-section-head">
+                <span class="section-mini-title" style="margin:0;">내 AI 커스텀 템플릿 보관함 (<span id="customTplSectionCount">0</span>)</span>
+                <span class="muted-note" style="margin:0;">AI가 창작한 전용 씬·팔레트 · 4종 화면 비율 전환 지원</span>
+              </div>
+              <div class="tpl-grid" id="customTemplateGrid"></div>
             </div>
 
             <div class="tpl-grid" id="templateGalleryGrid"></div>
@@ -447,12 +480,14 @@
               <button type="button" class="btn btn-ghost btn-xs" id="btnNextScene" title="다음 장면">▶</button>
               <span class="sb-total-dur" id="sbStatsText">0.0초</span>
               <button type="button" class="btn btn-ghost btn-xs" id="btnFitDuration" title="기본 정보에 적은 목표 영상 길이에 맞춰 모든 장면 시간 자동 비례 조정">목표 길이 맞춤</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnFastVerify" title="Rust 린트 + 타입체크 + 캐시 번들 + 스틸 3장 병렬 고속 검증">⚡ 고속 Rust 검증</button>
               <button type="button" class="btn btn-primary btn-xs" id="btnSaveTimeline">저장 & 검증</button>
             </div>
           </div>
 
           <div class="scene-pills-strip" id="scenePillsStrip"></div>
           <div class="validation-banner" id="validationBanner" hidden></div>
+          <div class="fast-verify-bar" id="fastVerifyResultBar" hidden></div>
 
           <!-- Single-Scene Visual Preview + Dedicated Property Inspector -->
           <div class="storyboard-editor-wrap" id="sbTimelineView">
@@ -501,17 +536,18 @@
           </div>
         </div>
 
-        <!-- Center Tab 3: Nano Banana 3 Studio (Antigravity Pro Google Login OR API Key) -->
+        <!-- Center Tab 3: AI Image Studio (Antigravity Pro / Gemini API / OpenAI GPT Image) -->
         <div class="center-section" id="centerTab-nanobanana">
           <div class="nb-container">
             <div class="nb-header-card">
               <div>
-                <h3>나노 바나나 3 (네온 바나나 3) 이미지 스튜디오</h3>
-                <p>Antigravity Pro 이상 계정을 Google 로그인으로 연결하거나 Gemini API 키로 최신 나노 바나나 3 이미지를 직접 생성해 영상에 넣습니다.</p>
+                <h3>AI 이미지 스튜디오 (나노 바나나 3 · 네온 바나나 3 · GPT Image)</h3>
+                <p>Antigravity Pro Google 로그인, Gemini API 키(프리뷰/네온 바나나 3 포함), 또는 OpenAI GPT Image API 중 원하는 모델로 고품질 장면·투명 스티커를 생성합니다.</p>
               </div>
-              <div class="nb-auth-mode-switch" role="group" aria-label="나노 바나나 연결 방식">
+              <div class="nb-auth-mode-switch" role="group" aria-label="이미지 AI 연결 방식">
                 <button type="button" class="subtab-pill active" data-nb-auth="antigravity">안티그래비티 Pro 구글 계정</button>
-                <button type="button" class="subtab-pill" data-nb-auth="apikey">Gemini API 키 연결</button>
+                <button type="button" class="subtab-pill" data-nb-auth="apikey">Gemini API 키</button>
+                <button type="button" class="subtab-pill" data-nb-auth="openai">GPT Image (OpenAI)</button>
               </div>
             </div>
 
@@ -521,7 +557,7 @@
                 <span class="agent-dot" id="agyAuthDot"></span>
                 <div>
                   <div class="nb-auth-title" id="agyAuthTitle">안티그래비티 CLI 연결 확인 중...</div>
-                  <div class="muted-note" id="agyAuthSub">Antigravity Pro 이상 구독 계정이 Google 로그인되어 있으면 API 키 없이 공식 나노 바나나 3(네온 바나나 3)가 동작합니다.</div>
+                  <div class="muted-note" id="agyAuthSub">Antigravity Pro 이상 계정에 Google 로그인하면 아래 모델 드롭다운에서 나노 바나나 3 / 네온 바나나 3 / 프리뷰를 모두 선택해 사용할 수 있습니다.</div>
                 </div>
               </div>
               <div class="nb-auth-btns">
@@ -531,7 +567,7 @@
               </div>
             </div>
 
-            <!-- API Key Box -->
+            <!-- Gemini API Key Box -->
             <div class="nb-settings-drawer" id="nbApiKeyDrawer" hidden>
               <div class="form-row-align">
                 <div class="form-group flex-1">
@@ -542,6 +578,19 @@
                 <button class="btn btn-ghost btn-sm" id="btnClearApiKey">삭제</button>
               </div>
               <div class="muted-note" id="apiKeyStatusText">저장된 API 키 확인 중...</div>
+            </div>
+
+            <!-- OpenAI GPT Image API Key Box -->
+            <div class="nb-settings-drawer" id="nbOpenaiKeyDrawer" hidden>
+              <div class="form-row-align">
+                <div class="form-group flex-1">
+                  <label for="openaiApiKeyInput">OpenAI API Key — GPT Image (내 PC에만 안전하게 저장됨)</label>
+                  <input type="password" id="openaiApiKeyInput" placeholder="sk-... (미입력 시 기존 키 또는 OPENAI_API_KEY 사용)" />
+                </div>
+                <button class="btn btn-secondary btn-sm" id="btnSaveOpenaiKey">키 저장</button>
+                <button class="btn btn-ghost btn-sm" id="btnClearOpenaiKey">삭제</button>
+              </div>
+              <div class="muted-note" id="openaiKeyStatusText">저장된 OpenAI API 키 확인 중...</div>
             </div>
 
             <div class="nb-controls">
@@ -559,12 +608,14 @@
 
               <div class="nb-options-row-4">
                 <div class="form-group" id="nbModelGroup">
-                  <label for="nbModel">모델 (나노 바나나 3)</label>
+                  <label for="nbModel" id="nbModelLabel">모델 선택 (잠금 없음)</label>
                   <select id="nbModel">
-                    <option value="gemini-nano-banana-3">나노 바나나 3 / 네온 바나나 3 (공식)</option>
-                    <option value="gemini-nano-banana-2.1">나노 바나나 2.1 (고효율)</option>
-                    <option value="gemini-3-pro-image">나노 바나나 Pro (고화질 정밀)</option>
-                    <option value="gemini-3.1-flash-lite-image">나노 바나나 Lite (초고속)</option>
+                    <option value="gemini-nano-banana-3">나노 바나나 3 (gemini-nano-banana-3)</option>
+                    <option value="gemini-neon-banana-3">네온 바나나 3 (gemini-neon-banana-3)</option>
+                    <option value="gemini-3.1-flash-image-preview">나노 바나나 3 프리뷰 (3.1 Flash Preview)</option>
+                    <option value="gemini-3-pro-image">Gemini 3 Pro Image (정밀 고화질)</option>
+                    <option value="gemini-nano-banana-2.1">나노 바나나 2.1 (경량 고효율)</option>
+                    <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image (고속 프리뷰)</option>
                   </select>
                 </div>
                 <div class="form-group">
@@ -603,7 +654,7 @@
             </div>
 
             <div class="nb-gallery-wrap">
-              <div class="section-mini-title">생성된 나노 바나나 3 이미지 & 스티커 목록</div>
+              <div class="section-mini-title">생성된 AI 이미지 & 스티커 목록 (나노/네온 바나나 · GPT Image)</div>
               <div class="nb-gallery" id="nbGallery"></div>
             </div>
           </div>
@@ -657,7 +708,7 @@
         </div>
 
         <div class="console-log" id="consoleLog" aria-live="polite">
-          <div class="log-line info">Recap Studio v2.3 준비 완료! 왼쪽에서 사진·음악을 넣은 뒤 12종 템플릿과 비율(16:9 / 9:16 / 4:5 / 1:1)을 골라 자동 제작을 시작하세요.</div>
+          <div class="log-line info">Recap Studio v2.4 준비 완료! 왼쪽에서 사진·음악을 넣은 뒤 12종 프리셋 + 레벨 3 AI 자유 템플릿과 비율(16:9 / 9:16 / 4:5 / 1:1)로 자동 제작을 시작하세요.</div>
         </div>
 
         <!-- Friendly Non-Technical Checkboxes + Composer -->

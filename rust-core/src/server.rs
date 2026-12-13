@@ -16,6 +16,10 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::audio::run_analyze_playlist;
 use crate::auto_timeline::run_auto_timeline;
+use crate::custom_templates::{
+    apply_custom_template, delete_custom_template, list_custom_templates, sanitize_slug,
+    save_current_as_custom_template, sync_custom_registry,
+};
 use crate::templates::{
     aspect_dimensions, find_template, recommend_templates, TEMPLATE_CATALOG,
 };
@@ -126,6 +130,10 @@ impl JobState {
 pub(crate) struct StudioSettings {
     #[serde(default)]
     gemini_api_key: String,
+    #[serde(default)]
+    openai_api_key: String,
+    #[serde(default = "default_openai_image_model")]
+    openai_image_model: String,
     #[serde(default = "default_nb_model")]
     default_model: String,
     #[serde(default)]
@@ -154,6 +162,8 @@ impl Default for StudioSettings {
     fn default() -> Self {
         Self {
             gemini_api_key: String::new(),
+            openai_api_key: String::new(),
+            openai_image_model: default_openai_image_model(),
             default_model: default_nb_model(),
             custom_agent_template: String::new(),
             preferred_agent: default_preferred_agent(),
@@ -171,6 +181,10 @@ impl Default for StudioSettings {
 
 fn default_nb_model() -> String {
     "gemini-nano-banana-3".to_string()
+}
+
+fn default_openai_image_model() -> String {
+    "gpt-image-2.5-sunburst".to_string()
 }
 
 fn default_preferred_agent() -> String {
@@ -257,6 +271,9 @@ struct BriefPatch {
 struct SettingsPatch {
     gemini_api_key: Option<String>,
     clear_api_key: Option<bool>,
+    openai_api_key: Option<String>,
+    clear_openai_api_key: Option<bool>,
+    openai_image_model: Option<String>,
     default_model: Option<String>,
     custom_agent_template: Option<String>,
     preferred_agent: Option<String>,
@@ -279,6 +296,10 @@ struct AgentPromptOptions {
     target_duration_sec: Option<f64>,
     template_id: Option<String>,
     aspect_ratio: Option<String>,
+    custom_name: Option<String>,
+    custom_autonomous: Option<bool>,
+    custom_gen_art: Option<bool>,
+    custom_auto_save: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -305,6 +326,7 @@ struct NanoBananaRequest {
     transparent: Option<bool>,
     target: Option<String>,
     auth_mode: Option<String>,
+    provider: Option<String>,
     api_key: Option<String>,
 }
 
@@ -356,7 +378,7 @@ struct SharedCtx {
     shutdown: Arc<AtomicBool>,
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -434,7 +456,7 @@ fn bytes_resp(status: u16, content_type: &str, data: &[u8]) -> Response<Cursor<V
         .with_header(header("Content-Type", content_type))
 }
 
-fn sanitize_filename(raw: &str) -> Option<String> {
+pub(crate) fn sanitize_filename(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
         return None;
@@ -516,6 +538,8 @@ fn resolve_cli(name: &str) -> Option<CliLocation> {
             let lb = PathBuf::from(&local);
             search_dirs.push(lb.join("Antigravity"));
             search_dirs.push(lb.join("Antigravity/bin"));
+            search_dirs.push(lb.join("agy"));
+            search_dirs.push(lb.join("agy/bin"));
             search_dirs.push(lb.join("Programs/Antigravity"));
             search_dirs.push(lb.join("Programs/Antigravity/bin"));
             search_dirs.push(lb.join("Programs/claude"));
@@ -533,11 +557,16 @@ fn resolve_cli(name: &str) -> Option<CliLocation> {
             search_dirs.push(pb.join(".claude/bin"));
             search_dirs.push(pb.join(".claude/local"));
             search_dirs.push(pb.join(".antigravity/bin"));
+            search_dirs.push(pb.join(".gemini/antigravity/bin"));
+            search_dirs.push(pb.join(".gemini/antigravity-cli/bin"));
         }
     } else if let Ok(home) = std::env::var("HOME") {
         let hb = PathBuf::from(&home);
         search_dirs.push(hb.join(".local/bin"));
         search_dirs.push(hb.join(".npm-global/bin"));
+        search_dirs.push(hb.join(".antigravity/bin"));
+        search_dirs.push(hb.join(".gemini/antigravity/bin"));
+        search_dirs.push(hb.join(".gemini/antigravity-cli/bin"));
     }
 
     let exts: &[&str] = if cfg!(windows) {
@@ -713,7 +742,7 @@ pub(crate) fn load_settings(root: &Path) -> StudioSettings {
     StudioSettings::default()
 }
 
-fn save_settings(root: &Path, settings: &StudioSettings) -> Result<()> {
+pub(crate) fn save_settings(root: &Path, settings: &StudioSettings) -> Result<()> {
     let path = root.join("work/.studio_settings.json");
     if let Some(p) = path.parent() {
         fs::create_dir_all(p)?;
@@ -788,7 +817,7 @@ fn normalize_theme_name(v: &str) -> Option<&'static str> {
     ALL_THEMES.iter().copied().find(|t| lo.contains(t))
 }
 
-fn normalize_aspect_choice(v: &str) -> String {
+pub(crate) fn normalize_aspect_choice(v: &str) -> String {
     let t = v.split('(').next().unwrap_or(v).trim().trim_matches('`');
     for opt in ["9:16", "4:5", "1:1", "16:9"] {
         if t.contains(opt) {
@@ -905,7 +934,7 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
     b
 }
 
-fn serialize_brief(b: &BriefData) -> String {
+pub(crate) fn serialize_brief(b: &BriefData) -> String {
     let key_scenes_formatted = if b.key_scenes.trim().is_empty() {
         "  - (핵심 장면 메모를 입력하세요)".to_string()
     } else {
@@ -1673,6 +1702,124 @@ fn compose_agent_prompt(
     )
 }
 
+fn compose_level3_template_prompt(
+    root: &Path,
+    user_prompt: &str,
+    options: Option<&AgentPromptOptions>,
+) -> String {
+    let settings = load_settings(root);
+    let brief = parse_brief(root);
+    let target_sec = options
+        .and_then(|o| o.target_duration_sec)
+        .or(brief.target_duration_sec)
+        .or(settings.target_duration_sec);
+
+    let req_aspect = options
+        .and_then(|o| o.aspect_ratio.as_deref())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if !brief.aspect_ratio.trim().is_empty() {
+                brief.aspect_ratio.trim()
+            } else {
+                settings.aspect_ratio.trim()
+            }
+        });
+    let resolved_aspect = if req_aspect.is_empty() || req_aspect == "auto" {
+        "16:9".to_string()
+    } else {
+        req_aspect.to_string()
+    };
+    let (aspect_str, vid_w, vid_h) = aspect_dimensions(&resolved_aspect);
+
+    let custom_name = options
+        .and_then(|o| o.custom_name.as_deref())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("AI 맞춤 테마");
+    let raw_slug = sanitize_slug(custom_name);
+    let slug = if raw_slug.is_empty() || raw_slug == "custom_scene" {
+        format!("custom_{}", now_ms() % 1_000_000)
+    } else {
+        raw_slug
+    };
+    let autonomous = options.and_then(|o| o.custom_autonomous).unwrap_or(true);
+    let gen_art = options.and_then(|o| o.custom_gen_art).unwrap_or(true);
+
+    let mut rules = vec![
+        "목표: 기존 프리셋을 단순히 고르는 대신, 사용자 프롬프트와 사진/BGM(`input/brief.md`, `work/media_manifest.json`, `work/audio_map.json`, `work/sheets/`)을 분석해 완전히 새로운 **레벨 3 AI 커스텀 템플릿**을 창작하세요.".to_string(),
+        format!(
+            "새 커스텀 템플릿 메타: 이름 `{}`, 슬러그 ID `{}` (컴포넌트 파일: `video-engine/src/components/custom/{}.tsx`).",
+            custom_name, slug, slug
+        ),
+        format!(
+            "화면 비율 및 캔버스(필수): `aspectRatio`: \"{}\", `width`: {}, `height`: {}. 레이아웃은 {}x{} 캔버스에 맞춰 반응형(useVideoConfig width/height 비율 기반)으로 설계해 16:9, 9:16, 4:5, 1:1 모든 비율로 전환해도 어긋나지 않게 작성하세요.",
+            aspect_str, vid_w, vid_h, vid_w, vid_h
+        ),
+        format!(
+            "커스텀 Remotion TSX 컴포넌트 규칙(`video-engine/src/components/custom/{}.tsx`):
+  1) Props 타입 `CustomSceneProps` from `./types` 를 구현하고 `export const {}` 또는 `export default` 로 내보내세요.
+  2) `import {{ MediaView }} from '../MediaView';` (`<MediaView item={{media}} sceneDurationFrames={{sceneDurationFrames}} palette={{palette}} />`) 와 `import {{ FONT_SANS, FONT_SERIF, useSceneFonts }} from '../../utils/fonts';` (`const {{ resolveTitleFont, resolveCaptionFont }} = useSceneFonts();` → `resolveTitleFont(FONT_SERIF)`, `resolveCaptionFont(FONT_SANS)`) 를 사용하세요.
+  3) 절대 금지: `window`, `document`, `fetch(`, `XMLHttpRequest`, `setTimeout`, `setInterval`, `requestAnimationFrame`, `Math.random()`, `Date.now()`, `@import`, `<style>`, CSS `transition`/`animation` 사용 금지 (Rust 정적 린터가 즉시 차단함).
+  4) 모든 모션과 시드 난수는 `useCurrentFrame()`, `useVideoConfig()`, `interpolate()`, `spring()`, `random('seed')` 만 사용하세요.
+  5) `scene.media`, `scene.caption?.text`, `scene.customAssets`, `scene.customConfig`, `palette` 를 적극 활용해 독창적인 시각 연출(필름 프레임, 네온 HUD, 엽서 아치, 매거진 타이포, 플로팅 데코 등)을 구현하세요.",
+            slug, slug
+        ),
+        format!(
+            "맞춤 색상 팔레트 (`timeline.json` 루트 `customPalette`): `primary`, `secondary`, `accent`, `cream`, `navy`, `textDark`, `textLight`, `warmGlow` HEX 색상을 작품 분위기에 맞게 직접 조색하고(선택: `sparkleColors`, `waveColors`, `barColors`, `airmailColors`), 루트에 `\"customTemplateId\": \"{}\"`, `\"customStylePrompt\": \"{}\"` 를 기록하세요.",
+            slug,
+            user_prompt.trim().replace('"', "'")
+        ),
+        format!(
+            "씬 배치 규칙: `timeline.json` 씬 중 핵심 장면들에 `\"type\": \"custom\", \"customComponent\": \"{}\"` 를 적용하고(원하면 `single`/`split`/`postcard`/`film-strip` 등도 조화롭게 혼합 가능), 다중 사진 씬에는 반드시 `\"photoLayout\": \"spread\"` 를 지정하세요. 모든 `src`는 `work/media_manifest.json` 및 `work/audio_map.json` 의 `publicSrc`만 사용하세요.",
+            slug
+        ),
+    ];
+
+    if autonomous {
+        rules.push("자율 아트 디렉션 활성: 분위기·색감·속도감·전환 효과·자막 서체(fontPair)까지 사진과 음악 분석에 맞춰 스스로 최적화하세요.".to_string());
+    }
+    if gen_art {
+        rules.push(format!(
+            "배경/스티커 아트워크 생성 가능: 맞춤 투명 PNG 일러스트나 장식 소스가 필요하면 CLI 로 `recap-core generate-image --provider auto --transparent --aspect {} --prompt \"...\" --out video-engine/public/cutouts/{}_decor.png` 를 호출해 `cutouts/{}_decor.png` 를 생성하고 `customAssets` 나 `cutout-hero` 로 배치할 수 있습니다.",
+            aspect_str, slug, slug
+        ));
+    }
+    if let Some(sec) = target_sec {
+        if sec >= 5.0 {
+            rules.push(format!(
+                "목표 영상 길이: 모든 씬 durationSec 의 합계가 약 {:.0}초가 되도록 구성하고 `bgm.fadeOutSec` 로 자연스럽게 페이드아웃하세요.",
+                sec
+            ));
+        }
+    }
+    if let Some(opts) = options {
+        if opts.beat_sync.unwrap_or(true) {
+            rules.push("work/audio_map.json 의 박자(beatsSec)에 맞춰 컷 길이와 전환 타이밍을 조율하세요.".to_string());
+        }
+        if opts.auto_captions.unwrap_or(true) {
+            rules.push("장면 분위기에 어울리는 1~2줄 감성 한국어 자막(caption.text)과 오프닝/엔딩 문구를 작성하세요.".to_string());
+        }
+        if let Some(pace) = opts.pace.as_deref() {
+            match pace {
+                "calm" => rules.push("전반적인 템포를 차분하고 여유롭게(평균 3.5~5초) 구성하세요.".to_string()),
+                "energetic" => rules.push("전반적인 템포를 빠르고 경쾌하게(평균 1.8~3초) 구성하세요.".to_string()),
+                _ => {}
+            }
+        }
+    }
+
+    rules.push(format!(
+        "작성 완료 후 `recap-core verify --typecheck --stills 3 --json` 을 실행해 린트·TSX 레지스트리 등록(`registry.generated.ts`)·TypeScript 타입체크·스틸 렌더링을 검증하고, 오류가 0일 때 마무리하세요."
+    ));
+
+    format!(
+        "[레벨 3 AI 자율 템플릿 창작 요청]\n{}\n\n[스튜디오 커스텀 템플릿 제작 지침]\n- {}",
+        user_prompt.trim(),
+        rules.join("\n- ")
+    )
+}
+
 fn preflight_timeline_bgm_sync(root: &Path) {
     let pub_bgm_dir = root.join("video-engine/public/bgm");
     let tl_path = root.join("video-engine/src/data/timeline.json");
@@ -1903,21 +2050,61 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 configure_no_window(&mut c);
                 push_normal(&mut steps, "인물 배경 제거(누끼)", c);
             }
-            "agent" => {
+            "agent" | "create-custom-template" => {
+                let is_l3 = req.action == "create-custom-template";
                 let raw_prompt = req.prompt.as_deref().unwrap_or("").trim();
-                if raw_prompt.is_empty() {
+                if raw_prompt.is_empty() && !is_l3 {
                     anyhow::bail!("AI에게 요청할 내용이 비어 있습니다.");
                 }
-                let full_prompt = compose_agent_prompt(&ctx.root, raw_prompt, req.options.as_ref());
-                let (c, display_cmd) = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
-                steps.push(JobStep {
-                    name: "AI 에이전트 영상 연출".into(),
-                    cmd: c,
-                    kind: StepKind::AgentDirecting {
-                        fallback_auto_timeline: false,
-                        display_cmd,
-                    },
-                });
+                if is_l3 {
+                    let has_raw_media = !list_dir_files(&ctx.root.join("input/media")).is_empty();
+                    let has_pub_media = !list_dir_files(&ctx.root.join("video-engine/public/media")).is_empty();
+                    if has_raw_media && (!has_pub_media || !ctx.root.join("work/media_manifest.json").is_file()) {
+                        push_normal(&mut steps, "1/4 사진·영상 소재 정리", self_step(vec!["index-media".into()]));
+                    }
+                    if !list_dir_files(&ctx.root.join("input/bgm")).is_empty()
+                        && !ctx.root.join("work/audio_map.json").is_file()
+                    {
+                        push_normal(&mut steps, "2/4 배경음악 박자 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
+                    }
+                    let effective_prompt = if raw_prompt.is_empty() {
+                        "업로드된 사진과 BGM 분위기를 분석해 완전히 새로운 맞춤형 템플릿을 창작해주세요."
+                    } else {
+                        raw_prompt
+                    };
+                    let full_prompt = compose_level3_template_prompt(&ctx.root, effective_prompt, req.options.as_ref());
+                    let (c, display_cmd) = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
+                    steps.push(JobStep {
+                        name: "3/4 레벨 3 AI 자유 템플릿 창작".into(),
+                        cmd: c,
+                        kind: StepKind::AgentDirecting {
+                            fallback_auto_timeline: false,
+                            display_cmd,
+                        },
+                    });
+                    push_normal(
+                        &mut steps,
+                        "4/4 커스텀 TSX 검증 & 스틸 확인 (Rust)",
+                        self_step(vec![
+                            "verify".into(),
+                            "--typecheck".into(),
+                            "--stills".into(),
+                            "3".into(),
+                            "--auto-quarantine".into(),
+                        ]),
+                    );
+                } else {
+                    let full_prompt = compose_agent_prompt(&ctx.root, raw_prompt, req.options.as_ref());
+                    let (c, display_cmd) = make_agent_command(&ctx.root, &agent_id, &full_prompt, &custom_tpl, auto_approve)?;
+                    steps.push(JobStep {
+                        name: "AI 에이전트 영상 연출".into(),
+                        cmd: c,
+                        kind: StepKind::AgentDirecting {
+                            fallback_auto_timeline: false,
+                            display_cmd,
+                        },
+                    });
+                }
             }
             "full-pipeline" => {
                 if list_dir_files(&ctx.root.join("input/media")).is_empty() {
@@ -2008,6 +2195,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                             }
                         }
                         StepKind::AgentDirecting { fallback_auto_timeline, .. } => {
+                            let _ = sync_custom_registry(&ctx.root);
                             preflight_timeline_bgm_sync(&ctx.root);
                             let val_res = validate_report(&ctx.root, &tl_path);
                             let after_mtime = fs::metadata(&tl_path).and_then(|m| m.modified()).ok();
@@ -2088,6 +2276,41 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
         }
     }
 
+    if final_status == "succeeded" && req.action == "create-custom-template" {
+        let auto_save = req
+            .options
+            .as_ref()
+            .and_then(|o| o.custom_auto_save)
+            .unwrap_or(true);
+        if auto_save {
+            let name_ko = req.options.as_ref().and_then(|o| o.custom_name.as_deref());
+            let style_prompt = req.prompt.as_deref();
+            let verify_dir = ctx.root.join("work/verify_stills");
+            let newest_still = list_dir_files(&verify_dir)
+                .into_iter()
+                .filter(|(n, _, _)| {
+                    let l = n.to_ascii_lowercase();
+                    l.ends_with(".jpg") || l.ends_with(".jpeg") || l.ends_with(".png")
+                })
+                .max_by_key(|(_, _, mt)| *mt)
+                .map(|(n, _, _)| verify_dir.join(n));
+            match save_current_as_custom_template(&ctx.root, name_ko, style_prompt, newest_still.as_deref()) {
+                Ok(meta) => {
+                    ctx.jobs.lock().unwrap().push_log(
+                        "ok",
+                        &format!("[OK] 커스텀 템플릿 보관함 저장 완료: {} ({})", meta.name_ko, meta.slug),
+                    );
+                }
+                Err(e) => {
+                    ctx.jobs.lock().unwrap().push_log(
+                        "info",
+                        &format!("[안내] 커스텀 템플릿 자동 보관 건너뜀: {}", e),
+                    );
+                }
+            }
+        }
+    }
+
     let mut st = ctx.jobs.lock().unwrap();
     if final_status == "succeeded" {
         st.push_log("ok", &format!("[OK] 완료: {}", label));
@@ -2151,6 +2374,22 @@ fn read_json_body<T: for<'de> Deserialize<'de>>(req: &mut Request) -> Result<T> 
     Ok(parsed)
 }
 
+fn find_home_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for key in ["USERPROFILE", "HOME"] {
+        if let Ok(v) = std::env::var(key) {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                if !dirs.contains(&p) {
+                    dirs.push(p);
+                }
+            }
+        }
+    }
+    dirs
+}
+
 fn check_antigravity_auth_status() -> Value {
     let loc = resolve_agy_cli();
     let Some(cli) = loc else {
@@ -2162,72 +2401,264 @@ fn check_antigravity_auth_status() -> Value {
         });
     };
 
-    let mut cmd = build_cli_command(&cli, &["login".into(), "--status".into()], Path::new("."));
-    cmd.stdin(Stdio::null());
-    let output = cmd.output();
-    match output {
-        Ok(out) => {
-            let txt = format!(
-                "{} {}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            let lower = txt.to_ascii_lowercase();
-            let logged_in = out.status.success()
-                && !lower.contains("not logged")
-                && !lower.contains("logged out")
-                && !lower.contains("sign in");
-            json!({
-                "installed": true,
-                "loggedIn": logged_in,
-                "resolvedPath": cli.path,
-                "statusText": if txt.trim().is_empty() {
-                    if logged_in { "Google 계정 로그인됨" } else { "로그인 필요" }.to_string()
-                } else {
-                    txt.trim().to_string()
+    let mut ver_cmd = build_cli_command(&cli, &["--version".into()], Path::new("."));
+    ver_cmd.stdin(Stdio::null());
+    let ver_txt = match ver_cmd.output() {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        _ => String::new(),
+    };
+
+    let mut account_email: Option<String> = None;
+    let mut found_cred_file = false;
+    for home in find_home_dirs() {
+        let ga = home.join(".gemini/google_accounts.json");
+        if let Ok(raw) = fs::read_to_string(&ga) {
+            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                if let Some(active) = v.get("active").and_then(|x| x.as_str()) {
+                    if !active.trim().is_empty() {
+                        account_email = Some(active.trim().to_string());
+                        found_cred_file = true;
+                        break;
+                    }
                 }
-            })
+            }
         }
-        Err(_) => json!({
-            "installed": true,
-            "loggedIn": false,
-            "resolvedPath": cli.path,
-            "statusText": "로그인 상태 확인 필요"
-        }),
+        let oauth = home.join(".gemini/oauth_creds.json");
+        if oauth.is_file() && fs::metadata(&oauth).map(|m| m.len() > 20).unwrap_or(false) {
+            found_cred_file = true;
+            break;
+        }
+        let cli_oauth = home.join(".gemini/antigravity-cli/oauth_creds.json");
+        if cli_oauth.is_file() && fs::metadata(&cli_oauth).map(|m| m.len() > 20).unwrap_or(false) {
+            found_cred_file = true;
+            break;
+        }
+        let cli_settings = home.join(".gemini/antigravity-cli/settings.json");
+        if cli_settings.is_file() {
+            if let Ok(raw) = fs::read_to_string(&cli_settings) {
+                let lo = raw.to_ascii_lowercase();
+                if lo.contains("selectedauth") || lo.contains("oauth") || lo.contains("account") || lo.contains("refresh_token") {
+                    found_cred_file = true;
+                    break;
+                }
+            }
+        }
+        let agy_auth = home.join(".gemini/antigravity/auth.json");
+        if agy_auth.is_file() && fs::metadata(&agy_auth).map(|m| m.len() > 10).unwrap_or(false) {
+            found_cred_file = true;
+            break;
+        }
+        let agy_creds = home.join(".antigravity/credentials.json");
+        if agy_creds.is_file() && fs::metadata(&agy_creds).map(|m| m.len() > 10).unwrap_or(false) {
+            found_cred_file = true;
+            break;
+        }
+        let cfg_vscdb = home.join(".config/Antigravity/User/globalStorage/state.vscdb");
+        if cfg_vscdb.is_file() {
+            found_cred_file = true;
+            break;
+        }
+    }
+    if !found_cred_file {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let win_db = PathBuf::from(appdata).join("Antigravity/User/globalStorage/state.vscdb");
+            if win_db.is_file() {
+                found_cred_file = true;
+            }
+        }
+    }
+
+    let status_text = if let Some(ref email) = account_email {
+        if ver_txt.is_empty() {
+            format!("Google 로그인됨 ({})", email)
+        } else {
+            format!("Google 로그인됨 ({} · {})", email, ver_txt)
+        }
+    } else if found_cred_file {
+        if ver_txt.is_empty() {
+            "Antigravity 인증 정보 확인됨 (Pro 모델 사용 가능)".to_string()
+        } else {
+            format!("Antigravity 인증 확인됨 ({})", ver_txt)
+        }
+    } else if !ver_txt.is_empty() {
+        format!("CLI 확인됨 ({}) · Google 로그인 필요 시 버튼 클릭", ver_txt)
+    } else {
+        "CLI 설치됨 · Google 로그인 후 상태 새로고침을 눌러주세요".to_string()
+    };
+
+    json!({
+        "installed": true,
+        "loggedIn": found_cred_file,
+        "accountEmail": account_email.unwrap_or_default(),
+        "version": ver_txt,
+        "resolvedPath": cli.path,
+        "statusText": status_text
+    })
+}
+
+pub(crate) fn build_windows_agy_login_cmd_script(cli_path: &str) -> String {
+    let escaped_cli = cli_path.replace('"', "");
+    format!(
+        "@echo off\r\n\
+        chcp 65001 >nul\r\n\
+        cd /d \"%~dp0..\"\r\n\
+        title Google Antigravity Login\r\n\
+        echo ====================================================\r\n\
+        echo  Recap Studio - Antigravity Google Account Login\r\n\
+        echo ====================================================\r\n\
+        echo [CLI] \"{}\"\r\n\
+        echo.\r\n\
+        echo Running: agy acp --login ...\r\n\
+        call \"{}\" acp --login\r\n\
+        if %errorlevel% equ 0 goto :done\r\n\
+        echo.\r\n\
+        echo [Info] 'acp --login' exited with code %errorlevel%.\r\n\
+        echo Launching interactive Antigravity CLI so you can finish Google sign-in...\r\n\
+        call \"{}\"\r\n\
+        :done\r\n\
+        echo.\r\n\
+        echo Sign-in step completed. Return to Recap Studio and click Refresh Status.\r\n\
+        pause\r\n",
+        escaped_cli, escaped_cli, escaped_cli
+    )
+}
+
+pub(crate) fn map_aspect_to_openai_size(aspect: &str) -> &'static str {
+    match aspect.trim() {
+        "16:9" | "3:2" | "landscape" => "1536x1024",
+        "9:16" | "4:5" | "3:4" | "portrait" => "1024x1536",
+        _ => "1024x1024",
     }
 }
 
-fn generate_via_antigravity(root: &Path, req: &NanoBananaRequest) -> Result<Value> {
-    let loc = resolve_agy_cli()
-        .context("Antigravity CLI (agy) 를 찾을 수 없습니다. 설치 후 'Google 계정 로그인' 을 진행하거나 Gemini API 키 방식을 사용하세요.")?;
+struct ImageDestInfo {
+    dest_dir: PathBuf,
+    dest_file: PathBuf,
+    filename: String,
+    scope: &'static str,
+    public_src: Option<String>,
+    url: String,
+}
 
-    let is_cutout = req.target.as_deref() == Some("cutouts");
+fn resolve_image_destination(
+    root: &Path,
+    target: Option<&str>,
+    prefix: &str,
+    ext: &str,
+    ts: u64,
+    explicit_out: Option<&Path>,
+) -> Result<ImageDestInfo> {
+    if let Some(p) = explicit_out {
+        let abs = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            root.join(p)
+        };
+        if let Some(parent) = abs.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let filename = abs
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("generated.png")
+            .to_string();
+        let dest_dir = abs.parent().unwrap_or(root).to_path_buf();
+        let pub_dir = root.join("video-engine/public");
+        let public_src = abs
+            .strip_prefix(&pub_dir)
+            .ok()
+            .map(|r| r.to_string_lossy().replace('\\', "/"));
+        return Ok(ImageDestInfo {
+            dest_dir,
+            dest_file: abs,
+            filename: filename.clone(),
+            scope: "custom",
+            public_src,
+            url: String::new(),
+        });
+    }
+
+    let is_cutout = target == Some("cutouts");
     let (dest_dir, scope) = if is_cutout {
         (root.join("video-engine/public/cutouts"), "cutouts")
     } else {
         (root.join("input/media"), "media")
     };
     fs::create_dir_all(&dest_dir)?;
+    let filename = format!("{}_{}.{}", prefix, ts, ext);
+    let dest_file = dest_dir.join(&filename);
+    let public_src = if is_cutout {
+        Some(format!("cutouts/{}", filename))
+    } else {
+        None
+    };
+    let url = format!("/api/file/{}/{}", scope, urlencoding::encode(&filename));
+    Ok(ImageDestInfo {
+        dest_dir,
+        dest_file,
+        filename,
+        scope,
+        public_src,
+        url,
+    })
+}
 
-    let before_names: std::collections::HashSet<String> = list_dir_files(&dest_dir)
+fn friendly_nb_model_label(model: &str) -> &'static str {
+    match model.trim() {
+        "gemini-neon-banana-3" => "Neon Banana 3 (네온 바나나 3 - Vivid Neon & Editorial Studio)",
+        "gemini-3.1-flash-image-preview" => "Nano Banana 3 Preview (gemini-3.1-flash-image-preview)",
+        "gemini-3-pro-image" => "Gemini 3 Pro Image",
+        "gemini-nano-banana-2.1" => "Nano Banana 2.1",
+        "gemini-2.5-flash-image" => "Gemini 2.5 Flash Image",
+        _ => "Nano Banana 3 (나노 바나나 3 - gemini-nano-banana-3)",
+    }
+}
+
+fn generate_via_antigravity(
+    root: &Path,
+    req: &NanoBananaRequest,
+    explicit_out: Option<&Path>,
+) -> Result<Value> {
+    let loc = resolve_agy_cli()
+        .context("Antigravity CLI (agy) 를 찾을 수 없습니다. 설치 후 'Google 계정 로그인' 을 진행하거나 Gemini API / GPT Image 방식을 사용하세요.")?;
+
+    let ts = now_ms();
+    let is_cutout = req.target.as_deref() == Some("cutouts");
+    let transparent = req.transparent.unwrap_or(is_cutout);
+    let mut dest = resolve_image_destination(root, req.target.as_deref(), "nb", "png", ts, explicit_out)?;
+
+    let before_names: std::collections::HashSet<String> = list_dir_files(&dest.dest_dir)
         .into_iter()
         .map(|(n, _, _)| n)
         .collect();
 
-    let ts = now_ms();
-    let transparent = req.transparent.unwrap_or(is_cutout);
-    let ext_pref = if transparent { "png" } else { "png" };
-    let target_name = format!("nb_{}.{}", ts, ext_pref);
-    let dest_file = dest_dir.join(&target_name);
+    let chosen_model = req
+        .model
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && !s.starts_with("gpt-image") && !s.starts_with("dall-e"))
+        .unwrap_or("gemini-nano-banana-3")
+        .to_string();
+    let model_label = friendly_nb_model_label(&chosen_model);
     let aspect = req.aspect_ratio.as_deref().unwrap_or("16:9");
 
     let agent_prompt = format!(
-        "Use your built-in Nano Banana 3 image generation tool right now to generate a high-quality image and save it directly to the exact file path `{}`.\n\
+        "Use your built-in image generation tool right now ({}, id: `{}`) to generate a high-quality image and save it directly to the exact file path `{}`.\n\
+         - Target Model / Look: {} (`{}`)\n\
          - Aspect ratio: {}\n\
          - Background: {}\n\
          - Prompt: {}\n\
          Save the generated image file at `{}` cleanly and finish.",
-        dest_file.to_string_lossy(),
+        model_label,
+        chosen_model,
+        dest.dest_file.to_string_lossy(),
+        model_label,
+        chosen_model,
         aspect,
         if transparent {
             "TRANSPARENT RGBA PNG background (no checkerboard, isolated subject)"
@@ -2235,7 +2666,7 @@ fn generate_via_antigravity(root: &Path, req: &NanoBananaRequest) -> Result<Valu
             "Clean full bleed background"
         },
         req.prompt.trim(),
-        dest_file.to_string_lossy()
+        dest.dest_file.to_string_lossy()
     );
 
     write_agent_prompt_file(root, ".nb_prompt.md", &agent_prompt)?;
@@ -2261,87 +2692,53 @@ fn generate_via_antigravity(root: &Path, req: &NanoBananaRequest) -> Result<Valu
         );
     }
 
-    let final_filename = if dest_file.is_file() {
-        target_name
-    } else {
-        // Fallback: detect any newly created image file inside dest_dir or root
+    if !dest.dest_file.is_file() {
         let mut newest: Option<(String, u64)> = None;
-        for (n, _, mtime) in list_dir_files(&dest_dir) {
-            if !before_names.contains(&n) {
-                if newest.as_ref().map(|(_, m)| mtime > *m).unwrap_or(true) {
-                    newest = Some((n, mtime));
-                }
+        for (n, _, mtime) in list_dir_files(&dest.dest_dir) {
+            if !before_names.contains(&n) && newest.as_ref().map(|(_, m)| mtime > *m).unwrap_or(true) {
+                newest = Some((n, mtime));
             }
         }
-        newest
+        let found = newest
             .map(|(n, _)| n)
-            .context("Antigravity가 완료되었으나 저장된 이미지 파일을 찾지 못했습니다. 'Google 계정 로그인' 상태를 확인해주세요.")?
-    };
+            .context("Antigravity가 완료되었으나 저장된 이미지 파일을 찾지 못했습니다. 'Google 계정 로그인' 상태를 확인해주세요.")?;
+        dest.dest_file = dest.dest_dir.join(&found);
+        dest.filename = found.clone();
+        if explicit_out.is_none() {
+            dest.url = format!("/api/file/{}/{}", dest.scope, urlencoding::encode(&found));
+        }
+    }
 
     Ok(json!({
         "ok": true,
-        "filename": final_filename,
-        "target": scope,
-        "model": "antigravity-nano-banana-3",
-        "url": format!("/api/file/{}/{}", scope, urlencoding::encode(&final_filename))
+        "provider": "antigravity",
+        "filename": dest.filename,
+        "path": dest.dest_file.to_string_lossy(),
+        "publicSrc": dest.public_src,
+        "target": dest.scope,
+        "model": chosen_model,
+        "url": dest.url
     }))
 }
 
-fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Value> {
-    let settings = load_settings(root);
-    let auth_mode = req
-        .auth_mode
-        .as_deref()
-        .unwrap_or(&settings.nb_auth_mode);
-
-    if auth_mode == "antigravity" {
-        return generate_via_antigravity(root, &req);
-    }
-
-    let api_key = req
-        .api_key
-        .as_deref()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .or_else(|| {
-            let k = settings.gemini_api_key.trim();
-            if k.is_empty() { None } else { Some(k.to_string()) }
-        })
-        .or_else(|| std::env::var("GEMINI_API_KEY").ok())
-        .or_else(|| std::env::var("GOOGLE_API_KEY").ok())
-        .context("Gemini API 키가 설정되지 않았습니다. 'API 키 설정'에 입력하거나 상단에서 '안티그래비티 Pro 계정 사용' 을 선택하세요.")?;
-
-    let model = req
-        .model
-        .as_deref()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(if settings.default_model.is_empty() {
-            "gemini-nano-banana-3"
-        } else {
-            &settings.default_model
-        })
-        .to_string();
-
-    let aspect_ratio = req
-        .aspect_ratio
-        .as_deref()
-        .unwrap_or("16:9")
-        .trim()
-        .to_string();
-    let transparent = req.transparent.unwrap_or(false);
-    let image_size = req.image_size.as_deref().unwrap_or("1K").trim();
-
+fn call_gemini_generate_once(
+    root: &Path,
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+    aspect_ratio: &str,
+    image_size: &str,
+    transparent: bool,
+) -> Result<(String, Vec<u8>)> {
     let mut image_cfg = serde_json::Map::new();
     if !aspect_ratio.is_empty() {
         image_cfg.insert("aspectRatio".into(), json!(aspect_ratio));
     }
-    if model.contains("nano-banana-3") || model.contains("gemini-3") {
+    if model.contains("nano-banana-3") || model.contains("neon-banana-3") || model.contains("gemini-3") {
         if matches!(image_size, "1K" | "2K" | "4K") {
             image_cfg.insert("imageSize".into(), json!(image_size));
         }
-        if transparent && model.contains("nano-banana-3") {
+        if transparent && (model.contains("nano-banana-3") || model.contains("neon-banana-3")) {
             image_cfg.insert("background".into(), json!("TRANSPARENT"));
         }
     }
@@ -2351,8 +2748,14 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
         "imageConfig": Value::Object(image_cfg)
     });
 
+    let effective_prompt = if model == "gemini-neon-banana-3" {
+        format!("{} (vivid crisp neon studio color depth, ultraclean edges)", prompt.trim())
+    } else {
+        prompt.trim().to_string()
+    };
+
     let payload = json!({
-        "contents": [{ "parts": [{ "text": req.prompt.trim() }] }],
+        "contents": [{ "parts": [{ "text": effective_prompt }] }],
         "generationConfig": gen_cfg
     });
 
@@ -2408,7 +2811,6 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
         .and_then(|v| v.as_array())
         .context("Gemini 응답에 생성된 이미지 파트가 없습니다.")?;
 
-    let mut found_data: Option<(String, String)> = None;
     for part in parts {
         let inline = part.get("inlineData").or_else(|| part.get("inline_data"));
         if let Some(obj) = inline {
@@ -2417,42 +2819,340 @@ fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Val
                     .get("mimeType")
                     .or_else(|| obj.get("mime_type"))
                     .and_then(|v| v.as_str())
-                    .unwrap_or("image/png")
-                    .to_string();
-                found_data = Some((mime, b64.to_string()));
+                    .unwrap_or("image/png");
+                let ext = if mime.contains("jpeg") || mime.contains("jpg") {
+                    "jpg"
+                } else if mime.contains("webp") {
+                    "webp"
+                } else {
+                    "png"
+                };
+                let bytes = BASE64_STD.decode(b64.as_bytes()).context("Base64 디코딩 실패")?;
+                return Ok((ext.to_string(), bytes));
+            }
+        }
+    }
+    anyhow::bail!("응답에서 이미지 데이터를 찾지 못했습니다.");
+}
+
+fn generate_via_gemini_api(
+    root: &Path,
+    req: &NanoBananaRequest,
+    explicit_out: Option<&Path>,
+) -> Result<Value> {
+    let settings = load_settings(root);
+    let api_key = req
+        .api_key
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| {
+            let k = settings.gemini_api_key.trim();
+            if k.is_empty() { None } else { Some(k.to_string()) }
+        })
+        .or_else(|| std::env::var("GEMINI_API_KEY").ok())
+        .or_else(|| std::env::var("GOOGLE_API_KEY").ok())
+        .context("Gemini API 키가 설정되지 않았습니다. 'Gemini API 키' 입력창에 키를 저장하거나 'Antigravity (Google 로그인)' / 'OpenAI GPT Image' 탭을 선택하세요.")?;
+
+    let mut candidates = Vec::new();
+    let requested = req
+        .model
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && !s.starts_with("gpt-image") && !s.starts_with("dall-e"))
+        .unwrap_or(if settings.default_model.is_empty() {
+            "gemini-nano-banana-3"
+        } else {
+            &settings.default_model
+        })
+        .to_string();
+    candidates.push(requested.clone());
+    if requested == "gemini-neon-banana-3" || requested == "gemini-nano-banana-3" {
+        candidates.push("gemini-3.1-flash-image-preview".to_string());
+    } else if requested == "gemini-nano-banana-2.1" {
+        candidates.push("gemini-2.5-flash-image".to_string());
+    }
+
+    let aspect_ratio = req.aspect_ratio.as_deref().unwrap_or("16:9").trim();
+    let transparent = req.transparent.unwrap_or(false);
+    let image_size = req.image_size.as_deref().unwrap_or("1K").trim();
+
+    let mut last_err = anyhow::anyhow!("알 수 없는 Gemini API 오류");
+    for (idx, m) in candidates.iter().enumerate() {
+        match call_gemini_generate_once(root, &api_key, m, &req.prompt, aspect_ratio, image_size, transparent) {
+            Ok((ext, bytes)) => {
+                let ts = now_ms();
+                let dest = resolve_image_destination(root, req.target.as_deref(), "nb", &ext, ts, explicit_out)?;
+                fs::write(&dest.dest_file, &bytes)?;
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "gemini",
+                    "filename": dest.filename,
+                    "path": dest.dest_file.to_string_lossy(),
+                    "publicSrc": dest.public_src,
+                    "target": dest.scope,
+                    "model": m,
+                    "requestedModel": requested,
+                    "url": dest.url
+                }));
+            }
+            Err(e) => {
+                let msg = e.to_string().to_ascii_lowercase();
+                let is_model_err = msg.contains("not found") || msg.contains("not supported") || msg.contains("404");
+                last_err = e;
+                if idx + 1 < candidates.len() && is_model_err {
+                    continue;
+                }
                 break;
             }
         }
     }
+    Err(last_err)
+}
 
-    let (mime, b64) = found_data.context("응답에서 이미지 데이터를 찾지 못했습니다.")?;
-    let bytes = BASE64_STD.decode(b64.as_bytes()).context("Base64 디코딩 실패")?;
-    let ext = if mime.contains("jpeg") || mime.contains("jpg") {
-        "jpg"
-    } else if mime.contains("webp") {
-        "webp"
+fn call_openai_generate_once(
+    root: &Path,
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+    size: &str,
+    transparent: bool,
+) -> Result<Vec<u8>> {
+    let mut body = serde_json::Map::new();
+    body.insert("model".into(), json!(model));
+    body.insert("prompt".into(), json!(prompt.trim()));
+    body.insert("size".into(), json!(size));
+    body.insert("n".into(), json!(1));
+    if model.starts_with("gpt-image") {
+        body.insert("quality".into(), json!("high"));
+        body.insert("output_format".into(), json!("png"));
+        if transparent {
+            body.insert("background".into(), json!("transparent"));
+        }
     } else {
-        "png"
+        body.insert("response_format".into(), json!("b64_json"));
+    }
+
+    let work_dir = root.join("work");
+    fs::create_dir_all(&work_dir)?;
+    let ts = now_ms();
+    let req_tmp = work_dir.join(format!(".oai_req_{}.json", ts));
+    fs::write(&req_tmp, serde_json::to_vec(&Value::Object(body))?)?;
+
+    let curl_exe = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let mut cmd = Command::new(curl_exe);
+    cmd.args([
+        "-sS",
+        "--max-time",
+        "120",
+        "-X",
+        "POST",
+        "-H",
+        "Content-Type: application/json",
+        "-H",
+        &format!("Authorization: Bearer {}", api_key),
+        "--data-binary",
+        &format!("@{}", req_tmp.to_string_lossy()),
+        "https://api.openai.com/v1/images/generations",
+    ]);
+    configure_no_window(&mut cmd);
+    let output = cmd.output();
+    let _ = fs::remove_file(&req_tmp);
+
+    let out = output.context("OpenAI API 호출(curl)에 실패했습니다.")?;
+    if !out.status.success() {
+        anyhow::bail!("curl 실행 실패: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    let resp_json: Value = serde_json::from_slice(&out.stdout)
+        .context("OpenAI API 응답을 JSON으로 파싱하지 못했습니다.")?;
+
+    if let Some(err) = resp_json.get("error") {
+        let msg = err
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown OpenAI API error");
+        anyhow::bail!("OpenAI Image 오류 ({}): {}", model, msg);
+    }
+
+    if let Some(b64) = resp_json.pointer("/data/0/b64_json").and_then(|v| v.as_str()) {
+        return BASE64_STD
+            .decode(b64.as_bytes())
+            .context("OpenAI Base64 디코딩 실패");
+    }
+
+    if let Some(img_url) = resp_json.pointer("/data/0/url").and_then(|v| v.as_str()) {
+        let mut dl = Command::new(curl_exe);
+        dl.args(["-sSL", "--max-time", "60", img_url]);
+        configure_no_window(&mut dl);
+        let dl_out = dl.output().context("OpenAI 이미지 URL 다운로드 실패")?;
+        if dl_out.status.success() && !dl_out.stdout.is_empty() {
+            return Ok(dl_out.stdout);
+        }
+    }
+
+    anyhow::bail!("OpenAI 응답에서 이미지 데이터를 찾지 못했습니다.");
+}
+
+fn generate_via_openai(
+    root: &Path,
+    req: &NanoBananaRequest,
+    explicit_out: Option<&Path>,
+) -> Result<Value> {
+    let settings = load_settings(root);
+    let api_key = req
+        .api_key
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| {
+            let k = settings.openai_api_key.trim();
+            if k.is_empty() { None } else { Some(k.to_string()) }
+        })
+        .or_else(|| std::env::var("OPENAI_API_KEY").ok())
+        .context("OpenAI API 키가 설정되지 않았습니다. 'OpenAI GPT Image API 키'를 저장하거나 환경변수 OPENAI_API_KEY 를 설정하세요.")?;
+
+    let requested = req
+        .model
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && (s.starts_with("gpt-image") || s.starts_with("dall-e")))
+        .unwrap_or(if settings.openai_image_model.trim().is_empty() {
+            "gpt-image-2.5-sunburst"
+        } else {
+            settings.openai_image_model.trim()
+        })
+        .to_string();
+
+    let mut candidates = vec![requested.clone()];
+    for fb in ["gpt-image-1.5", "gpt-image-1"] {
+        if !candidates.iter().any(|c| c == fb) {
+            candidates.push(fb.to_string());
+        }
+    }
+
+    let size = map_aspect_to_openai_size(req.aspect_ratio.as_deref().unwrap_or("16:9"));
+    let transparent = req.transparent.unwrap_or(false);
+
+    let mut last_err = anyhow::anyhow!("OpenAI 이미지 생성 실패");
+    for (idx, m) in candidates.iter().enumerate() {
+        match call_openai_generate_once(root, &api_key, m, &req.prompt, size, transparent) {
+            Ok(bytes) => {
+                let ts = now_ms();
+                let dest = resolve_image_destination(root, req.target.as_deref(), "gpt", "png", ts, explicit_out)?;
+                fs::write(&dest.dest_file, &bytes)?;
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "openai",
+                    "filename": dest.filename,
+                    "path": dest.dest_file.to_string_lossy(),
+                    "publicSrc": dest.public_src,
+                    "target": dest.scope,
+                    "model": m,
+                    "requestedModel": requested,
+                    "url": dest.url
+                }));
+            }
+            Err(e) => {
+                let msg = e.to_string().to_ascii_lowercase();
+                let is_model_err = msg.contains("model")
+                    && (msg.contains("does not exist")
+                        || msg.contains("not found")
+                        || msg.contains("invalid")
+                        || msg.contains("not_found"));
+                last_err = e;
+                if idx + 1 < candidates.len() && is_model_err {
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    Err(last_err)
+}
+
+fn dispatch_image_generation(
+    root: &Path,
+    req: &NanoBananaRequest,
+    explicit_out: Option<&Path>,
+) -> Result<Value> {
+    let settings = load_settings(root);
+    let model_hint = req.model.as_deref().unwrap_or("").trim();
+    let mode = req
+        .provider
+        .as_deref()
+        .or(req.auth_mode.as_deref())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if model_hint.starts_with("gpt-image") || model_hint.starts_with("dall-e") {
+                "openai"
+            } else {
+                settings.nb_auth_mode.as_str()
+            }
+        });
+
+    match mode {
+        "openai" => generate_via_openai(root, req, explicit_out),
+        "apikey" | "gemini" => generate_via_gemini_api(root, req, explicit_out),
+        _ => generate_via_antigravity(root, req, explicit_out),
+    }
+}
+
+fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Value> {
+    dispatch_image_generation(root, &req, None)
+}
+
+pub fn run_generate_image_cli(
+    root: &Path,
+    prompt: &str,
+    out_path: Option<&Path>,
+    provider: &str,
+    model: Option<&str>,
+    aspect: &str,
+    size: &str,
+    transparent: bool,
+    target: &str,
+) -> Result<Value> {
+    let settings = load_settings(root);
+    let resolved_provider = match provider.trim() {
+        "auto" | "" => {
+            if !settings.gemini_api_key.trim().is_empty()
+                || std::env::var("GEMINI_API_KEY").ok().map(|s| !s.trim().is_empty()).unwrap_or(false)
+            {
+                if settings.nb_auth_mode == "antigravity" && resolve_agy_cli().is_some() {
+                    "antigravity"
+                } else {
+                    "apikey"
+                }
+            } else if !settings.openai_api_key.trim().is_empty()
+                || std::env::var("OPENAI_API_KEY").ok().map(|s| !s.trim().is_empty()).unwrap_or(false)
+            {
+                "openai"
+            } else if resolve_agy_cli().is_some() {
+                "antigravity"
+            } else {
+                "apikey"
+            }
+        }
+        other => other,
     };
 
-    let is_cutout = req.target.as_deref() == Some("cutouts");
-    let (dest_dir, scope) = if is_cutout {
-        (root.join("video-engine/public/cutouts"), "cutouts")
-    } else {
-        (root.join("input/media"), "media")
+    let req = NanoBananaRequest {
+        prompt: prompt.to_string(),
+        model: model.map(|s| s.to_string()),
+        aspect_ratio: Some(aspect.to_string()),
+        image_size: Some(if size.trim().is_empty() { "1K" } else { size.trim() }.to_string()),
+        transparent: Some(transparent),
+        target: Some(if target.trim().is_empty() { "media" } else { target.trim() }.to_string()),
+        auth_mode: Some(resolved_provider.to_string()),
+        provider: Some(resolved_provider.to_string()),
+        api_key: None,
     };
-    fs::create_dir_all(&dest_dir)?;
 
-    let filename = format!("nb_{}.{}", ts, ext);
-    fs::write(dest_dir.join(&filename), &bytes)?;
-
-    Ok(json!({
-        "ok": true,
-        "filename": filename,
-        "target": scope,
-        "model": model,
-        "url": format!("/api/file/{}/{}", scope, urlencoding::encode(&filename))
-    }))
+    dispatch_image_generation(root, &req, out_path)
 }
 
 fn search_youtube_bgm(root: &Path, query: &str) -> Result<Vec<Value>> {
@@ -2832,10 +3532,50 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
         return;
     }
 
+    if req.method() == &Method::Get && path.starts_with("/api/verify/stills/") {
+        let enc_name = &path["/api/verify/stills/".len()..];
+        let decoded = urlencoding::decode(enc_name)
+            .map(|s| s.into_owned())
+            .unwrap_or_else(|_| enc_name.to_string());
+        if let Some(filename) = sanitize_filename(&decoded) {
+            let p = ctx.root.join("work/verify_stills").join(filename);
+            let resp = serve_file_with_range(&req, &p, false);
+            let _ = req.respond(resp);
+            return;
+        }
+        let _ = req.respond(err_resp(404, "Invalid still filename"));
+        return;
+    }
+
+    if path.starts_with("/api/custom-templates/") {
+        let rest = &path["/api/custom-templates/".len()..];
+        if req.method() == &Method::Get && rest.ends_with("/preview.jpg") {
+            let raw_slug = &rest[..rest.len() - "/preview.jpg".len()];
+            let slug = sanitize_slug(raw_slug);
+            let p = ctx
+                .root
+                .join("custom_templates")
+                .join(&slug)
+                .join("preview.jpg");
+            let resp = serve_file_with_range(&req, &p, false);
+            let _ = req.respond(resp);
+            return;
+        }
+        if req.method() == &Method::Delete && !rest.is_empty() && !rest.contains('/') {
+            let slug = sanitize_slug(rest);
+            let resp = match delete_custom_template(&ctx.root, &slug) {
+                Ok(_) => json_resp(200, json!({ "ok": true, "deleted": slug })),
+                Err(e) => err_resp(400, &e.to_string()),
+            };
+            let _ = req.respond(resp);
+            return;
+        }
+    }
+
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.3.0" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.4.0" }))
         }
         (Method::Get, "/api/status") => {
             let settings = ensure_default_project(&ctx.root);
@@ -2862,7 +3602,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.3.0",
+                    "version": "2.4.0",
                     "workspaceRoot": ctx.root.to_string_lossy(),
                     "outputDir": out_dir.to_string_lossy(),
                     "outputName": settings.output_name,
@@ -2900,14 +3640,26 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 settings.aspect_ratio.clone()
             };
             let analysis = recommend_templates(&ctx.root);
+            let custom_templates = list_custom_templates(&ctx.root);
             json_resp(
                 200,
                 json!({
                     "ok": true,
                     "templates": TEMPLATE_CATALOG,
+                    "customTemplates": custom_templates,
                     "analysis": analysis,
                     "activeTemplateId": active_tpl,
                     "activeAspectRatio": active_aspect
+                }),
+            )
+        }
+        (Method::Get, "/api/custom-templates") => {
+            let custom_templates = list_custom_templates(&ctx.root);
+            json_resp(
+                200,
+                json!({
+                    "ok": true,
+                    "templates": custom_templates
                 }),
             )
         }
@@ -3624,6 +4376,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         if let Err(e) = fs::write(&tl_path, pretty) {
                             err_resp(500, &format!("Write failed: {}", e))
                         } else {
+                            let _ = sync_custom_registry(&ctx.root);
                             let (valid, msg) = match validate_report(&ctx.root, &tl_path) {
                                 Ok((_, m)) => (true, m),
                                 Err(e) => (false, format!("[ERROR] {}", e)),
@@ -3670,6 +4423,10 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         "cutout" => format!("배경 제거 ({})", job_req.file.as_deref().unwrap_or("")),
                         "agent" => format!(
                             "AI 에이전트 연출 ({})",
+                            job_req.agent_id.as_deref().unwrap_or("agent")
+                        ),
+                        "create-custom-template" => format!(
+                            "레벨 3 AI 커스텀 템플릿 창작 ({})",
                             job_req.agent_id.as_deref().unwrap_or("agent")
                         ),
                         "full-pipeline" => "원클릭 자동 제작".to_string(),
@@ -3781,6 +4538,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 json!({
                     "hasApiKey": !s.gemini_api_key.trim().is_empty(),
                     "apiKeyMasked": mask_key(&s.gemini_api_key),
+                    "hasOpenaiKey": !s.openai_api_key.trim().is_empty(),
+                    "openaiKeyMasked": mask_key(&s.openai_api_key),
+                    "openaiImageModel": s.openai_image_model,
                     "defaultModel": s.default_model,
                     "customAgentTemplate": s.custom_agent_template,
                     "preferredAgent": s.preferred_agent,
@@ -3806,6 +4566,19 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         s.gemini_api_key = t.to_string();
                     }
                 }
+                if patch.clear_openai_api_key.unwrap_or(false) {
+                    s.openai_api_key.clear();
+                } else if let Some(k) = patch.openai_api_key {
+                    let t = k.trim();
+                    if !t.is_empty() {
+                        s.openai_api_key = t.to_string();
+                    }
+                }
+                if let Some(om) = patch.openai_image_model {
+                    if !om.trim().is_empty() {
+                        s.openai_image_model = om.trim().to_string();
+                    }
+                }
                 if let Some(m) = patch.default_model {
                     if !m.trim().is_empty() {
                         s.default_model = m.trim().to_string();
@@ -3828,7 +4601,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     s.output_name = on.trim().to_string();
                 }
                 if let Some(am) = patch.nb_auth_mode {
-                    if am == "antigravity" || am == "apikey" {
+                    if am == "antigravity" || am == "apikey" || am == "openai" {
                         s.nb_auth_mode = am;
                     }
                 }
@@ -3868,36 +4641,48 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             let loc = resolve_agy_cli();
             match loc {
                 Some(cli) => {
+                    let work_dir = ctx.root.join("work");
+                    let _ = fs::create_dir_all(&work_dir);
                     let res = if cfg!(windows) {
-                        Command::new("cmd.exe")
-                            .args([
-                                "/C",
-                                "start",
-                                "Google Antigravity Login",
-                                &cli.path,
-                                "login",
-                            ])
-                            .spawn()
+                        let script_path = work_dir.join(".agy_login.cmd");
+                        let script_body = build_windows_agy_login_cmd_script(&cli.path);
+                        match fs::write(&script_path, script_body) {
+                            Ok(_) => Command::new("cmd.exe")
+                                .current_dir(&ctx.root)
+                                .args([
+                                    "/C",
+                                    "start",
+                                    "Google Antigravity Login",
+                                    "cmd.exe",
+                                    "/K",
+                                    "work\\.agy_login.cmd",
+                                ])
+                                .spawn(),
+                            Err(e) => Err(e),
+                        }
                     } else {
-                        Command::new(&cli.path).arg("login").spawn()
+                        Command::new(&cli.path)
+                            .args(["acp", "--login"])
+                            .spawn()
                     };
                     match res {
                         Ok(_) => json_resp(
                             200,
                             json!({
                                 "ok": true,
-                                "message": "브라우저에서 Google 계정 로그인을 완료한 뒤 '상태 새로고침' 버튼을 눌러주세요."
+                                "cliPath": cli.path,
+                                "message": "Antigravity Google 로그인 터미널 및 브라우저가 열렸습니다. Google 로그인을 완료한 뒤 '상태 새로고침' 버튼을 눌러주세요."
                             }),
                         ),
                         Err(e) => err_resp(500, &format!("Antigravity 로그인 실행 실패: {}", e)),
                     }
                 }
-                None => err_resp(400, "Antigravity CLI ('agy') 가 PC에 설치되어 있지 않습니다."),
+                None => err_resp(400, "Antigravity CLI ('agy') 가 PC에 설치되어 있지 않습니다. 먼저 Antigravity CLI를 설치하거나 Gemini API / GPT Image 모드를 사용하세요."),
             }
         }
         (Method::Post, "/api/auth/antigravity-logout") => {
             if let Some(cli) = resolve_agy_cli() {
-                let mut cmd = build_cli_command(&cli, &["logout".into()], &ctx.root);
+                let mut cmd = build_cli_command(&cli, &["acp".into(), "--logout".into()], &ctx.root);
                 cmd.stdin(Stdio::null());
                 let _ = cmd.output();
             }
@@ -3912,6 +4697,80 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
             }
         }
+        (Method::Post, "/api/verify") => {
+            let body = read_json_body::<Value>(&mut req).unwrap_or_else(|_| json!({}));
+            let stills = body.get("stills").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
+            let typecheck = body.get("typecheck").and_then(|v| v.as_bool()).unwrap_or(true);
+            let auto_quarantine = body
+                .get("autoQuarantine")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            match crate::verify::run_verify(&ctx.root, None, stills, typecheck, auto_quarantine) {
+                Ok(rep) => json_resp(200, serde_json::to_value(rep).unwrap_or_else(|_| json!({"ok": false}))),
+                Err(e) => err_resp(400, &e.to_string()),
+            }
+        }
+        (Method::Post, "/api/custom-templates/save") => {
+            let body = read_json_body::<Value>(&mut req).unwrap_or_else(|_| json!({}));
+            let name_ko = body.get("nameKo").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let style_prompt = body
+                .get("stylePrompt")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let verify_dir = ctx.root.join("work/verify_stills");
+            let newest_still = list_dir_files(&verify_dir)
+                .into_iter()
+                .filter(|(n, _, _)| {
+                    let l = n.to_ascii_lowercase();
+                    l.ends_with(".jpg") || l.ends_with(".jpeg") || l.ends_with(".png")
+                })
+                .max_by_key(|(_, _, mt)| *mt)
+                .map(|(n, _, _)| verify_dir.join(n));
+            match save_current_as_custom_template(
+                &ctx.root,
+                name_ko.as_deref(),
+                style_prompt.as_deref(),
+                newest_still.as_deref(),
+            ) {
+                Ok(meta) => json_resp(200, json!({ "ok": true, "template": meta })),
+                Err(e) => err_resp(400, &e.to_string()),
+            }
+        }
+        (Method::Post, "/api/custom-templates/apply") => match read_json_body::<Value>(&mut req) {
+            Ok(body) => {
+                let slug = body
+                    .get("slug")
+                    .or_else(|| body.get("id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let aspect = body
+                    .get("aspectRatio")
+                    .and_then(|v| v.as_str())
+                    .map(|s| normalize_aspect_choice(s));
+                let regenerate = body
+                    .get("regenerateTimeline")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if slug.is_empty() {
+                    err_resp(400, "적용할 커스텀 템플릿 slug 가 비어 있습니다.")
+                } else {
+                    match apply_custom_template(&ctx.root, &slug, aspect.as_deref(), regenerate) {
+                        Ok((meta, tl_val)) => json_resp(
+                            200,
+                            json!({
+                                "ok": true,
+                                "template": meta,
+                                "timeline": tl_val
+                            }),
+                        ),
+                        Err(e) => err_resp(400, &e.to_string()),
+                    }
+                }
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
         (Method::Post, "/api/shutdown") => {
             ctx.shutdown.store(true, Ordering::Relaxed);
             json_resp(200, json!({ "ok": true }))
@@ -3942,7 +4801,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.3.0 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.4.0 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
@@ -4036,7 +4895,6 @@ mod tests {
             assert_eq!(parsed.aspect_ratio, ratio);
         }
 
-        // Legacy brief with parenthetical hint must NOT lock to 9:16
         fs::write(
             tmp.join("input/brief.md"),
             "- **주제 / 이벤트명**: 제주 여행\n- **영상 템플릿**: `blue-postcard` (선택: `auto` 또는 12종 템플릿 ID)\n- **화면 비율**: `16:9` (선택: `16:9` | `9:16` | `4:5` | `1:1`)\n",
@@ -4051,5 +4909,39 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn test_openai_image_size_mapping() {
+        assert_eq!(map_aspect_to_openai_size("16:9"), "1536x1024");
+        assert_eq!(map_aspect_to_openai_size("9:16"), "1024x1536");
+        assert_eq!(map_aspect_to_openai_size("4:5"), "1024x1536");
+        assert_eq!(map_aspect_to_openai_size("3:4"), "1024x1536");
+        assert_eq!(map_aspect_to_openai_size("1:1"), "1024x1024");
+    }
+
+    #[test]
+    fn test_windows_agy_login_batch_script_is_ascii_and_keeps_console_open() {
+        let script = build_windows_agy_login_cmd_script("C:\\Users\\User\\.local\\bin\\agy.exe");
+        assert!(script.is_ascii());
+        assert!(script.contains("acp --login"));
+        assert!(script.contains("pause"));
+    }
+
+    #[test]
+    fn test_studio_settings_openai_and_auth_modes_roundtrip() {
+        let tmp = std::env::temp_dir().join(format!("recap_settings_openai_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let mut s = StudioSettings::default();
+        s.nb_auth_mode = "openai".into();
+        s.openai_api_key = "sk-test-12345678".into();
+        s.openai_image_model = "gpt-image-2.5-sunburst".into();
+        save_settings(&tmp, &s).unwrap();
+        let loaded = load_settings(&tmp);
+        assert_eq!(loaded.nb_auth_mode, "openai");
+        assert_eq!(loaded.openai_api_key, "sk-test-12345678");
+        assert_eq!(loaded.openai_image_model, "gpt-image-2.5-sunburst");
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
+
 

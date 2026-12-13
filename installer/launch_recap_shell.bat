@@ -3,7 +3,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 set "PATH=%~dp0bin;%PATH%"
 echo ========================================================================
-echo   Recap Studio v2.3.0  ^(Desktop GUI + Rust Engine + Remotion 4^)
+echo   Recap Studio v2.4.0  ^(Desktop GUI + Rust Engine + Remotion 4^)
 echo ========================================================================
 echo.
 echo  [GUI 실행]
@@ -18,7 +18,7 @@ echo.
 echo  [빠른 CLI 명령어]
 echo   - 에이전트 실행 : claude  또는  agy  입력 후  /recap-maker
 echo   - 데모 테스트   : recap-core demo-assets ^&^& recap-core analyze-audio --sync-public
-echo                     recap-core index-media ^&^& recap-core render --mode draft
+echo                     recap-core index-media ^&^& recap-core verify --stills 3
 echo   - 최종 1080p60  : recap-core render --mode final --nvenc
 echo.
 powershell -NoExit -Command "$env:PATH = '%~dp0bin;' + $env:PATH; if (Test-Path '.\.venv\Scripts\Activate.ps1') { & '.\.venv\Scripts\Activate.ps1' }"

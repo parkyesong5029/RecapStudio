@@ -39,6 +39,8 @@ pub struct SceneValidation {
     pub outro_photos: Option<Vec<MediaRef>>,
     pub cutout_src: Option<String>,
     pub bg_media: Option<MediaRef>,
+    pub custom_component: Option<String>,
+    pub custom_assets: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -152,6 +154,7 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
         "magazine-grid",
         "kinetic-title",
         "collage-grid",
+        "custom",
     ];
     let valid_transitions = ["none", "fade", "wave", "diagonal", "color-bars", "light-leak"];
     let valid_frames = [
@@ -197,6 +200,20 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
         if let Some(t) = &s.title_overlay {
             check_font(t.font_family.as_deref(), &format!("{}.titleOverlay.fontFamily", s.id))?;
         }
+        if let Some(comp) = s.custom_component.as_deref() {
+            let trimmed = comp.trim();
+            if trimmed.is_empty()
+                || !trimmed
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+            {
+                bail!(
+                    "Scene '{}' has invalid customComponent '{}' (allowed: [a-zA-Z0-9_-]+)",
+                    s.id,
+                    comp
+                );
+            }
+        }
 
         let check_media = |m: &MediaRef, field: &str| -> Result<()> {
             if m.kind != "image" && m.kind != "video" {
@@ -229,6 +246,11 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
         }
         if let Some(cs) = &s.cutout_src {
             check_asset(cs, &format!("{}.cutoutSrc", s.id))?;
+        }
+        if let Some(assets) = &s.custom_assets {
+            for (i, a) in assets.iter().enumerate() {
+                check_asset(a, &format!("{}.customAssets[{}]", s.id, i))?;
+            }
         }
     }
 

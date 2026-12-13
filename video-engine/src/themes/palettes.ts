@@ -1,4 +1,4 @@
-import type { ThemeId } from '../schema/timeline';
+import type { CustomPaletteOverride, ThemeId } from '../schema/timeline';
 
 export interface ThemePalette {
   id: ThemeId;
@@ -202,3 +202,29 @@ export const PALETTES: Record<ThemeId, ThemePalette> = {
 export function getPalette(theme: ThemeId | string): ThemePalette {
   return (PALETTES as Record<string, ThemePalette>)[theme] ?? PALETTES['blue-letter'];
 }
+
+export function resolvePalette(
+  theme: ThemeId | string,
+  custom?: CustomPaletteOverride
+): ThemePalette {
+  const base = getPalette(theme);
+  if (!custom) {
+    return base;
+  }
+  return {
+    id: base.id,
+    primary: custom.primary ?? base.primary,
+    secondary: custom.secondary ?? base.secondary,
+    accent: custom.accent ?? base.accent,
+    cream: custom.cream ?? base.cream,
+    navy: custom.navy ?? base.navy,
+    textDark: custom.textDark ?? base.textDark,
+    textLight: custom.textLight ?? base.textLight,
+    warmGlow: custom.warmGlow ?? base.warmGlow,
+    sparkleColors: custom.sparkleColors ?? base.sparkleColors,
+    waveColors: custom.waveColors ?? base.waveColors,
+    barColors: custom.barColors ?? base.barColors,
+    airmailColors: custom.airmailColors ?? base.airmailColors,
+  };
+}
+

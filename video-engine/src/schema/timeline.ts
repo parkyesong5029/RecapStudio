@@ -169,6 +169,7 @@ export const SceneSchema = z.object({
     'magazine-grid',
     'kinetic-title',
     'collage-grid',
+    'custom',
   ]),
   transitionIn: TransitionTypeSchema.default('fade'),
   transitionDurationSec: z.number().min(0.1).max(2.5).default(0.7),
@@ -214,9 +215,31 @@ export const SceneSchema = z.object({
   outroPhotos: z.array(MediaItemSchema).min(1).max(3).optional(),
   closingLines: z.array(z.string()).optional(),
   signature: z.string().optional(),
+
+  // 'custom' (Level-3 AI created component / assets)
+  customComponent: z.string().optional(),
+  customAssets: z.array(z.string()).optional(),
+  customConfig: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type SceneConfig = z.infer<typeof SceneSchema>;
+
+export const CustomPaletteSchema = z.object({
+  primary: z.string().optional(),
+  secondary: z.string().optional(),
+  accent: z.string().optional(),
+  cream: z.string().optional(),
+  navy: z.string().optional(),
+  textDark: z.string().optional(),
+  textLight: z.string().optional(),
+  warmGlow: z.string().optional(),
+  sparkleColors: z.tuple([z.string(), z.string(), z.string()]).optional(),
+  waveColors: z.tuple([z.string(), z.string(), z.string()]).optional(),
+  barColors: z.tuple([z.string(), z.string(), z.string()]).optional(),
+  airmailColors: z.tuple([z.string(), z.string()]).optional(),
+});
+
+export type CustomPaletteOverride = z.infer<typeof CustomPaletteSchema>;
 
 export const BgmConfigSchema = z.object({
   src: z.string().min(1),
@@ -239,6 +262,9 @@ export type BgmTrack = z.infer<typeof BgmTrackSchema>;
 export const TimelineSchema = z.object({
   title: z.string().optional(),
   templateId: z.string().optional(),
+  customTemplateId: z.string().optional(),
+  customStylePrompt: z.string().optional(),
+  customPalette: CustomPaletteSchema.optional(),
   aspectRatio: z.enum(['16:9', '9:16', '4:5', '1:1']).default('16:9'),
   lookPreset: LookPresetSchema.default('clean'),
   theme: ThemeIdSchema.default('blue-letter'),

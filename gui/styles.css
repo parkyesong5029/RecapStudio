@@ -2693,3 +2693,207 @@ textarea {
   color: var(--text-secondary);
   line-height: 1.35;
 }
+
+/* ---------- v2.4 Level-3 AI Template Creator & Custom Library ---------- */
+.level3-creator-card {
+  background: linear-gradient(145deg, rgba(229, 154, 60, 0.10), rgba(76, 139, 245, 0.08)), var(--bg-panel);
+  border: 1px solid rgba(229, 154, 60, 0.35);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.level3-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.level3-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.level3-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-amber);
+  color: #16110a;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.level3-inputs {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 10px;
+}
+
+.level3-name-input,
+.level3-prompt-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  padding: 8px 10px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  resize: vertical;
+}
+
+.level3-name-input:focus,
+.level3-prompt-input:focus {
+  outline: none;
+  border-color: var(--accent-amber);
+}
+
+.level3-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.level3-checks {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.custom-tpl-section {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.custom-tpl-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tpl-custom-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-blue);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  z-index: 3;
+}
+
+/* ---------- v2.4 Fast Rust Verification Strip ---------- */
+.fast-verify-bar {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fast-verify-bar.ok {
+  border-color: rgba(56, 178, 122, 0.55);
+}
+
+.fast-verify-bar.err {
+  border-color: rgba(224, 90, 90, 0.65);
+}
+
+.fast-verify-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.fast-verify-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.fast-verify-pill {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.fast-verify-pill.hit {
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+
+.fast-verify-stills {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fast-verify-still-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+
+.fast-verify-still-card:hover {
+  border-color: var(--accent-amber);
+}
+
+.fast-verify-thumb {
+  height: 62px;
+  width: auto;
+  border-radius: 4px;
+  object-fit: cover;
+  display: block;
+}
+
+.fast-verify-still-meta {
+  font-size: 10px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  text-align: center;
+}
+
+@media (max-width: 980px) {
+  .level3-inputs {
+    grid-template-columns: 1fr;
+  }
+}
+

@@ -1,12 +1,14 @@
 mod audio;
 mod auto_timeline;
 mod contact_sheet;
+mod custom_templates;
 mod demo;
 mod media;
 mod render;
 mod server;
 mod templates;
 mod validate;
+mod verify;
 
 use std::path::PathBuf;
 use anyhow::Result;
@@ -33,7 +35,7 @@ pub enum RenderMode {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Launch local Recap Studio v2.3 Desktop GUI server
+    /// Launch local Recap Studio v2.4 Desktop GUI server
     Gui {
         #[arg(long, default_value_t = 3456)]
         port: u16,
@@ -81,6 +83,45 @@ enum Commands {
     Validate {
         #[arg(long)]
         timeline: Option<PathBuf>,
+    },
+    /// Static lint custom Level-3 TSX scenes and regenerate registry.generated.ts
+    LintCustom {
+        #[arg(long, alias = "sync")]
+        sync_registry: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fast multi-stage Rust verifier (Lint + Validate + Incremental TSC + Cached Bundle + Parallel Stills + Luma Inspect)
+    Verify {
+        #[arg(long)]
+        timeline: Option<PathBuf>,
+        #[arg(long, default_value_t = 3)]
+        stills: usize,
+        #[arg(long)]
+        typecheck: bool,
+        #[arg(long)]
+        auto_quarantine: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Generate AI artwork/transparent PNG via Nano Banana 3, Neon Banana 3, Preview, or GPT Image
+    GenerateImage {
+        #[arg(long)]
+        prompt: String,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value = "auto")]
+        provider: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long, default_value = "16:9")]
+        aspect: String,
+        #[arg(long, default_value = "2K")]
+        size: String,
+        #[arg(long)]
+        transparent: bool,
+        #[arg(long, default_value = "media")]
+        target: String,
     },
     /// Optimized Remotion renderer & preview launcher
     Render {
@@ -173,6 +214,82 @@ fn main() -> Result<()> {
         Commands::Validate { timeline } => {
             let path = timeline.unwrap_or_else(|| root.join("video-engine/src/data/timeline.json"));
             validate::run_validate(&root, &path)?;
+        }
+        Commands::LintCustom {
+            sync_registry,
+            json,
+        } => {
+            let rep = custom_templates::sync_custom_registry(&root)?;
+            let _ = sync_registry;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            } else {
+                println!(
+                    "[OK] Custom TSX lint: {} checked, {} registered, {} rejected ({:.2}ms)",
+                    rep.lint.checked_files,
+                    rep.registered.len(),
+                    rep.rejected.len(),
+                    rep.lint.elapsed_ms
+                );
+                for iss in &rep.lint.issues {
+                    println!("  - [{}:{}] {}:{} {}", iss.severity, iss.rule, iss.file, iss.line, iss.message);
+                }
+            }
+            if !rep.rejected.is_empty() && !json {
+                anyhow::bail!("{} custom TSX component(s) had Remotion lint errors", rep.rejected.len());
+            }
+        }
+        Commands::Verify {
+            timeline,
+            stills,
+            typecheck,
+            auto_quarantine,
+            json,
+        } => {
+            let rep = verify::run_verify(
+                &root,
+                timeline.as_deref(),
+                stills,
+                typecheck,
+                auto_quarantine,
+            )?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            } else {
+                println!("{}", rep.summary_text);
+                for st in &rep.stills {
+                    println!(
+                        "  still {:.2}s (f{}): {}x{} luma={:.1} std={:.1} ok={} warnings={:?}",
+                        st.sec, st.frame, st.width, st.height, st.mean_luma, st.std_luma, st.ok, st.warnings
+                    );
+                }
+            }
+            if !rep.ok {
+                anyhow::bail!("Verification failed quality/lint checks");
+            }
+        }
+        Commands::GenerateImage {
+            prompt,
+            out,
+            provider,
+            model,
+            aspect,
+            size,
+            transparent,
+            target,
+        } => {
+            let res = server::run_generate_image_cli(
+                &root,
+                &prompt,
+                out.as_deref(),
+                &provider,
+                model.as_deref(),
+                &aspect,
+                &size,
+                transparent,
+                &target,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&res)?);
         }
         Commands::Render {
             mode,

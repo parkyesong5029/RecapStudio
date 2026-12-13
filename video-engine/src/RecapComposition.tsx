@@ -10,8 +10,9 @@ import {
   useVideoConfig,
 } from 'remotion';
 import type { SceneConfig, TimelineData } from './schema/timeline';
-import { getPalette } from './themes/palettes';
+import { resolvePalette } from './themes/palettes';
 import { ensureFontsLoaded, SceneFontProvider } from './utils/fonts';
+import { CustomSceneHost } from './components/custom/CustomSceneHost';
 import { EmotionalCaption } from './components/EmotionalCaption';
 import { OuterFrame } from './components/OuterFrame';
 import { TitleCardOverlay } from './components/TitleCardOverlay';
@@ -42,7 +43,7 @@ const SceneContent: React.FC<{
   startSec: number;
   beatTimesSec?: number[];
   showProgressBar: boolean;
-  palette: ReturnType<typeof getPalette>;
+  palette: ReturnType<typeof resolvePalette>;
   defaultFontFamily?: string;
   defaultCaptionFontFamily?: string;
 }> = ({
@@ -141,6 +142,14 @@ const SceneContent: React.FC<{
       case 'collage-grid':
         return (
           <CollageGridScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'custom':
+        return (
+          <CustomSceneHost
             scene={scene}
             sceneDurationFrames={durationFrames}
             palette={palette}
@@ -316,7 +325,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
   ensureFontsLoaded();
 
   const { fps, durationInFrames } = useVideoConfig();
-  const palette = getPalette(props.theme);
+  const palette = resolvePalette(props.theme, props.customPalette);
 
   const scheduled: ScheduledScene[] = [];
   let cursor = 0;

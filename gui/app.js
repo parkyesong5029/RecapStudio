@@ -197,6 +197,7 @@
     aspectRatio: '16:9',
     templateCardAspects: {},
     templatesCatalog: [],
+    customTemplates: [],
     templateAnalysis: null,
     templateCategoryFilter: 'all',
     timeline: null,
@@ -212,6 +213,8 @@
     ytdlpInstalled: false,
     outputs: [],
     nbAuthMode: 'antigravity',
+    selectedGeminiModel: 'gemini-nano-banana-3',
+    selectedOpenaiModel: 'gpt-image-2.5-sunburst',
     agyLoggedIn: false,
     agyInstalled: false,
     logSeq: 0,
@@ -1316,6 +1319,11 @@
 
   function getActiveMediaItem(scene, idx) {
     if (scene.type === 'single') return scene.media || null;
+    if (scene.type === 'custom') {
+      if (scene.media) return scene.media;
+      if (Array.isArray(scene.photos) && scene.photos.length) return scene.photos[idx] || scene.photos[0];
+      return null;
+    }
     if (scene.type === 'split') return idx === 1 ? scene.rightMedia || null : scene.leftMedia || null;
     if (scene.type === 'cutout-hero') return scene.bgMedia || null;
     const arr = getScenePhotosArray(scene);
@@ -1354,7 +1362,9 @@
     if (state.selectedSceneIdx < 0) state.selectedSceneIdx = 0;
 
     const scene = tl.scenes[state.selectedSceneIdx];
-    const palette = THEME_PALETTES[tl.theme] || THEME_PALETTES['warm-retreat'];
+    const basePalette = THEME_PALETTES[tl.theme] || THEME_PALETTES['warm-retreat'];
+    const palette =
+      tl.customPalette && typeof tl.customPalette === 'object' ? { ...basePalette, ...tl.customPalette } : basePalette;
     const { titleCss, capCss, titleItalicOk } = resolveEffectiveSceneFonts(tl, scene);
     const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
     let bodyHtml = '';
@@ -1714,6 +1724,29 @@
           </div>
         </div>
       `;
+    } else if (scene.type === 'custom') {
+      const heroMedia = scene.media || (Array.isArray(scene.photos) && scene.photos[0]) || null;
+      const assets = Array.isArray(scene.customAssets) ? scene.customAssets : [];
+      const assetsHtml = assets.length
+        ? `<div style="position:absolute;top:24px;right:24px;display:flex;gap:10px;z-index:26;">
+             ${assets
+               .slice(0, 3)
+               .map((a) => `<img src="${escapeHtml(mediaSrcToPreviewUrl(a))}" alt="" style="height:${isPortrait ? 92 : 112}px;width:auto;border-radius:10px;border:2px solid rgba(255,255,255,0.45);background:rgba(0,0,0,0.28);object-fit:contain;padding:4px;" />`)
+               .join('')}
+           </div>`
+        : '';
+      bodyHtml = `
+        <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
+          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" style="position:absolute;inset:0;">
+            ${heroMedia ? renderMediaImgOrVidHtml(heroMedia) : `<div style="width:100%;height:100%;background:radial-gradient(circle at 30% 25%, ${palette.primary}, ${palette.navy});"></div>`}
+          </div>
+          <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,24,0.16) 0%,rgba(8,12,24,0.52) 100%);pointer-events:none;"></div>
+          <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;">
+            ✨ AI 커스텀 TSX · ${escapeHtml(scene.customComponent || 'default')}
+          </div>
+          ${assetsHtml}
+        </div>
+      `;
     }
 
     // Outer frame wrapping (7 frames)
@@ -1916,6 +1949,7 @@
           'collage-grid': '콜라주',
           'cutout-hero': '누끼',
           'notebook-outro': '엔딩편지',
+          custom: 'AI커스텀',
         };
         return `<button type="button" class="scene-num-pill ${i === state.selectedSceneIdx ? 'active' : ''}" data-idx="${i}">${i + 1}. ${typeNames[s.type] || s.type}</button>`;
       })
@@ -1959,7 +1993,7 @@
       .map((m) => `<option value="${escapeHtml(m.src)}" data-kind="${m.kind}" ${activeItem?.src === m.src ? 'selected' : ''}>${escapeHtml(m.name)} (${m.kind === 'video' ? '영상' : '사진'})</option>`)
       .join('');
 
-    const showMetaBlock = ['film-strip', 'magazine-grid', 'kinetic-title', 'collage-grid', 'postcard'].includes(scene.type);
+    const showMetaBlock = ['film-strip', 'magazine-grid', 'kinetic-title', 'collage-grid', 'postcard', 'custom'].includes(scene.type);
 
     insp.innerHTML = `
       <div class="insp-section">
@@ -1968,7 +2002,7 @@
           <span style="font-size:10px;color:var(--text-muted);">${Number(scene.durationSec || 3).toFixed(1)}초</span>
         </div>
         <div class="form-group">
-          <label for="inspType">화면 레이아웃 (10종)</label>
+          <label for="inspType">화면 레이아웃 (11종)</label>
           <select id="inspType">
             <option value="single" ${scene.type === 'single' ? 'selected' : ''}>단독 풀화면 (사진·영상 1장)</option>
             <option value="split" ${scene.type === 'split' ? 'selected' : ''}>좌우·상하 2분할 비교</option>
@@ -1980,8 +2014,20 @@
             <option value="collage-grid" ${scene.type === 'collage-grid' ? 'selected' : ''}>벤토·테이프 콜라주 (1~4장)</option>
             <option value="cutout-hero" ${scene.type === 'cutout-hero' ? 'selected' : ''}>인물 누끼 주인공 강조</option>
             <option value="notebook-outro" ${scene.type === 'notebook-outro' ? 'selected' : ''}>엔딩 노트북 편지</option>
+            <option value="custom" ${scene.type === 'custom' ? 'selected' : ''}>AI 커스텀 씬 (레벨 3 TSX)</option>
           </select>
         </div>
+
+        ${
+          scene.type === 'custom'
+            ? `
+        <div class="form-group">
+          <label for="inspCustomComp">커스텀 TSX 컴포넌트 슬러그</label>
+          <input type="text" id="inspCustomComp" value="${escapeHtml(scene.customComponent || '')}" placeholder="예: sunset_postcard" />
+        </div>
+        `
+            : ''
+        }
 
         <div class="insp-slider-row">
           <div class="insp-slider-head"><span>장면 길이</span><span class="insp-slider-val" id="inspDurVal">${Number(scene.durationSec || 3).toFixed(1)}초</span></div>
@@ -2194,7 +2240,7 @@
       const nextType = e.target.value;
       const fallbackMedia = activeItem || (state.publicMedia[0] ? { src: state.publicMedia[0].src, kind: state.publicMedia[0].kind, focusX: 0.5, focusY: 0.5, kenBurns: 'zoom-in' } : { src: 'media/P01.jpg', kind: 'image' });
       scene.type = nextType;
-      if ((nextType === 'single' || nextType === 'kinetic-title' || nextType === 'film-strip') && !scene.media) {
+      if ((nextType === 'single' || nextType === 'kinetic-title' || nextType === 'film-strip' || nextType === 'custom') && !scene.media) {
         scene.media = { ...fallbackMedia };
       }
       if (nextType === 'split') {
@@ -2212,6 +2258,15 @@
       renderSceneCanvas();
       renderSceneInspector();
     });
+
+    if ($('inspCustomComp')) {
+      $('inspCustomComp').addEventListener('input', (e) => {
+        const val = e.target.value.trim();
+        if (val) scene.customComponent = val;
+        else delete scene.customComponent;
+        renderSceneCanvas();
+      });
+    }
 
     if ($('inspBigHeadline')) {
       $('inspBigHeadline').addEventListener('input', (e) => {
@@ -2527,6 +2582,70 @@
     }
   }
 
+  async function runFastVerify() {
+    const bar = $('fastVerifyResultBar');
+    const btn = $('btnFastVerify');
+    if (!bar || !btn) return;
+    btn.disabled = true;
+    const origText = btn.textContent;
+    btn.textContent = '검증 중...';
+    bar.hidden = false;
+    bar.className = 'fast-verify-bar';
+    bar.innerHTML = '<div class="fast-verify-head">⚡ Rust 검증기 실행 중 (TSX 린트 · 증분 TSC · 번들 캐시 · 병렬 스틸 3장)...</div>';
+    try {
+      const res = await apiJson('/api/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stills: 3, typecheck: true, autoQuarantine: true }),
+      });
+      const cacheBadge = res.bundleCacheHit ? '번들 캐시 HIT' : '콜드 번들';
+      const stillsHtml = (res.stills || [])
+        .map((s) => {
+          const fname = s.fileName || s.filename || 'still.png';
+          const baseUrl = s.url || `/api/verify/stills/${encodeURIComponent(fname)}`;
+          const url = `${baseUrl}?t=${Date.now()}`;
+          return `
+            <div class="fast-verify-still-card" data-url="${escapeHtml(url)}" data-name="${escapeHtml(fname)}">
+              <img src="${escapeHtml(url)}" alt="${escapeHtml(fname)}" class="fast-verify-thumb" />
+              <div class="fast-verify-still-meta">${Number(s.sec || 0).toFixed(1)}s · Y${Math.round(s.meanLuma || 0)}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      bar.className = `fast-verify-bar ${res.ok ? 'ok' : 'err'}`;
+      bar.innerHTML = `
+        <div class="fast-verify-head">
+          <strong>${res.ok ? '✅ Rust 고속 검증 통과' : '⚠️ 검증 주의/오류 확인'} — ${escapeHtml(res.summaryText || '')}</strong>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnCloseFastVerify">닫기</button>
+        </div>
+        <div class="fast-verify-meta">
+          <span class="fast-verify-pill">총 ${res.totalMs ?? 0}ms</span>
+          <span class="fast-verify-pill">린트 ${res.lintMs ?? 0}ms</span>
+          <span class="fast-verify-pill">TSC ${res.tscMs ?? 0}ms</span>
+          <span class="fast-verify-pill ${res.bundleCacheHit ? 'hit' : ''}">${cacheBadge} ${res.bundleMs ?? 0}ms</span>
+          <span class="fast-verify-pill">스틸 ${res.stillsMs ?? 0}ms</span>
+          <span class="fast-verify-pill">픽셀검사 ${res.inspectMs ?? 0}ms</span>
+        </div>
+        ${stillsHtml ? `<div class="fast-verify-stills">${stillsHtml}</div>` : ''}
+      `;
+      $('btnCloseFastVerify')?.addEventListener('click', () => {
+        bar.hidden = true;
+      });
+      bar.querySelectorAll('.fast-verify-still-card').forEach((card) => {
+        card.addEventListener('click', () => openLightbox(card.dataset.name, card.dataset.url));
+      });
+      toast(res.ok ? `고속 Rust 검증 완료 (${res.totalMs ?? 0}ms)` : '일부 검증 항목을 확인하세요.', res.ok ? 'ok' : 'err');
+    } catch (e) {
+      bar.className = 'fast-verify-bar err';
+      bar.innerHTML = `<div class="fast-verify-head"><strong>❌ Rust 검증 실패: ${escapeHtml(e.message)}</strong></div>`;
+      toast(`검증 실패: ${e.message}`, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
   function initStoryboardControls() {
     $('btnPrevScene').addEventListener('click', () => goToScene(state.selectedSceneIdx - 1));
     $('btnNextScene').addEventListener('click', () => goToScene(state.selectedSceneIdx + 1));
@@ -2562,6 +2681,9 @@
       toast(`전체 장면 길이를 약 ${target}초에 맞춰 자동 비율 조정했습니다. '저장 & 검증'을 눌러주세요.`);
     });
 
+    if ($('btnFastVerify')) {
+      $('btnFastVerify').addEventListener('click', runFastVerify);
+    }
     $('btnSaveTimeline').addEventListener('click', saveAndValidateTimeline);
     $('btnQuickEditTitle').addEventListener('click', () => openInlineEdit('title'));
     $('btnQuickEditCaption').addEventListener('click', () => openInlineEdit('caption'));
@@ -2610,15 +2732,59 @@
     }
   }
 
-  // ---------- Nano Banana 3 Studio (Antigravity Pro Google Login OR API Key) ----------
+  // ---------- AI Image Studio (Antigravity Pro / Gemini API / OpenAI GPT Image) ----------
+  const GEMINI_IMAGE_MODELS = [
+    { id: 'gemini-nano-banana-3', label: '나노 바나나 3 (gemini-nano-banana-3)' },
+    { id: 'gemini-neon-banana-3', label: '네온 바나나 3 (gemini-neon-banana-3)' },
+    { id: 'gemini-3.1-flash-image-preview', label: '나노 바나나 3 프리뷰 (3.1 Flash Preview)' },
+    { id: 'gemini-3-pro-image', label: 'Gemini 3 Pro Image (정밀 고화질)' },
+    { id: 'gemini-nano-banana-2.1', label: '나노 바나나 2.1 (경량 고효율)' },
+    { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (고속 프리뷰)' },
+  ];
+
+  const OPENAI_IMAGE_MODELS = [
+    { id: 'gpt-image-2.5-sunburst', label: 'GPT Image 2.5 Sunburst (감성·고화질)' },
+    { id: 'gpt-image-2.5-flare', label: 'GPT Image 2.5 Flare (라이팅·화보)' },
+    { id: 'gpt-image-1.5', label: 'GPT Image 1.5 (고정밀)' },
+    { id: 'gpt-image-1', label: 'GPT Image 1 (표준 안정)' },
+    { id: 'gpt-image-1-mini', label: 'GPT Image 1 Mini (초고속)' },
+  ];
+
+  function populateNbModelOptions(mode) {
+    const sel = $('nbModel');
+    const lbl = $('nbModelLabel');
+    if (!sel) return;
+    const isOpenAi = mode === 'openai';
+    const list = isOpenAi ? OPENAI_IMAGE_MODELS : GEMINI_IMAGE_MODELS;
+    const desired = isOpenAi ? state.selectedOpenaiModel : state.selectedGeminiModel;
+    sel.innerHTML = list
+      .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`)
+      .join('');
+    if (desired && list.some((m) => m.id === desired)) {
+      sel.value = desired;
+    } else {
+      sel.value = list[0].id;
+    }
+    // Always keep model selector enabled across Antigravity Google Login, Gemini API, and OpenAI modes
+    sel.disabled = false;
+    if (lbl) {
+      lbl.textContent = isOpenAi
+        ? '모델 선택 (OpenAI GPT Image)'
+        : mode === 'antigravity'
+          ? '모델 선택 (나노/네온 바나나 3 자유 선택)'
+          : '모델 선택 (Gemini API)';
+    }
+  }
+
   function syncNbAuthModeUI() {
-    const isAgy = state.nbAuthMode === 'antigravity';
+    const mode = state.nbAuthMode || 'antigravity';
     document.querySelectorAll('[data-nb-auth]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.nbAuth === state.nbAuthMode);
+      b.classList.toggle('active', b.dataset.nbAuth === mode);
     });
-    $('nbAgyAuthCard').hidden = !isAgy;
-    $('nbApiKeyDrawer').hidden = isAgy;
-    $('nbModel').disabled = isAgy;
+    if ($('nbAgyAuthCard')) $('nbAgyAuthCard').hidden = mode !== 'antigravity';
+    if ($('nbApiKeyDrawer')) $('nbApiKeyDrawer').hidden = mode !== 'apikey';
+    if ($('nbOpenaiKeyDrawer')) $('nbOpenaiKeyDrawer').hidden = mode !== 'openai';
+    populateNbModelOptions(mode);
   }
 
   async function refreshAntigravityAuth() {
@@ -2629,7 +2795,7 @@
       const dot = $('agyAuthDot');
       dot.className = `agent-dot ${s.loggedIn ? 'installed' : s.installed ? 'custom' : ''}`;
       $('agyAuthTitle').textContent = s.loggedIn
-        ? 'Antigravity Google 계정 연결됨 (나노 바나나 3 준비)'
+        ? 'Antigravity Google 계정 연결됨 (나노/네온 바나나 3 준비)'
         : s.installed
           ? 'Antigravity Google 계정 로그인 필요'
           : 'Antigravity CLI (agy) 미설치';
@@ -2642,16 +2808,20 @@
   async function loadSettings() {
     try {
       const s = await apiJson('/api/settings');
-      if (s.defaultModel && $('nbModel').querySelector(`option[value="${s.defaultModel}"]`)) {
-        $('nbModel').value = s.defaultModel;
+      if (s.defaultModel) state.selectedGeminiModel = s.defaultModel;
+      if (s.openaiImageModel) state.selectedOpenaiModel = s.openaiImageModel;
+      if (s.nbAuthMode) state.nbAuthMode = s.nbAuthMode;
+      syncNbAuthModeUI();
+      if ($('apiKeyStatusText')) {
+        $('apiKeyStatusText').textContent = s.hasApiKey
+          ? `저장된 Gemini 키: ${s.apiKeyMasked}`
+          : '저장된 키 없음 (환경변수 GEMINI_API_KEY 또는 아래 입력)';
       }
-      if (s.nbAuthMode) {
-        state.nbAuthMode = s.nbAuthMode;
-        syncNbAuthModeUI();
+      if ($('openaiKeyStatusText')) {
+        $('openaiKeyStatusText').textContent = s.hasOpenaiKey
+          ? `저장된 OpenAI 키: ${s.openaiKeyMasked}`
+          : '저장된 키 없음 (환경변수 OPENAI_API_KEY 또는 아래 입력)';
       }
-      $('apiKeyStatusText').textContent = s.hasApiKey
-        ? `저장된 API 키: ${s.apiKeyMasked}`
-        : '저장된 키 없음 (환경변수 GEMINI_API_KEY 또는 아래 입력)';
     } catch (e) {
       console.error('settings err', e);
     }
@@ -2663,12 +2833,16 @@
       const items = [
         ...(cutoutRes.files || []).map((f) => ({ ...f, badge: '스티커/누끼', isCutout: true })),
         ...(mediaRes.files || [])
-          .filter((f) => f.name.startsWith('nb_') && f.kind === 'image')
-          .map((f) => ({ ...f, badge: '나노바나나3', isCutout: false })),
+          .filter((f) => (f.name.startsWith('nb_') || f.name.startsWith('gpt_')) && f.kind === 'image')
+          .map((f) => ({
+            ...f,
+            badge: f.name.startsWith('gpt_') ? 'GPT Image' : '나노/네온바나나3',
+            isCutout: false,
+          })),
       ];
       const host = $('nbGallery');
       if (!items.length) {
-        host.innerHTML = '<div class="muted-note">아직 생성된 나노 바나나 3 이미지가 없습니다.</div>';
+        host.innerHTML = '<div class="muted-note">아직 생성된 AI 이미지가 없습니다.</div>';
         return;
       }
       host.innerHTML = items
@@ -2715,10 +2889,31 @@
       });
     });
 
+    if ($('nbModel')) {
+      $('nbModel').addEventListener('change', () => {
+        const val = $('nbModel').value;
+        if (state.nbAuthMode === 'openai') {
+          state.selectedOpenaiModel = val;
+          apiJson('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ openaiImageModel: val }),
+          }).catch(() => {});
+        } else {
+          state.selectedGeminiModel = val;
+          apiJson('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ defaultModel: val }),
+          }).catch(() => {});
+        }
+      });
+    }
+
     $('btnAgyLogin').addEventListener('click', async () => {
       try {
         const res = await apiJson('/api/auth/antigravity-login', { method: 'POST' });
-        toast(res.message || '브라우저에서 Google 로그인을 완료한 뒤 새로고침을 누르세요.');
+        toast(res.message || '터미널 및 브라우저에서 Google 로그인을 완료한 뒤 새로고침을 누르세요.');
       } catch (e) {
         toast(`로그인 실행 실패: ${e.message}`, 'err');
       }
@@ -2739,13 +2934,13 @@
     $('btnSaveApiKey').addEventListener('click', async () => {
       const key = $('geminiApiKeyInput').value.trim();
       if (!key) {
-        toast('API 키를 입력하세요.', 'err');
+        toast('Gemini API 키를 입력하세요.', 'err');
         return;
       }
       await apiJson('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ geminiApiKey: key, defaultModel: $('nbModel').value }),
+        body: JSON.stringify({ geminiApiKey: key, defaultModel: state.selectedGeminiModel || $('nbModel').value }),
       });
       $('geminiApiKeyInput').value = '';
       toast('Gemini API 키가 안전하게 저장되었습니다.');
@@ -2758,9 +2953,39 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ clearApiKey: true }),
       });
-      toast('API 키가 삭제되었습니다.');
+      toast('Gemini API 키가 삭제되었습니다.');
       loadSettings();
     });
+
+    if ($('btnSaveOpenaiKey')) {
+      $('btnSaveOpenaiKey').addEventListener('click', async () => {
+        const key = $('openaiApiKeyInput').value.trim();
+        if (!key) {
+          toast('OpenAI API 키를 입력하세요.', 'err');
+          return;
+        }
+        await apiJson('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ openaiApiKey: key, openaiImageModel: state.selectedOpenaiModel || $('nbModel').value }),
+        });
+        $('openaiApiKeyInput').value = '';
+        toast('OpenAI GPT Image 키가 안전하게 저장되었습니다.');
+        loadSettings();
+      });
+    }
+
+    if ($('btnClearOpenaiKey')) {
+      $('btnClearOpenaiKey').addEventListener('click', async () => {
+        await apiJson('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearOpenaiApiKey: true }),
+        });
+        toast('OpenAI API 키가 삭제되었습니다.');
+        loadSettings();
+      });
+    }
 
     $('btnNbGenerate').addEventListener('click', async () => {
       const prompt = $('nbPrompt').value.trim();
@@ -2777,6 +3002,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             prompt,
+            provider: state.nbAuthMode,
             authMode: state.nbAuthMode,
             model: $('nbModel').value,
             aspectRatio: $('nbAspect').value,
@@ -2785,7 +3011,7 @@
             target: $('nbTarget').value,
           }),
         });
-        toast(`나노 바나나 3 이미지 저장 완료: ${res.filename}`);
+        toast(`AI 이미지 생성 완료 (${res.model || res.provider || ''}): ${res.filename}`);
         await Promise.all([loadNbGallery(), loadMedia(), loadStatus()]);
       } catch (e) {
         toast(`이미지 생성 실패: ${e.message}`, 'err');
@@ -3033,10 +3259,16 @@
     const recId = state.templateAnalysis?.recommended_template_id;
     const effectiveId = isAuto ? (recId || 'blue-postcard') : state.templateId;
     const spec = state.templatesCatalog.find((t) => t.id === effectiveId);
+    const customKey = effectiveId.startsWith('custom:') ? effectiveId.slice('custom:'.length) : effectiveId;
+    const customSpec = (state.customTemplates || []).find((ct) => ct.slug === customKey || ct.id === effectiveId);
 
     if (isAuto) {
       nameEl.textContent = spec ? `✨ AI 자동 추천 → ${spec.name_ko}` : '✨ AI 자동 추천 모드';
       metaEl.textContent = `비율 ${state.aspectRatio} · 미디어/음악 분석 후 자동 매칭`;
+    } else if (customSpec) {
+      const cCount = (customSpec.customComponents || customSpec.components || []).length;
+      nameEl.textContent = `✨ [AI 커스텀] ${customSpec.nameKo || customSpec.slug}`;
+      metaEl.textContent = `TSX ${cCount}종 · 비율 ${state.aspectRatio}`;
     } else if (spec) {
       nameEl.textContent = `🎨 ${spec.name_ko}`;
       metaEl.textContent = `${spec.subtitle_ko} · 비율 ${state.aspectRatio}`;
@@ -3045,7 +3277,11 @@
       metaEl.textContent = `비율 ${state.aspectRatio}`;
     }
 
-    if (spec?.preview_image) {
+    const customThumb = customSpec?.previewImage || customSpec?.previewUrl;
+    if (customThumb) {
+      swatchEl.style.background = '#181c26';
+      swatchEl.innerHTML = `<img src="${escapeHtml(customThumb)}" alt="${escapeHtml(customSpec.nameKo || '')}" class="brief-tpl-thumb" />`;
+    } else if (spec?.preview_image) {
       swatchEl.style.background = spec.bg_hex || '#181c26';
       swatchEl.innerHTML = `<img src="${escapeHtml(spec.preview_image)}" alt="${escapeHtml(spec.name_ko || '')}" class="brief-tpl-thumb" />`;
     } else if (spec?.accent_hex) {
@@ -3075,6 +3311,107 @@
         <div class="tpl-preview-caption">${escapeHtml(t.subtitle_ko || t.name_en)}</div>
       </div>
     `;
+  }
+
+  function renderCustomTemplatesBlock(cat) {
+    const customList = state.customTemplates || [];
+    const badgeEl = $('customTplCountBadge');
+    const secCountEl = $('customTplSectionCount');
+    const secEl = $('customTemplatesSection');
+    const cGrid = $('customTemplateGrid');
+    if (badgeEl) badgeEl.textContent = String(customList.length);
+    if (secCountEl) secCountEl.textContent = String(customList.length);
+    if (!secEl || !cGrid) return;
+
+    const showSection = cat === 'custom' || customList.length > 0;
+    secEl.hidden = !showSection;
+    if (!showSection) return;
+
+    if (!customList.length) {
+      cGrid.innerHTML =
+        '<div class="muted-note" style="padding:10px 4px;">아직 저장된 AI 커스텀 템플릿이 없습니다. 위 "AI 자율 커스텀 템플릿 만들기" 카드에서 나만의 스타일을 창작하거나 현재 구성을 보관해보세요.</div>';
+      return;
+    }
+
+    const ratios = ['16:9', '9:16', '4:5', '1:1'];
+    cGrid.innerHTML = customList
+      .map((ct) => {
+        const key = `custom:${ct.slug}`;
+        const isSelected = state.templateId === ct.slug || state.templateId === key || state.timeline?.customTemplateId === ct.slug;
+        const activeAspect = state.templateCardAspects[key] || state.aspectRatio || ct.recommendedAspect || ct.aspectRatio || '16:9';
+        const previewSrc = ct.previewImage || `/api/custom-templates/${encodeURIComponent(ct.slug)}/preview.jpg?t=${encodeURIComponent(ct.createdAtMs || ct.updatedAtMs || '')}`;
+        const ratioPillsHtml = ratios
+          .map(
+            (r) => `<button type="button" class="tpl-card-ratio-pill ${activeAspect === r ? 'active' : ''}" data-custom-slug="${escapeHtml(ct.slug)}" data-ratio="${r}">${r}</button>`
+          )
+          .join('');
+        const compArr = ct.customComponents || ct.components || [];
+        const compCount = Array.isArray(compArr) ? compArr.length : 0;
+        return `
+          <div class="tpl-card ${isSelected ? 'selected' : ''}">
+            <div style="position:relative;">
+              <div class="tpl-preview-box" style="background:#161b26;">
+                <img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(ct.nameKo || ct.slug)}" class="tpl-preview-img" loading="lazy" />
+                <div class="tpl-preview-scrim"></div>
+                <button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(ct.nameKo || ct.slug)}" data-zoom-url="${escapeHtml(previewSrc)}">🔍 크게</button>
+                <div class="tpl-preview-caption">${escapeHtml(ct.slug)}</div>
+              </div>
+              <span class="tpl-custom-badge">AI 커스텀 · TSX ${compCount}종</span>
+            </div>
+            <div class="tpl-card-body">
+              <div class="tpl-card-title-row">
+                <span class="tpl-card-name">${escapeHtml(ct.nameKo || ct.slug)}</span>
+                <span class="muted-note" style="margin:0;font-size:10px;">${escapeHtml(ct.theme || 'custom')}</span>
+              </div>
+              <div class="tpl-card-desc">${escapeHtml(ct.stylePrompt || 'AI 자율 디자인 커스텀 템플릿')}</div>
+              <div class="tpl-card-aspect-row">
+                <div class="tpl-card-aspect-pills">${ratioPillsHtml}</div>
+                <span class="tpl-rec-aspect-note">4종 비율 가능</span>
+              </div>
+            </div>
+            <div class="tpl-card-foot">
+              <button type="button" class="btn btn-primary btn-xs flex-1 custom-tpl-apply" data-custom-slug="${escapeHtml(ct.slug)}">바로 적용</button>
+              <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle custom-tpl-del" data-custom-slug="${escapeHtml(ct.slug)}">삭제</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    cGrid.querySelectorAll('.tpl-zoom-btn').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (b.dataset.zoomUrl) openLightbox(b.dataset.zoomTitle, b.dataset.zoomUrl);
+      });
+    });
+    cGrid.querySelectorAll('.tpl-card-ratio-pill').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const slug = b.dataset.customSlug;
+        const ratio = b.dataset.ratio;
+        state.templateCardAspects[`custom:${slug}`] = ratio;
+        renderTemplatesTab();
+      });
+    });
+    cGrid.querySelectorAll('.custom-tpl-apply').forEach((b) => {
+      b.addEventListener('click', () => {
+        const slug = b.dataset.customSlug;
+        const ratio = state.templateCardAspects[`custom:${slug}`] || state.aspectRatio;
+        applyCustomTemplateBySlug(slug, ratio, true, true);
+      });
+    });
+    cGrid.querySelectorAll('.custom-tpl-del').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const slug = b.dataset.customSlug;
+        try {
+          await apiJson(`/api/custom-templates/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+          toast(`커스텀 템플릿 삭제됨: ${slug}`);
+          await loadTemplates();
+        } catch (e) {
+          toast(`삭제 실패: ${e.message}`, 'err');
+        }
+      });
+    });
   }
 
   function renderTemplatesTab() {
@@ -3135,13 +3472,18 @@
       });
     }
 
+    const cat = state.templateCategoryFilter || 'all';
+    renderCustomTemplatesBlock(cat);
+
     if (!gridEl) return;
+    gridEl.hidden = cat === 'custom';
+    if (cat === 'custom') return;
+
     const scoresMap = {};
     (analysis?.all_scores || []).forEach((s) => {
       scoresMap[s.template_id] = s;
     });
     const recId = analysis?.recommended_template_id;
-    const cat = state.templateCategoryFilter || 'all';
     const items = (state.templatesCatalog || []).filter((t) => cat === 'all' || t.category === cat);
     const ratios = ['16:9', '9:16', '4:5', '1:1'];
 
@@ -3223,6 +3565,7 @@
     try {
       const res = await apiJson('/api/templates');
       state.templatesCatalog = res.templates || [];
+      state.customTemplates = res.customTemplates || [];
       state.templateAnalysis = res.analysis || null;
       if (res.activeTemplateId) state.templateId = res.activeTemplateId;
       if (res.activeAspectRatio) syncAspectUi(res.activeAspectRatio);
@@ -3231,6 +3574,28 @@
       if (showToast) toast('사진·음악·브리프 분석 및 추천 순위를 갱신했습니다.');
     } catch (e) {
       console.error('loadTemplates err', e);
+    }
+  }
+
+  async function applyCustomTemplateBySlug(slug, aspectRatio, regenerateTimeline = true, jumpToStoryboard = false) {
+    try {
+      const res = await apiJson('/api/custom-templates/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug, aspectRatio, regenerateTimeline }),
+      });
+      state.templateId = `custom:${slug}`;
+      if (aspectRatio) syncAspectUi(aspectRatio);
+      updateBriefTemplateCard();
+      renderTemplatesTab();
+      await Promise.all([loadTimeline(), loadStatus()]);
+      toast(`AI 커스텀 템플릿 적용 완료: ${res.template?.nameKo || slug} · ${aspectRatio || state.aspectRatio}`);
+      if (jumpToStoryboard) {
+        const sbTab = document.querySelector('[data-center-tab="storyboard"]');
+        if (sbTab) sbTab.click();
+      }
+    } catch (e) {
+      toast(`커스텀 템플릿 적용 실패: ${e.message}`, 'err');
     }
   }
 
@@ -3309,6 +3674,48 @@
     if ($('btnUseAutoTemplate')) {
       $('btnUseAutoTemplate').addEventListener('click', () => {
         applyTemplateOrAspect({ templateId: 'auto', regenerateTimeline: true });
+      });
+    }
+
+    if ($('btnCreateCustomTemplate')) {
+      $('btnCreateCustomTemplate').addEventListener('click', () => {
+        const prompt = $('customTplPrompt')?.value.trim() || '';
+        const customName = $('customTplName')?.value.trim() || '';
+        if (!prompt && !customName) {
+          toast('만들고 싶은 템플릿 이름이나 분위기 설명을 입력하세요.', 'err');
+          $('customTplPrompt')?.focus();
+          return;
+        }
+        const effectivePrompt = prompt || `${customName} 테마의 독창적인 맞춤 영상 템플릿을 창작해주세요.`;
+        startJob({
+          action: 'create-custom-template',
+          prompt: effectivePrompt,
+          options: {
+            ...collectAiOptions(),
+            customName: customName || undefined,
+            customAutonomous: $('chkCustomAutonomous')?.checked ?? true,
+            customGenArt: $('chkCustomGenArt')?.checked ?? true,
+            customAutoSave: $('chkCustomAutoSave')?.checked ?? true,
+          },
+        });
+      });
+    }
+
+    if ($('btnSaveCurAsCustomTpl')) {
+      $('btnSaveCurAsCustomTpl').addEventListener('click', async () => {
+        try {
+          const nameKo = $('customTplName')?.value.trim() || undefined;
+          const stylePrompt = $('customTplPrompt')?.value.trim() || undefined;
+          const res = await apiJson('/api/custom-templates/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nameKo, stylePrompt }),
+          });
+          toast(`커스텀 템플릿 보관 완료: ${res.template?.nameKo || res.template?.slug}`);
+          await loadTemplates();
+        } catch (e) {
+          toast(`보관 실패: ${e.message}`, 'err');
+        }
       });
     }
 
