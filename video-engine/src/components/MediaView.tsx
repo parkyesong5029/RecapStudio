@@ -25,7 +25,8 @@ export const MediaView: React.FC<MediaViewProps> = ({
   style,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const isPortraitCanvas = height > width;
 
   const focusX = item.focusX ?? 0.5;
   const focusY = item.focusY ?? 0.45;
@@ -113,15 +114,16 @@ export const MediaView: React.FC<MediaViewProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '28px 0',
+            padding: isPortraitCanvas ? '24px 28px' : '28px 0',
             boxSizing: 'border-box',
           }}
         >
           <div
             style={{
-              height: '92%',
+              height: isPortraitCanvas ? '76%' : '92%',
               aspectRatio: '9 / 16',
-              maxWidth: '48%',
+              maxWidth: isPortraitCanvas ? '88%' : '48%',
+              maxHeight: isPortraitCanvas ? '80%' : '92%',
               overflow: 'hidden',
               borderRadius: 12,
               border: '4px solid rgba(255,255,255,0.92)',
@@ -155,11 +157,12 @@ export const MediaView: React.FC<MediaViewProps> = ({
         <div
           style={{
             backgroundColor: '#FFFFFF',
-            padding: '20px 20px 64px 20px',
+            padding: isPortraitCanvas ? '16px 16px 52px 16px' : '20px 20px 64px 20px',
             borderRadius: 4,
             boxShadow: '0 20px 50px rgba(20, 32, 60, 0.22)',
             transform: `rotate(-1.8deg) scale(${0.98 + 0.03 * progress})`,
-            height: '84%',
+            height: isPortraitCanvas ? '68%' : '84%',
+            maxWidth: '84%',
             aspectRatio: '3 / 4',
             display: 'flex',
             flexDirection: 'column',

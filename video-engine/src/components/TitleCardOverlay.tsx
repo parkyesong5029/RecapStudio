@@ -34,7 +34,8 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
   sceneDurationFrames,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const isPortrait = height > width;
 
   const enter = spring({
     frame: Math.max(0, frame - Math.round(0.2 * fps)),
@@ -77,6 +78,9 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
         ? FONT_SCRIPT
         : FONT_SANS;
 
+  const scaleRatio = width < 1250 ? 0.64 : 1;
+  const lineW = isPortrait ? 240 : 360;
+
   return (
     <div
       style={{
@@ -84,6 +88,7 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
         ...posStyle,
         display: 'flex',
         flexDirection: 'column',
+        maxWidth: width < 1250 ? '88%' : undefined,
         zIndex: 52,
         opacity: enter * fadeOut,
         pointerEvents: 'none',
@@ -93,31 +98,33 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 18,
+          justifyContent: 'center',
+          gap: isPortrait ? 12 : 18,
           transform: `translateY(${(1 - enter) * 20}px)`,
         }}
       >
-        <SparkleIcon size={24} color={palette.secondary} scale={enter} />
+        <SparkleIcon size={Math.round(24 * scaleRatio)} color={palette.secondary} scale={enter} />
         <div
           style={{
             fontFamily: titleFont,
             fontStyle: config.style === 'italic-serif' ? 'italic' : 'normal',
             fontWeight: 700,
-            fontSize: config.style === 'italic-serif' ? 116 : 92,
-            lineHeight: 1.02,
+            fontSize: Math.round((config.style === 'italic-serif' ? 116 : 92) * scaleRatio),
+            lineHeight: 1.04,
             color: palette.primary,
             letterSpacing: config.style === 'italic-serif' ? -1 : 2,
             textShadow: '0 4px 20px rgba(255,255,255,0.65), 0 2px 8px rgba(16,30,68,0.22)',
-            whiteSpace: 'nowrap',
+            whiteSpace: width < 1250 ? 'normal' : 'nowrap',
+            textAlign: 'center',
           }}
         >
           {config.title}
         </div>
-        <SparkleIcon size={28} color={palette.accent} scale={enter} />
+        <SparkleIcon size={Math.round(28 * scaleRatio)} color={palette.accent} scale={enter} />
       </div>
 
       {config.underline !== false && (
-        <svg width="360" height="18" viewBox="0 0 360 18" style={{ marginTop: 6 }}>
+        <svg width={lineW} height="18" viewBox="0 0 360 18" style={{ marginTop: 6 }}>
           <path
             d="M 10 11 Q 180 3 350 10"
             fill="none"
@@ -135,7 +142,8 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
           style={{
             marginTop: 10,
             fontFamily: FONT_SANS,
-            fontSize: 28,
+            fontSize: Math.round(28 * (width < 1250 ? 0.85 : 1)),
+            textAlign: 'center',
             fontWeight: 600,
             color: palette.navy,
             backgroundColor: 'rgba(255,255,255,0.72)',

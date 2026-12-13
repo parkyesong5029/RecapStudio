@@ -16,7 +16,9 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
   palette,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const isPortrait = height > width;
+  const scaleFactor = width < 1250 ? 0.88 : 1;
 
   const delayFrames = Math.round((caption.delaySec ?? 0.35) * fps);
   const localFrame = frame - delayFrames;
@@ -50,16 +52,16 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
   const positionStyle: React.CSSProperties = (() => {
     switch (caption.position) {
       case 'top-left':
-        return { top: '12%', left: '8%', textAlign: 'left' };
+        return { top: isPortrait ? '9%' : '12%', left: '8%', textAlign: 'left' };
       case 'mid-left':
         return { top: '44%', left: '10%', textAlign: 'left' };
       case 'center':
         return { top: '48%', left: '50%', transform: 'translate(-50%, -50%)', textAlign: 'center' };
       case 'lower-third':
-        return { bottom: '18%', left: '50%', transform: 'translateX(-50%)', textAlign: 'center' };
+        return { bottom: isPortrait ? '15%' : '18%', left: '50%', transform: 'translateX(-50%)', textAlign: 'center' };
       case 'bottom-center':
       default:
-        return { bottom: '11%', left: '50%', transform: 'translateX(-50%)', textAlign: 'center' };
+        return { bottom: isPortrait ? '12%' : '11%', left: '50%', transform: 'translateX(-50%)', textAlign: 'center' };
     }
   })();
 
@@ -71,6 +73,7 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
           ...positionStyle,
           opacity: enter * exitOpacity,
           zIndex: 55,
+          maxWidth: isPortrait ? '84%' : '82%',
           pointerEvents: 'none',
         }}
       >
@@ -79,8 +82,8 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
             backgroundColor: palette.cream,
             color: palette.textDark,
             fontFamily: FONT_SCRIPT,
-            fontSize: 36,
-            padding: '10px 26px',
+            fontSize: Math.round(36 * scaleFactor),
+            padding: isPortrait ? '8px 20px' : '10px 26px',
             borderRadius: 4,
             boxShadow: '0 8px 22px rgba(15, 22, 42, 0.25)',
             borderLeft: `5px solid ${palette.primary}`,
@@ -102,14 +105,14 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
         ...positionStyle,
         opacity: enter * exitOpacity,
         zIndex: 55,
-        maxWidth: '82%',
+        maxWidth: isPortrait ? '86%' : '82%',
         pointerEvents: 'none',
       }}
     >
       <div
         style={{
           fontFamily: isClean ? FONT_SANS : FONT_SCRIPT,
-          fontSize: isClean ? 34 : 52,
+          fontSize: Math.round((isClean ? 34 : 52) * scaleFactor),
           fontWeight: isClean ? 500 : 400,
           lineHeight: 1.38,
           color: '#FFFFFF',

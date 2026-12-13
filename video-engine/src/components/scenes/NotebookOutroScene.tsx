@@ -17,32 +17,55 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
   palette,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const isPortrait = height > width;
 
   const photos = scene.outroPhotos ?? scene.photos ?? [];
   const closingLines = scene.closingLines ?? ['내년에도,', '같은 자리에서 만나.'];
 
+  const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.12;
   const visiblePhotos = photos.slice(0, 3);
   const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
 
-  const slots = isSpread
+  const slots = isPortrait
     ? visiblePhotos.length === 1
-      ? [{ left: 155, top: 220, w: 690, h: 520, rot: -1.5, z: 15, delay: 0.15 }]
+      ? [{ left: 95, top: 130, w: width - 190, h: Math.round(height * 0.38), rot: -1.2, z: 15, delay: 0.15 }]
       : visiblePhotos.length === 2
         ? [
-            { left: 140, top: 90, w: 670, h: 420, rot: -1.6, z: 12, delay: 0.1 },
-            { left: 195, top: 545, w: 670, h: 420, rot: 1.5, z: 15, delay: 0.3 },
+            { left: 85, top: 110, w: Math.round((width - 195) * 0.5), h: Math.round(height * 0.36), rot: -1.6, z: 12, delay: 0.1 },
+            { left: Math.round(85 + (width - 195) * 0.52), top: 140, w: Math.round((width - 195) * 0.5), h: Math.round(height * 0.36), rot: 1.5, z: 15, delay: 0.3 },
           ]
         : [
-            { left: 95, top: 85, w: 405, h: 385, rot: -2.0, z: 12, delay: 0.1 },
-            { left: 525, top: 105, w: 405, h: 385, rot: 1.8, z: 13, delay: 0.25 },
-            { left: 265, top: 505, w: 495, h: 435, rot: -0.9, z: 16, delay: 0.4 },
+            { left: 74, top: 96, w: Math.round((width - 170) * 0.49), h: Math.round(height * 0.21), rot: -1.8, z: 12, delay: 0.1 },
+            { left: Math.round(74 + (width - 170) * 0.51), top: 108, w: Math.round((width - 170) * 0.49), h: Math.round(height * 0.21), rot: 1.6, z: 13, delay: 0.25 },
+            { left: 110, top: Math.round(122 + height * 0.22), w: width - 220, h: Math.round(height * 0.21), rot: -0.6, z: 16, delay: 0.4 },
           ]
-    : [
-        { left: 120, top: 150, w: 620, h: 420, rot: -4.5, z: 10, delay: 0.1 },
-        { left: 165, top: 260, w: 635, h: 430, rot: 2.8, z: 12, delay: 0.3 },
-        { left: 135, top: 345, w: 650, h: 455, rot: -1.4, z: 15, delay: 0.5 },
-      ];
+    : isSquare
+      ? visiblePhotos.length === 1
+        ? [{ left: 100, top: 80, w: width - 200, h: 450, rot: -1.2, z: 15, delay: 0.15 }]
+        : [
+            { left: 70, top: 70, w: 450, h: 400, rot: -1.8, z: 12, delay: 0.1 },
+            { left: 560, top: 90, w: 450, h: 400, rot: 1.6, z: 14, delay: 0.25 },
+            { left: 310, top: 320, w: 460, h: 360, rot: -0.8, z: 16, delay: 0.4 },
+          ]
+      : isSpread
+        ? visiblePhotos.length === 1
+          ? [{ left: 155, top: 220, w: 690, h: 520, rot: -1.5, z: 15, delay: 0.15 }]
+          : visiblePhotos.length === 2
+            ? [
+                { left: 140, top: 90, w: 670, h: 420, rot: -1.6, z: 12, delay: 0.1 },
+                { left: 195, top: 545, w: 670, h: 420, rot: 1.5, z: 15, delay: 0.3 },
+              ]
+            : [
+                { left: 95, top: 85, w: 405, h: 385, rot: -2.0, z: 12, delay: 0.1 },
+                { left: 525, top: 105, w: 405, h: 385, rot: 1.8, z: 13, delay: 0.25 },
+                { left: 265, top: 505, w: 495, h: 435, rot: -0.9, z: 16, delay: 0.4 },
+              ]
+        : [
+            { left: 120, top: 150, w: 620, h: 420, rot: -4.5, z: 10, delay: 0.1 },
+            { left: 165, top: 260, w: 635, h: 430, rot: 2.8, z: 12, delay: 0.3 },
+            { left: 135, top: 345, w: 650, h: 455, rot: -1.4, z: 15, delay: 0.5 },
+          ];
 
   // Final soft cream fade out at last 0.9s with spinning flower mark
   const fadeStart = Math.max(20, sceneDurationFrames - Math.round(0.95 * fps));
@@ -181,9 +204,9 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
       <div
         style={{
           position: 'absolute',
-          left: 980,
-          top: 320,
-          width: 780,
+          left: isPortrait || isSquare ? 84 : 980,
+          top: isPortrait ? Math.round(height * 0.56) : isSquare ? 690 : 320,
+          width: isPortrait || isSquare ? width - 168 : 780,
           zIndex: 25,
         }}
       >
@@ -199,7 +222,7 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
               key={idx}
               style={{
                 fontFamily: FONT_SCRIPT,
-                fontSize: 58,
+                fontSize: isPortrait || isSquare ? 42 : 58,
                 lineHeight: 1.45,
                 color: palette.textDark,
                 opacity: enter,

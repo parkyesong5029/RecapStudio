@@ -17,7 +17,8 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
   palette,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const isPortrait = height > width;
 
   const [stripeA, stripeB] = palette.airmailColors;
   const photos = scene.photos ?? (scene.media ? [scene.media] : []);
@@ -30,27 +31,49 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
 
   const flowerRot = (frame / Math.max(1, fps)) * 24;
 
+  const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.12;
   const visiblePhotos = photos.slice(0, 3);
   const isSpread = (scene.photoLayout ?? 'spread') !== 'overlap';
 
-  const cardLayouts = isSpread
+  const cardLayouts = isPortrait
     ? visiblePhotos.length === 1
-      ? [{ top: 140, left: 780, width: 920, height: 660, rot: -1.2 }]
+      ? [{ top: 540, left: 86, width: width - 228, height: height - 740, rot: -1.0 }]
       : visiblePhotos.length === 2
         ? [
-            { top: 48, left: 780, width: 910, height: 450, rot: -1.4 },
-            { top: 530, left: 820, width: 910, height: 450, rot: 1.4 },
+            { top: 470, left: 86, width: width - 228, height: Math.round((height - 690) / 2), rot: -1.2 },
+            { top: Math.round(470 + (height - 690) / 2 + 28), left: 86, width: width - 228, height: Math.round((height - 690) / 2), rot: 1.2 },
           ]
         : [
-            { top: 48, left: 720, width: 530, height: 445, rot: -1.8 },
-            { top: 48, left: 1290, width: 530, height: 445, rot: 1.8 },
-            { top: 525, left: 930, width: 650, height: 450, rot: -0.8 },
+            { top: 470, left: 76, width: Math.round((width - 228) * 0.49), height: Math.round((height - 700) * 0.46), rot: -1.6 },
+            { top: 470, left: Math.round(76 + (width - 228) * 0.51), width: Math.round((width - 228) * 0.49), height: Math.round((height - 700) * 0.46), rot: 1.6 },
+            { top: Math.round(470 + (height - 700) * 0.49), left: 86, width: width - 228, height: Math.round((height - 700) * 0.48), rot: -0.7 },
           ]
-    : [
-        { top: 105, left: 820, width: 840, height: 500, rot: -2.2 },
-        { top: 430, left: 950, width: 790, height: 470, rot: 2.6 },
-        { top: 220, left: 720, width: 620, height: 400, rot: -4.5 },
-      ];
+    : isSquare
+      ? visiblePhotos.length === 1
+        ? [{ top: 320, left: 120, width: width - 296, height: height - 430, rot: -1.0 }]
+        : [
+            { top: 330, left: 80, width: Math.round((width - 240) / 2), height: 420, rot: -1.4 },
+            { top: 330, left: Math.round(80 + (width - 240) / 2 + 24), width: Math.round((width - 240) / 2), height: 420, rot: 1.4 },
+            { top: 775, left: 160, width: width - 380, height: 220, rot: -0.6 },
+          ]
+      : isSpread
+        ? visiblePhotos.length === 1
+          ? [{ top: 140, left: 780, width: 920, height: 660, rot: -1.2 }]
+          : visiblePhotos.length === 2
+            ? [
+                { top: 48, left: 780, width: 910, height: 450, rot: -1.4 },
+                { top: 530, left: 820, width: 910, height: 450, rot: 1.4 },
+              ]
+            : [
+                { top: 48, left: 720, width: 530, height: 445, rot: -1.8 },
+                { top: 48, left: 1290, width: 530, height: 445, rot: 1.8 },
+                { top: 525, left: 930, width: 650, height: 450, rot: -0.8 },
+              ]
+        : [
+            { top: 105, left: 820, width: 840, height: 500, rot: -2.2 },
+            { top: 430, left: 950, width: 790, height: 470, rot: 2.6 },
+            { top: 220, left: 720, width: 620, height: 400, rot: -4.5 },
+          ];
 
   return (
     <div
@@ -59,7 +82,7 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
         width: '100%',
         height: '100%',
         overflow: 'hidden',
-        padding: 28,
+        padding: isPortrait || isSquare ? 18 : 28,
         boxSizing: 'border-box',
         background: `repeating-linear-gradient(
           -45deg,
@@ -96,13 +119,13 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
           }}
         />
 
-        {/* Left Side: Destination / Event Header */}
+        {/* Left / Top Side: Destination / Event Header */}
         <div
           style={{
             position: 'absolute',
-            left: 110,
-            top: 220,
-            width: 580,
+            left: isPortrait ? 64 : isSquare ? 64 : 110,
+            top: isPortrait ? 68 : isSquare ? 48 : 220,
+            width: isPortrait ? width - 160 : isSquare ? width - 160 : 580,
             opacity: titleSpring,
             transform: `translateY(${(1 - titleSpring) * 28}px)`,
             zIndex: 15,
@@ -113,10 +136,10 @@ export const PostcardScene: React.FC<PostcardSceneProps> = ({
               fontFamily: FONT_SERIF,
               fontStyle: 'italic',
               fontWeight: 700,
-              fontSize: 124,
+              fontSize: isPortrait ? 78 : isSquare ? 74 : 124,
               lineHeight: 1.02,
               color: palette.primary,
-              transform: 'rotate(-6deg)',
+              transform: isPortrait || isSquare ? 'rotate(-2.5deg)' : 'rotate(-6deg)',
               transformOrigin: 'left center',
               textShadow: '0 4px 16px rgba(27, 73, 200, 0.12)',
             }}

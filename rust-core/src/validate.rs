@@ -59,7 +59,20 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
     let tl: TimelineSummary = serde_json::from_str(&raw)
         .with_context(|| format!("Invalid JSON schema in {}", timeline_path.display()))?;
 
-    let valid_themes = ["blue-letter", "warm-retreat", "sunny-travel", "autumn-memory"];
+    let valid_themes = [
+        "blue-letter",
+        "warm-retreat",
+        "sunny-travel",
+        "autumn-memory",
+        "cinema-teal",
+        "film-kodak",
+        "neon-pulse",
+        "editorial-mono",
+        "city-night",
+        "minimal-sand",
+        "pastel-wes",
+        "vivid-adventure",
+    ];
     let theme = tl.theme.as_deref().unwrap_or("blue-letter");
     if !valid_themes.contains(&theme) {
         bail!("Unknown theme '{}'. Expected one of {:?}", theme, valid_themes);
@@ -101,9 +114,21 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
         "polaroid-stack",
         "cutout-hero",
         "notebook-outro",
+        "film-strip",
+        "magazine-grid",
+        "kinetic-title",
+        "collage-grid",
     ];
     let valid_transitions = ["none", "fade", "wave", "diagonal", "color-bars", "light-leak"];
-    let valid_frames = ["none", "cream", "navy", "tilted-cream"];
+    let valid_frames = [
+        "none",
+        "cream",
+        "navy",
+        "tilted-cream",
+        "cinema",
+        "filmstrip",
+        "minimal-white",
+    ];
 
     let mut seen_ids = HashSet::new();
     let mut total_sec = 0.0f64;

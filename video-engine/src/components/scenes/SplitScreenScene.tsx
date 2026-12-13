@@ -51,16 +51,27 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
   palette,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const isPortrait = height > width;
 
   const isDiagonal = (scene.splitDirection ?? 'diagonal') === 'diagonal';
-  const paneWidth = isDiagonal ? '54.5%' : '50%';
-  const leftClip = isDiagonal
-    ? 'polygon(0 0, 100% 0, 83.5% 100%, 0 100%)'
-    : undefined;
-  const rightClip = isDiagonal
-    ? 'polygon(16.5% 0, 100% 0, 100% 100%, 0 100%)'
-    : undefined;
+  const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.12;
+  const paneWidth = isPortrait ? '100%' : isDiagonal ? '54.5%' : '50%';
+  const paneHeight = isPortrait ? (isDiagonal ? '54.5%' : '50%') : '100%';
+  const leftClip = isPortrait
+    ? isDiagonal
+      ? 'polygon(0 0, 100% 0, 100% 84%, 0 100%)'
+      : undefined
+    : isDiagonal
+      ? 'polygon(0 0, 100% 0, 83.5% 100%, 0 100%)'
+      : undefined;
+  const rightClip = isPortrait
+    ? isDiagonal
+      ? 'polygon(0 16%, 100% 0, 100% 100%, 0 100%)'
+      : undefined
+    : isDiagonal
+      ? 'polygon(16.5% 0, 100% 0, 100% 100%, 0 100%)'
+      : undefined;
 
   const rightWash = interpolate(frame, [0, Math.round(0.45 * fps), Math.round(1.1 * fps)], [0.65, 0.65, 0], {
     extrapolateLeft: 'clamp',
@@ -87,15 +98,36 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', backgroundColor: palette.cream }}>
-      {/* Left half */}
-      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: paneWidth, clipPath: leftClip }}>
+      {/* Top / Left half */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          bottom: isPortrait ? undefined : 0,
+          width: paneWidth,
+          height: isPortrait ? paneHeight : undefined,
+          clipPath: leftClip,
+        }}
+      >
         {scene.leftMedia && (
           <MediaView item={scene.leftMedia} sceneDurationFrames={sceneDurationFrames} palette={palette} />
         )}
       </div>
 
-      {/* Right half */}
-      <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: paneWidth, clipPath: rightClip }}>
+      {/* Bottom / Right half */}
+      <div
+        style={{
+          position: 'absolute',
+          right: 0,
+          left: isPortrait ? 0 : undefined,
+          top: isPortrait ? undefined : 0,
+          bottom: 0,
+          width: paneWidth,
+          height: isPortrait ? paneHeight : undefined,
+          clipPath: rightClip,
+        }}
+      >
         {scene.rightMedia && (
           <MediaView item={scene.rightMedia} sceneDurationFrames={sceneDurationFrames} palette={palette} />
         )}
@@ -111,19 +143,35 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
       </div>
 
       {/* Crisp divider stroke */}
-      <svg
-        viewBox="0 0 1920 1080"
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 20 }}
-      >
-        <line
-          x1={isDiagonal ? 1046 : 960}
-          y1={0}
-          x2={isDiagonal ? 874 : 960}
-          y2={1080}
-          stroke="#FFFFFF"
-          strokeWidth={10}
-        />
-      </svg>
+      {isPortrait ? (
+        <svg
+          viewBox="0 0 1080 1920"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 20 }}
+        >
+          <line
+            x1={0}
+            y1={isDiagonal ? 1046 : 960}
+            x2={1080}
+            y2={isDiagonal ? 874 : 960}
+            stroke="#FFFFFF"
+            strokeWidth={10}
+          />
+        </svg>
+      ) : (
+        <svg
+          viewBox="0 0 1920 1080"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 20 }}
+        >
+          <line
+            x1={isDiagonal ? 1046 : 960}
+            y1={0}
+            x2={isDiagonal ? 874 : 960}
+            y2={1080}
+            stroke="#FFFFFF"
+            strokeWidth={10}
+          />
+        </svg>
+      )}
 
       {/* Center rotating daisy */}
       <div
@@ -148,8 +196,9 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
         <div
           style={{
             position: 'absolute',
-            left: '21%',
-            bottom: '22%',
+            left: isPortrait ? '50%' : '21%',
+            top: isPortrait ? '24%' : undefined,
+            bottom: isPortrait ? undefined : '22%',
             transform: `translate(-50%, ${(1 - tagEnterL) * 20}px) rotate(-2deg)`,
             opacity: tagEnterL,
             backgroundColor: palette.cream,
@@ -171,8 +220,8 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
         <div
           style={{
             position: 'absolute',
-            left: '77%',
-            bottom: '22%',
+            left: isPortrait ? '50%' : '77%',
+            bottom: isPortrait ? '16%' : '22%',
             transform: `translate(-50%, ${(1 - tagEnterR) * 20}px) rotate(1.8deg)`,
             opacity: tagEnterR,
             backgroundColor: palette.cream,

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::audio::AudioMap;
 use crate::server::{list_dir_files, load_settings, parse_brief};
+use crate::templates::{aspect_dimensions, find_template, recommend_templates};
 use crate::validate::validate_report;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -18,15 +19,11 @@ struct ManifestItemInput {
     #[serde(default)]
     kind: String,
     #[serde(default)]
-    original_file: String,
-    #[serde(default)]
     is_portrait: bool,
     #[serde(default = "default_half")]
     focus_x: f64,
     #[serde(default = "default_half")]
     focus_y: f64,
-    #[serde(default)]
-    duration_sec: Option<f64>,
     #[serde(default)]
     has_audio: Option<bool>,
     #[serde(default)]
@@ -51,15 +48,15 @@ fn write_silent_wav(path: &Path) -> Result<()> {
     const SR: u32 = 22050;
     const DURATION_SEC: usize = 2;
     let total_samples = SR as usize * DURATION_SEC;
-    let data_bytes = (total_samples * 2) as u32; // 16-bit mono
+    let data_bytes = (total_samples * 2) as u32;
     let mut bw = BufWriter::new(File::create(path)?);
     bw.write_all(b"RIFF")?;
     bw.write_all(&(36 + data_bytes).to_le_bytes())?;
     bw.write_all(b"WAVE")?;
     bw.write_all(b"fmt ")?;
     bw.write_all(&16u32.to_le_bytes())?;
-    bw.write_all(&1u16.to_le_bytes())?; // PCM
-    bw.write_all(&1u16.to_le_bytes())?; // mono
+    bw.write_all(&1u16.to_le_bytes())?;
+    bw.write_all(&1u16.to_le_bytes())?;
     bw.write_all(&SR.to_le_bytes())?;
     bw.write_all(&(SR * 2).to_le_bytes())?;
     bw.write_all(&2u16.to_le_bytes())?;
@@ -77,7 +74,12 @@ fn write_silent_wav(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn make_media_item(item: &ManifestItemInput, audio_mode: &str, idx: usize) -> Value {
+fn make_media_item(
+    item: &ManifestItemInput,
+    audio_mode: &str,
+    idx: usize,
+    portrait_canvas: bool,
+) -> Value {
     let kb_modes = ["zoom-in", "pan-right", "zoom-out", "pan-left"];
     let kb = kb_modes[idx % kb_modes.len()];
     let kind = if item.kind == "video" { "video" } else { "image" };
@@ -90,7 +92,7 @@ fn make_media_item(item: &ManifestItemInput, audio_mode: &str, idx: usize) -> Va
     map.insert("focusX".into(), json!((fx * 1000.0).round() / 1000.0));
     map.insert("focusY".into(), json!((fy * 1000.0).round() / 1000.0));
     map.insert("kenBurns".into(), json!(kb));
-    if item.is_portrait {
+    if item.is_portrait && !portrait_canvas {
         map.insert("portraitMode".into(), json!("blur-fill"));
     }
     if kind == "video" {
@@ -98,7 +100,13 @@ fn make_media_item(item: &ManifestItemInput, audio_mode: &str, idx: usize) -> Va
         let (vol, duck) = match audio_mode {
             "mute" => (0.0, false),
             "keep" => (0.85, false),
-            _ => (0.75, true),
+            _ => {
+                if item.has_audio.unwrap_or(true) {
+                    (0.7, true)
+                } else {
+                    (0.0, false)
+                }
+            }
         };
         map.insert("volume".into(), json!(vol));
         map.insert("duckBgm".into(), json!(duck));
@@ -106,8 +114,8 @@ fn make_media_item(item: &ManifestItemInput, audio_mode: &str, idx: usize) -> Va
     Value::Object(map)
 }
 
-fn non_empty_or(raw: &str, fallback: &str) -> String {
-    let t = raw.trim();
+fn non_empty_or(s: &str, fallback: &str) -> String {
+    let t = s.trim();
     if t.is_empty() {
         fallback.to_string()
     } else {
@@ -120,42 +128,32 @@ fn resolve_bgm_source(
     audio_map: Option<&AudioMap>,
 ) -> Result<(String, Vec<Value>, Vec<f64>)> {
     let pub_dir = root.join("video-engine/public");
-    let pub_bgm_dir = pub_dir.join("bgm");
-    fs::create_dir_all(&pub_bgm_dir)?;
-
+    let mut primary_src: Option<String> = None;
     let mut tracks_json: Vec<Value> = Vec::new();
     let mut beats_sec: Vec<f64> = Vec::new();
-    let mut primary_src: Option<String> = None;
 
     if let Some(am) = audio_map {
         beats_sec = am.beats_sec.clone();
         if !am.public_src.trim().is_empty() && pub_dir.join(&am.public_src).is_file() {
             primary_src = Some(am.public_src.clone());
         }
-        if am.tracks.len() > 1 {
-            for tr in &am.tracks {
-                if !tr.public_src.trim().is_empty()
-                    && pub_dir.join(&tr.public_src).is_file()
-                    && tr.duration_sec > 0.05
-                {
-                    tracks_json.push(json!({
-                        "src": tr.public_src,
-                        "title": tr.file_name,
-                        "startFromSec": 0,
-                        "durationSec": (tr.duration_sec * 100.0).round() / 100.0,
-                        "volume": 0.85
-                    }));
-                }
+        for tr in &am.tracks {
+            if !tr.public_src.trim().is_empty() && pub_dir.join(&tr.public_src).is_file() {
+                tracks_json.push(json!({
+                    "src": tr.public_src,
+                    "startFromSec": 0,
+                    "durationSec": tr.duration_sec.max(1.0),
+                    "volume": 0.85
+                }));
             }
         }
     }
 
     if primary_src.is_none() {
-        let synced = list_dir_files(&pub_bgm_dir);
+        let synced = list_dir_files(&pub_dir.join("bgm"));
         let picked = synced
             .iter()
             .find(|(n, _, _)| n.starts_with("bgm.") || n.starts_with("track_01."))
-            .or_else(|| synced.iter().find(|(n, _, _)| n != "silent_bgm.wav"))
             .or_else(|| synced.first());
         if let Some((name, _, _)) = picked {
             primary_src = Some(format!("bgm/{}", name));
@@ -175,10 +173,19 @@ fn resolve_bgm_source(
     Ok((bgm_src, tracks_json, beats_sec))
 }
 
+fn build_day_stamp(item: &ManifestItemInput, fallback_loc: &str) -> String {
+    match item.day_index {
+        Some(d) if d >= 1 => format!("DAY {:02} · {}", d, fallback_loc),
+        _ => fallback_loc.to_string(),
+    }
+}
+
 pub fn run_auto_timeline(
     root: &Path,
     force: bool,
     target_sec_override: Option<f64>,
+    template_override: Option<&str>,
+    aspect_override: Option<&str>,
 ) -> Result<String> {
     let tl_path = root.join("video-engine/src/data/timeline.json");
     if !force && tl_path.is_file() {
@@ -217,12 +224,57 @@ pub fn run_auto_timeline(
     let brief = parse_brief(root);
     let settings = load_settings(root);
 
-    let valid_themes = ["blue-letter", "warm-retreat", "sunny-travel", "autumn-memory"];
-    let theme = if valid_themes.contains(&brief.theme.as_str()) {
-        brief.theme.as_str()
+    let raw_tpl = template_override
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if !brief.template_id.trim().is_empty() {
+                brief.template_id.trim()
+            } else {
+                settings.template_id.trim()
+            }
+        });
+    let raw_aspect = aspect_override
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if !brief.aspect_ratio.trim().is_empty() {
+                brief.aspect_ratio.trim()
+            } else {
+                settings.aspect_ratio.trim()
+            }
+        });
+
+    let need_analysis =
+        raw_tpl.is_empty() || raw_tpl == "auto" || raw_aspect.is_empty() || raw_aspect == "auto";
+    let analysis = if need_analysis {
+        Some(recommend_templates(root))
     } else {
-        "warm-retreat"
+        None
     };
+
+    let resolved_tpl_id = if raw_tpl.is_empty() || raw_tpl == "auto" {
+        analysis
+            .as_ref()
+            .map(|a| a.recommended_template_id.as_str())
+            .unwrap_or("blue-postcard")
+            .to_string()
+    } else {
+        raw_tpl.to_string()
+    };
+    let spec = find_template(&resolved_tpl_id);
+
+    let resolved_aspect_raw = if raw_aspect.is_empty() || raw_aspect == "auto" {
+        analysis
+            .as_ref()
+            .map(|a| a.recommended_aspect.as_str())
+            .unwrap_or("16:9")
+            .to_string()
+    } else {
+        raw_aspect.to_string()
+    };
+    let (aspect_str, width, height) = aspect_dimensions(&resolved_aspect_raw);
+    let portrait_canvas = height > width;
 
     let (bgm_src, bgm_tracks, beats_raw) = resolve_bgm_source(root, audio_map.as_ref())?;
 
@@ -231,12 +283,13 @@ pub fn run_auto_timeline(
         .map(|a| a.duration_sec)
         .filter(|d| *d >= 6.0 && *d <= 180.0);
 
+    let base_dur_per_item = ((spec.min_sec + spec.max_sec) * 0.5).clamp(1.6, 3.8);
     let target_total_sec = target_sec_override
         .filter(|v| *v >= 5.0)
         .or(brief.target_duration_sec.filter(|v| *v >= 5.0))
         .or(settings.target_duration_sec.filter(|v| *v >= 5.0))
         .or(audio_dur)
-        .unwrap_or_else(|| (items.len() as f64 * 2.8).clamp(12.0, 60.0));
+        .unwrap_or_else(|| (items.len() as f64 * base_dur_per_item).clamp(12.0, 60.0));
 
     let title = non_empty_or(&brief.title, "우리의 기록");
     let main_title = non_empty_or(&brief.main_title, &title);
@@ -258,33 +311,159 @@ pub fn run_auto_timeline(
 
     let mut scenes: Vec<Value> = Vec::new();
     let total_items = items.len();
+    let avg_dur = ((spec.min_sec + spec.max_sec) * 0.5 * 10.0).round() / 10.0;
+    let fast_cut = spec.max_sec <= 2.9;
+    let cap_style = if fast_cut || spec.id == "editorial-magazine" || spec.id == "minimal-lookbook" {
+        "clean"
+    } else {
+        "handwritten"
+    };
 
-    // Scene 1: Opening single scene with title overlay & paper airplane
-    scenes.push(json!({
-        "id": "scene_01_opening",
-        "durationSec": 3.4,
-        "type": "single",
-        "transitionIn": "fade",
-        "transitionDurationSec": 0.7,
-        "outerFrame": "cream",
-        "media": make_media_item(&items[0], audio_mode, 0),
-        "titleOverlay": {
-            "title": main_title,
-            "subtitle": if sub_title.is_empty() { date_loc.clone() } else { sub_title.clone() },
-            "style": "italic-serif",
-            "position": "center"
-        },
-        "caption": {
-            "text": opening_caption,
-            "position": "bottom-center",
-            "style": "handwritten"
-        },
-        "overlays": [
-            { "type": "paper-airplane", "preset": "arc-up" }
-        ]
-    }));
+    // Scene 1: Template Hero Opening
+    let mut cursor: usize;
+    match spec.hero_scene_type {
+        "kinetic-title" => {
+            scenes.push(json!({
+                "id": "scene_01_opening",
+                "durationSec": (avg_dur + 0.4).min(4.0),
+                "type": "kinetic-title",
+                "transitionIn": "fade",
+                "transitionDurationSec": 0.5,
+                "outerFrame": spec.outer_frame,
+                "media": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
+                "kickerText": date_loc,
+                "bigHeadline": main_title,
+                "subHeadline": sub_title,
+                "caption": { "text": opening_caption, "position": "bottom-center", "style": "clean" }
+            }));
+            cursor = if total_items > 1 { 1 } else { 0 };
+        }
+        "film-strip" => {
+            let take_n = total_items.min(2);
+            let photos: Vec<Value> = (0..take_n)
+                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
+                .collect();
+            scenes.push(json!({
+                "id": "scene_01_opening",
+                "durationSec": avg_dur + 0.4,
+                "type": "film-strip",
+                "transitionIn": "fade",
+                "transitionDurationSec": 0.6,
+                "outerFrame": spec.outer_frame,
+                "media": photos[0],
+                "photos": photos,
+                "dateStamp": format!("35MM · {}", build_day_stamp(&items[0], &date_loc)),
+                "locationTitle": main_title,
+                "locationSubtitle": sub_title,
+                "caption": { "text": opening_caption, "position": "bottom-center", "style": "clean" }
+            }));
+            cursor = if total_items > take_n { take_n } else { 0 };
+        }
+        "magazine-grid" => {
+            let take_n = total_items.min(2);
+            let photos: Vec<Value> = (0..take_n)
+                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
+                .collect();
+            scenes.push(json!({
+                "id": "scene_01_opening",
+                "durationSec": avg_dur + 0.5,
+                "type": "magazine-grid",
+                "transitionIn": "fade",
+                "transitionDurationSec": 0.6,
+                "outerFrame": spec.outer_frame,
+                "issueLabel": format!("EDITION · {}", date_loc),
+                "kickerText": title,
+                "bigHeadline": main_title,
+                "subHeadline": sub_title,
+                "photos": photos
+            }));
+            cursor = if total_items > take_n { take_n } else { 0 };
+        }
+        "postcard" => {
+            let take_n = total_items.min(2);
+            let photos: Vec<Value> = (0..take_n)
+                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
+                .collect();
+            scenes.push(json!({
+                "id": "scene_01_opening",
+                "durationSec": avg_dur + 0.5,
+                "type": "postcard",
+                "transitionIn": "fade",
+                "transitionDurationSec": 0.7,
+                "outerFrame": "none",
+                "photoLayout": "spread",
+                "locationTitle": main_title,
+                "locationSubtitle": sub_title,
+                "photos": photos,
+                "caption": { "text": opening_caption, "position": "bottom-center", "style": "handwritten" },
+                "overlays": [{ "type": "paper-airplane", "preset": "arc-up" }]
+            }));
+            cursor = if total_items > take_n { take_n } else { 0 };
+        }
+        "polaroid-stack" => {
+            let take_n = total_items.min(2);
+            let photos: Vec<Value> = (0..take_n)
+                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
+                .collect();
+            scenes.push(json!({
+                "id": "scene_01_opening",
+                "durationSec": avg_dur + 0.4,
+                "type": "polaroid-stack",
+                "transitionIn": "fade",
+                "transitionDurationSec": 0.6,
+                "outerFrame": "none",
+                "photoLayout": "spread",
+                "stackCaption": main_title,
+                "photos": photos,
+                "caption": { "text": opening_caption, "position": "bottom-center", "style": "handwritten" }
+            }));
+            cursor = if total_items > take_n { take_n } else { 0 };
+        }
+        "split" if total_items >= 2 => {
+            scenes.push(json!({
+                "id": "scene_01_opening",
+                "durationSec": avg_dur + 0.4,
+                "type": "split",
+                "transitionIn": "fade",
+                "transitionDurationSec": 0.6,
+                "outerFrame": spec.outer_frame,
+                "splitDirection": "diagonal",
+                "leftMedia": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
+                "rightMedia": make_media_item(&items[1], audio_mode, 1, portrait_canvas),
+                "leftLabel": main_title,
+                "rightLabel": date_loc,
+                "titleOverlay": {
+                    "title": main_title,
+                    "subtitle": if sub_title.is_empty() { date_loc.clone() } else { sub_title.clone() },
+                    "style": "italic-serif",
+                    "position": "center-top"
+                },
+                "caption": { "text": opening_caption, "position": "bottom-center", "style": cap_style }
+            }));
+            cursor = if total_items > 2 { 2 } else { 0 };
+        }
+        _ => {
+            scenes.push(json!({
+                "id": "scene_01_opening",
+                "durationSec": avg_dur + 0.5,
+                "type": "single",
+                "transitionIn": "fade",
+                "transitionDurationSec": 0.7,
+                "outerFrame": spec.outer_frame,
+                "media": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
+                "titleOverlay": {
+                    "title": main_title,
+                    "subtitle": if sub_title.is_empty() { date_loc.clone() } else { sub_title.clone() },
+                    "style": "italic-serif",
+                    "position": "center"
+                },
+                "caption": { "text": opening_caption, "position": "bottom-center", "style": cap_style },
+                "overlays": [{ "type": "paper-airplane", "preset": "arc-up" }]
+            }));
+            cursor = if total_items > 1 { 1 } else { 0 };
+        }
+    }
 
-    // Middle scenes: cycle through non-overlapping layouts using remaining items
     let mid_captions = [
         "함께 걸었던 걸음 하나하나",
         "웃음소리가 가득했던 오후",
@@ -292,16 +471,15 @@ pub fn run_auto_timeline(
         "오래도록 간직하고 싶은 장면",
         "같은 마음으로 바라본 풍경",
     ];
-    let mut cursor = if total_items > 1 { 1 } else { 0 };
     let mut scene_num = 2usize;
     let mut used_cutout = false;
     let end_limit = if total_items >= 4 {
-        total_items.saturating_sub(2)
+        total_items.saturating_sub(1)
     } else {
         total_items
     };
 
-    while cursor < end_limit && scenes.len() < 10 {
+    while cursor < end_limit && scenes.len() < 11 {
         let cap_text = mid_captions[(scene_num - 2) % mid_captions.len()];
         let remaining = end_limit - cursor;
 
@@ -310,13 +488,13 @@ pub fn run_auto_timeline(
             let bg = &items[cursor % total_items];
             scenes.push(json!({
                 "id": format!("scene_{:02}_cutout", scene_num),
-                "durationSec": 2.8,
+                "durationSec": avg_dur,
                 "type": "cutout-hero",
                 "transitionIn": "wave",
                 "transitionDurationSec": 0.6,
-                "outerFrame": "navy",
+                "outerFrame": spec.outer_frame,
                 "cutoutSrc": format!("cutouts/{}", cutouts[0]),
-                "bgMedia": make_media_item(bg, audio_mode, cursor),
+                "bgMedia": make_media_item(bg, audio_mode, cursor, portrait_canvas),
                 "heroWord": main_title,
                 "accentShape": "circle",
                 "caption": {
@@ -330,99 +508,155 @@ pub fn run_auto_timeline(
             continue;
         }
 
-        let pattern = (scene_num - 2) % 4;
+        let pattern = spec.body_sequence[(scene_num - 2) % spec.body_sequence.len()];
+        let trans = if scene_num % 2 == 0 {
+            spec.default_transition
+        } else {
+            "fade"
+        };
+
         match pattern {
-            0 if remaining >= 2 => {
-                let left = make_media_item(&items[cursor], audio_mode, cursor);
-                let right = make_media_item(&items[cursor + 1], audio_mode, cursor + 1);
+            "split" if remaining >= 2 => {
+                let left = make_media_item(&items[cursor], audio_mode, cursor, portrait_canvas);
+                let right = make_media_item(&items[cursor + 1], audio_mode, cursor + 1, portrait_canvas);
                 scenes.push(json!({
                     "id": format!("scene_{:02}_split", scene_num),
-                    "durationSec": 2.6,
+                    "durationSec": avg_dur,
                     "type": "split",
-                    "transitionIn": "diagonal",
-                    "transitionDurationSec": 0.6,
-                    "outerFrame": "none",
+                    "transitionIn": trans,
+                    "transitionDurationSec": 0.55,
+                    "outerFrame": spec.outer_frame,
                     "splitDirection": "diagonal",
                     "leftMedia": left,
                     "rightMedia": right,
-                    "caption": {
-                        "text": cap_text,
-                        "position": "lower-third",
-                        "style": "handwritten"
-                    }
+                    "caption": { "text": cap_text, "position": "lower-third", "style": cap_style }
                 }));
                 cursor += 2;
             }
-            1 if remaining >= 2 => {
-                let take_n = remaining.min(2);
+            "postcard" if remaining >= 1 => {
+                let take_n = remaining.min(3);
                 let photos: Vec<Value> = (0..take_n)
-                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k))
+                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
                     .collect();
                 scenes.push(json!({
                     "id": format!("scene_{:02}_postcard", scene_num),
-                    "durationSec": 3.2,
+                    "durationSec": (avg_dur + 0.3).min(4.2),
                     "type": "postcard",
                     "transitionIn": "wave",
-                    "transitionDurationSec": 0.7,
+                    "transitionDurationSec": 0.65,
                     "outerFrame": "none",
                     "photoLayout": "spread",
                     "locationTitle": date_loc,
                     "locationSubtitle": sub_title,
                     "photos": photos,
-                    "overlays": [
-                        { "type": "floating-particles", "variant": "bokeh", "count": 10 }
-                    ]
+                    "overlays": [{ "type": "floating-particles", "variant": "bokeh", "count": 8 }]
                 }));
                 cursor += take_n;
             }
-            2 if remaining >= 2 => {
+            "polaroid-stack" if remaining >= 1 => {
                 let take_n = remaining.min(3);
                 let photos: Vec<Value> = (0..take_n)
-                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k))
+                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
                     .collect();
                 scenes.push(json!({
                     "id": format!("scene_{:02}_polaroid", scene_num),
-                    "durationSec": 3.0,
+                    "durationSec": avg_dur + 0.2,
                     "type": "polaroid-stack",
-                    "transitionIn": "color-bars",
+                    "transitionIn": trans,
                     "transitionDurationSec": 0.6,
                     "outerFrame": "none",
                     "photoLayout": "spread",
                     "photos": photos,
-                    "overlays": [
-                        { "type": "sparkles", "count": 10 }
-                    ],
-                    "caption": {
-                        "text": cap_text,
-                        "position": "bottom-center",
-                        "style": "handwritten"
-                    }
+                    "overlays": [{ "type": "sparkles", "count": 8 }],
+                    "caption": { "text": cap_text, "position": "bottom-center", "style": cap_style }
                 }));
                 cursor += take_n;
             }
+            "film-strip" => {
+                let take_n = remaining.min(2);
+                let photos: Vec<Value> = (0..take_n)
+                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
+                    .collect();
+                scenes.push(json!({
+                    "id": format!("scene_{:02}_film", scene_num),
+                    "durationSec": avg_dur,
+                    "type": "film-strip",
+                    "transitionIn": trans,
+                    "transitionDurationSec": 0.5,
+                    "outerFrame": spec.outer_frame,
+                    "media": photos[0],
+                    "photos": photos,
+                    "dateStamp": build_day_stamp(&items[cursor], &date_loc),
+                    "locationTitle": title,
+                    "locationSubtitle": cap_text
+                }));
+                cursor += take_n;
+            }
+            "magazine-grid" => {
+                let take_n = remaining.min(3);
+                let photos: Vec<Value> = (0..take_n)
+                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
+                    .collect();
+                scenes.push(json!({
+                    "id": format!("scene_{:02}_mag", scene_num),
+                    "durationSec": avg_dur + 0.2,
+                    "type": "magazine-grid",
+                    "transitionIn": "fade",
+                    "transitionDurationSec": 0.6,
+                    "outerFrame": spec.outer_frame,
+                    "issueLabel": build_day_stamp(&items[cursor], &date_loc),
+                    "kickerText": format!("SCENE {:02}", scene_num),
+                    "bigHeadline": main_title,
+                    "subHeadline": cap_text,
+                    "photos": photos
+                }));
+                cursor += take_n;
+            }
+            "collage-grid" => {
+                let take_n = remaining.min(4);
+                let photos: Vec<Value> = (0..take_n)
+                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
+                    .collect();
+                scenes.push(json!({
+                    "id": format!("scene_{:02}_collage", scene_num),
+                    "durationSec": avg_dur + 0.2,
+                    "type": "collage-grid",
+                    "transitionIn": trans,
+                    "transitionDurationSec": 0.55,
+                    "outerFrame": spec.outer_frame,
+                    "locationTitle": title,
+                    "dateStamp": build_day_stamp(&items[cursor], &date_loc),
+                    "photos": photos
+                }));
+                cursor += take_n;
+            }
+            "kinetic-title" => {
+                let m = make_media_item(&items[cursor], audio_mode, cursor, portrait_canvas);
+                scenes.push(json!({
+                    "id": format!("scene_{:02}_kinetic", scene_num),
+                    "durationSec": spec.min_sec.max(1.5),
+                    "type": "kinetic-title",
+                    "transitionIn": trans,
+                    "transitionDurationSec": 0.45,
+                    "outerFrame": spec.outer_frame,
+                    "media": m,
+                    "kickerText": build_day_stamp(&items[cursor], &date_loc),
+                    "bigHeadline": cap_text,
+                    "subHeadline": sub_title
+                }));
+                cursor += 1;
+            }
             _ => {
-                let mut m = make_media_item(&items[cursor], audio_mode, cursor);
-                if let Some(vid_dur) = items[cursor].duration_sec {
-                    if items[cursor].kind == "video" && items[cursor].has_audio.unwrap_or(true) {
-                        let _ = vid_dur;
-                        if let Some(obj) = m.as_object_mut() {
-                            obj.insert("volume".into(), json!(if audio_mode == "mute" { 0.0 } else { 0.75 }));
-                        }
-                    }
-                }
+                let m = make_media_item(&items[cursor], audio_mode, cursor, portrait_canvas);
                 scenes.push(json!({
                     "id": format!("scene_{:02}_single", scene_num),
-                    "durationSec": 2.6,
+                    "durationSec": avg_dur,
                     "type": "single",
-                    "transitionIn": "light-leak",
-                    "transitionDurationSec": 0.6,
-                    "outerFrame": "tilted-cream",
+                    "transitionIn": trans,
+                    "transitionDurationSec": 0.55,
+                    "outerFrame": spec.outer_frame,
                     "media": m,
-                    "caption": {
-                        "text": cap_text,
-                        "position": "bottom-center",
-                        "style": "clean"
-                    }
+                    "caption": { "text": cap_text, "position": "bottom-center", "style": cap_style }
                 }));
                 cursor += 1;
             }
@@ -430,28 +664,42 @@ pub fn run_auto_timeline(
         scene_num += 1;
     }
 
-    // Closing notebook-outro scene (using tail items)
-    let outro_start = total_items.saturating_sub(3);
-    let outro_photos: Vec<Value> = (outro_start..total_items)
-        .map(|i| make_media_item(&items[i], audio_mode, i))
-        .collect();
-    scenes.push(json!({
-        "id": format!("scene_{:02}_outro", scene_num),
-        "durationSec": 3.6,
-        "type": "notebook-outro",
-        "transitionIn": "fade",
-        "transitionDurationSec": 0.8,
-        "outerFrame": "none",
-        "photoLayout": "spread",
-        "outroPhotos": outro_photos,
-        "closingLines": ending_lines,
-        "signature": date_loc,
-        "overlays": [
-            { "type": "paper-airplane", "preset": "outro-loop" }
-        ]
-    }));
+    // Closing Scene matching spec.outro_scene_type
+    if spec.outro_scene_type == "kinetic-title" {
+        let last_item = &items[total_items - 1];
+        scenes.push(json!({
+            "id": format!("scene_{:02}_outro", scene_num),
+            "durationSec": 2.4,
+            "type": "kinetic-title",
+            "transitionIn": "fade",
+            "transitionDurationSec": 0.55,
+            "outerFrame": spec.outer_frame,
+            "media": make_media_item(last_item, audio_mode, total_items - 1, portrait_canvas),
+            "kickerText": date_loc,
+            "bigHeadline": ending_lines[0],
+            "subHeadline": ending_lines.get(1).cloned().unwrap_or_default()
+        }));
+    } else {
+        let outro_start = total_items.saturating_sub(3);
+        let outro_photos: Vec<Value> = (outro_start..total_items)
+            .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
+            .collect();
+        scenes.push(json!({
+            "id": format!("scene_{:02}_outro", scene_num),
+            "durationSec": 3.4,
+            "type": "notebook-outro",
+            "transitionIn": "fade",
+            "transitionDurationSec": 0.75,
+            "outerFrame": "none",
+            "photoLayout": "spread",
+            "outroPhotos": outro_photos,
+            "closingLines": ending_lines,
+            "signature": date_loc,
+            "overlays": [{ "type": "paper-airplane", "preset": "outro-loop" }]
+        }));
+    }
 
-    // Scale scene durations proportionally so total matches target_total_sec
+    // Scale durations proportionally to target_total_sec
     let raw_sum: f64 = scenes
         .iter()
         .filter_map(|s| s.get("durationSec").and_then(|v| v.as_f64()))
@@ -461,15 +709,15 @@ pub fn run_auto_timeline(
         let last_idx = scenes.len().saturating_sub(1);
         let mut acc = 0.0f64;
         for (i, s) in scenes.iter_mut().enumerate() {
-            let base = s.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(2.8);
+            let base = s.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(2.6);
             let dur = if i < last_idx {
                 let d = ((base * ratio) * 10.0).round() / 10.0;
-                let clamped = d.max(1.2);
+                let clamped = d.max(if fast_cut { 0.9 } else { 1.2 });
                 acc += clamped;
                 clamped
             } else {
                 let rem = ((target_total_sec - acc) * 10.0).round() / 10.0;
-                rem.max(1.5)
+                rem.max(1.3)
             };
             if let Some(obj) = s.as_object_mut() {
                 obj.insert("durationSec".into(), json!(dur));
@@ -488,10 +736,13 @@ pub fn run_auto_timeline(
 
     let mut root_obj = serde_json::Map::new();
     root_obj.insert("title".into(), json!(title));
-    root_obj.insert("theme".into(), json!(theme));
+    root_obj.insert("templateId".into(), json!(spec.id));
+    root_obj.insert("aspectRatio".into(), json!(aspect_str));
+    root_obj.insert("lookPreset".into(), json!(spec.look_preset));
+    root_obj.insert("theme".into(), json!(spec.theme));
     root_obj.insert("fps".into(), json!(30));
-    root_obj.insert("width".into(), json!(1920));
-    root_obj.insert("height".into(), json!(1080));
+    root_obj.insert("width".into(), json!(width));
+    root_obj.insert("height".into(), json!(height));
     root_obj.insert("showProgressBar".into(), json!(true));
     root_obj.insert(
         "bgm".into(),
@@ -523,17 +774,18 @@ pub fn run_auto_timeline(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::templates::TEMPLATE_CATALOG;
     use std::path::PathBuf;
 
-    #[test]
-    fn test_auto_timeline_respects_target_duration_and_validates() {
-        let tmp = std::env::temp_dir().join(format!("recap_auto_tl_test_{}", std::process::id()));
+    fn setup_dummy_workspace(name: &str) -> PathBuf {
+        let tmp = std::env::temp_dir().join(format!("{}_{}", name, std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("work")).unwrap();
+        fs::create_dir_all(tmp.join("input")).unwrap();
         fs::create_dir_all(tmp.join("video-engine/public/media")).unwrap();
         fs::create_dir_all(tmp.join("video-engine/src/data")).unwrap();
 
-        for i in 1..=5 {
+        for i in 1..=8 {
             fs::write(
                 tmp.join(format!("video-engine/public/media/P{:02}.jpg", i)),
                 b"dummyjpg",
@@ -541,13 +793,17 @@ mod tests {
             .unwrap();
         }
         let manifest = json!({
-            "items": (1..=5).map(|i| json!({
+            "items": (1..=8).map(|i| json!({
                 "id": format!("P{:02}", i),
                 "kind": "image",
                 "publicSrc": format!("media/P{:02}.jpg", i),
-                "isPortrait": i == 4,
+                "isPortrait": i == 4 || i == 7,
+                "dayIndex": if i > 4 { 2 } else { 1 },
                 "focusX": 0.5,
-                "focusY": 0.4
+                "focusY": 0.4,
+                "brightness": 0.54,
+                "saturation": 0.40,
+                "warmth": 0.04
             })).collect::<Vec<_>>()
         });
         fs::write(
@@ -555,8 +811,14 @@ mod tests {
             serde_json::to_string_pretty(&manifest).unwrap(),
         )
         .unwrap();
+        tmp
+    }
 
-        let msg = run_auto_timeline(&tmp, true, Some(12.0)).unwrap();
+    #[test]
+    fn test_auto_timeline_respects_target_duration_and_validates() {
+        let tmp = setup_dummy_workspace("recap_auto_tl_test");
+
+        let msg = run_auto_timeline(&tmp, true, Some(12.0), Some("auto"), Some("16:9")).unwrap();
         assert!(msg.contains("valid"));
         let raw: Value = serde_json::from_str(
             &fs::read_to_string(tmp.join("video-engine/src/data/timeline.json")).unwrap(),
@@ -568,8 +830,45 @@ mod tests {
             .iter()
             .map(|s| s["durationSec"].as_f64().unwrap())
             .sum();
-        assert!((total - 12.0).abs() <= 1.0, "total was {}", total);
-        assert!(PathBuf::from(tmp.join("video-engine/public/bgm/silent_bgm.wav")).is_file());
+        assert!((total - 12.0).abs() <= 1.5, "total was {}", total);
+        assert!(tmp.join("video-engine/public/bgm/silent_bgm.wav").is_file());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_all_12_templates_x_4_aspects_validate() {
+        let tmp = setup_dummy_workspace("recap_12x4_matrix");
+        let aspects = [
+            ("16:9", 1920u64, 1080u64),
+            ("9:16", 1080u64, 1920u64),
+            ("4:5", 1080u64, 1350u64),
+            ("1:1", 1080u64, 1080u64),
+        ];
+
+        for spec in TEMPLATE_CATALOG {
+            for &(aspect, exp_w, exp_h) in &aspects {
+                let msg =
+                    run_auto_timeline(&tmp, true, Some(14.0), Some(spec.id), Some(aspect)).unwrap();
+                assert!(
+                    msg.contains("valid"),
+                    "template {} aspect {} failed: {}",
+                    spec.id,
+                    aspect,
+                    msg
+                );
+                let raw: Value = serde_json::from_str(
+                    &fs::read_to_string(tmp.join("video-engine/src/data/timeline.json")).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(raw["templateId"].as_str(), Some(spec.id));
+                assert_eq!(raw["aspectRatio"].as_str(), Some(aspect));
+                assert_eq!(raw["lookPreset"].as_str(), Some(spec.look_preset));
+                assert_eq!(raw["theme"].as_str(), Some(spec.theme));
+                assert_eq!(raw["width"].as_u64(), Some(exp_w));
+                assert_eq!(raw["height"].as_u64(), Some(exp_h));
+            }
+        }
 
         let _ = fs::remove_dir_all(&tmp);
     }

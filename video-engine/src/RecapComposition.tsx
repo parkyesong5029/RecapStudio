@@ -4,7 +4,9 @@ import {
   Audio,
   Sequence,
   interpolate,
+  random,
   staticFile,
+  useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
 import type { SceneConfig, TimelineData } from './schema/timeline';
@@ -16,6 +18,10 @@ import { TitleCardOverlay } from './components/TitleCardOverlay';
 import { OverlayLayer } from './components/overlays/OverlayLayer';
 import { TransitionOverlay } from './components/transitions/TransitionOverlay';
 import { CutoutHeroScene } from './components/scenes/CutoutHeroScene';
+import { FilmStripScene } from './components/scenes/FilmStripScene';
+import { KineticTitleScene } from './components/scenes/KineticTitleScene';
+import { MagazineGridScene } from './components/scenes/MagazineGridScene';
+import { CollageGridScene } from './components/scenes/CollageGridScene';
 import { NotebookOutroScene } from './components/scenes/NotebookOutroScene';
 import { PolaroidStackScene } from './components/scenes/PolaroidStackScene';
 import { PostcardScene } from './components/scenes/PostcardScene';
@@ -97,6 +103,38 @@ const SceneContent: React.FC<{
             palette={palette}
           />
         );
+      case 'film-strip':
+        return (
+          <FilmStripScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'magazine-grid':
+        return (
+          <MagazineGridScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'kinetic-title':
+        return (
+          <KineticTitleScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
+      case 'collage-grid':
+        return (
+          <CollageGridScene
+            scene={scene}
+            sceneDurationFrames={durationFrames}
+            palette={palette}
+          />
+        );
       default:
         return null;
     }
@@ -152,8 +190,6 @@ const SceneFadeWrapper: React.FC<{
   return <FadeContainer fadeFrames={fadeFrames}>{children}</FadeContainer>;
 };
 
-import { useCurrentFrame } from 'remotion';
-
 const FadeContainer: React.FC<{ fadeFrames: number; children: React.ReactNode }> = ({
   fadeFrames,
   children,
@@ -167,6 +203,99 @@ const FadeContainer: React.FC<{ fadeFrames: number; children: React.ReactNode }>
     <div style={{ position: 'relative', width: '100%', height: '100%', opacity }}>
       {children}
     </div>
+  );
+};
+
+const LookGradeLayer: React.FC<{
+  lookPreset: string;
+  children: React.ReactNode;
+}> = ({ lookPreset, children }) => {
+  const frame = useCurrentFrame();
+  if (!lookPreset || lookPreset === 'clean') {
+    return <AbsoluteFill>{children}</AbsoluteFill>;
+  }
+
+  let filterCss = 'none';
+  let overlayBg = 'none';
+  let vignetteOpacity = 0;
+
+  switch (lookPreset) {
+    case 'cinema-grade':
+      filterCss = 'contrast(1.08) saturate(0.94) brightness(0.97)';
+      overlayBg = 'linear-gradient(135deg, rgba(14,77,92,0.10) 0%, rgba(224,159,90,0.08) 100%)';
+      vignetteOpacity = 0.32;
+      break;
+    case 'vintage-35mm':
+      filterCss = 'sepia(0.14) contrast(1.06) saturate(1.12) brightness(0.98)';
+      overlayBg = 'radial-gradient(circle at 20% 20%, rgba(255,190,110,0.12) 0%, rgba(30,18,10,0.14) 85%)';
+      vignetteOpacity = 0.28;
+      break;
+    case 'bright-airy':
+      filterCss = 'brightness(1.05) contrast(0.97) saturate(1.08)';
+      overlayBg = 'linear-gradient(180deg, rgba(255,253,245,0.08) 0%, rgba(124,200,248,0.05) 100%)';
+      vignetteOpacity = 0.08;
+      break;
+    case 'moody-night':
+      filterCss = 'contrast(1.12) brightness(0.93) saturate(1.15)';
+      overlayBg = 'linear-gradient(155deg, rgba(30,58,138,0.12) 0%, rgba(244,63,94,0.08) 100%)';
+      vignetteOpacity = 0.36;
+      break;
+    case 'pastel-film':
+      filterCss = 'saturate(0.92) brightness(1.04) contrast(0.95)';
+      overlayBg = 'linear-gradient(160deg, rgba(251,210,190,0.11) 0%, rgba(185,220,245,0.09) 100%)';
+      vignetteOpacity = 0.12;
+      break;
+    default:
+      break;
+  }
+
+  return (
+    <AbsoluteFill>
+      <AbsoluteFill style={{ filter: filterCss }}>{children}</AbsoluteFill>
+      {overlayBg !== 'none' && (
+        <AbsoluteFill
+          style={{
+            background: overlayBg,
+            mixBlendMode: 'soft-light',
+            pointerEvents: 'none',
+            zIndex: 88,
+          }}
+        />
+      )}
+      {vignetteOpacity > 0 && (
+        <AbsoluteFill
+          style={{
+            background: `radial-gradient(circle at 50% 50%, transparent 56%, rgba(8,10,16,${vignetteOpacity}) 100%)`,
+            pointerEvents: 'none',
+            zIndex: 89,
+          }}
+        />
+      )}
+      {lookPreset === 'vintage-35mm' && (
+        <AbsoluteFill style={{ pointerEvents: 'none', zIndex: 90 }}>
+          {Array.from({ length: 12 }, (_, idx) => {
+            const x = random(`lk-x-${idx}-${Math.floor(frame / 2)}`) * 100;
+            const y = random(`lk-y-${idx}-${Math.floor(frame / 2)}`) * 100;
+            const sz = 1.5 + random(`lk-s-${idx}`) * 2.5;
+            return (
+              <div
+                key={idx}
+                style={{
+                  position: 'absolute',
+                  left: `${x}%`,
+                  top: `${y}%`,
+                  width: sz,
+                  height: sz,
+                  borderRadius: '50%',
+                  backgroundColor: idx % 2 === 0 ? '#FFE8C2' : '#FFFFFF',
+                  opacity: 0.14,
+                }}
+              />
+            );
+          })}
+        </AbsoluteFill>
+      )}
+    </AbsoluteFill>
   );
 };
 
@@ -307,9 +436,10 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
         />
       )}
 
-      {scheduled.map((s) => (
-        <Sequence
-          key={s.scene.id}
+      <LookGradeLayer lookPreset={props.lookPreset ?? 'clean'}>
+        {scheduled.map((s) => (
+          <Sequence
+            key={s.scene.id}
           from={s.startFrame}
           durationInFrames={s.durationFrames}
         >
@@ -323,6 +453,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
           />
         </Sequence>
       ))}
+      </LookGradeLayer>
 
       {/* Transition curtains centered over scene cut boundaries */}
       {scheduled.map((s, idx) => {

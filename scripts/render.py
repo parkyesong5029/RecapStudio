@@ -121,14 +121,24 @@ def main() -> None:
         print(f"[OK] Rendered still -> {out_path}")
         return
 
+    aspect_map = {
+        "16:9": (1920, 1080),
+        "9:16": (1080, 1920),
+        "4:5": (1080, 1350),
+        "1:1": (1080, 1080),
+    }
+    fb_w, fb_h = aspect_map.get(str(timeline_data.get("aspectRatio", "16:9")), (1920, 1080))
+    tl_w = int(timeline_data.get("width") or fb_w)
+    tl_h = int(timeline_data.get("height") or fb_h)
+
     if args.mode == "draft":
         out_path = (args.out if args.out else ROOT_DIR / "out" / "draft_recap.mp4").resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
             draft_props = dict(timeline_data)
             draft_props["fps"] = 30
-            draft_props["width"] = 1920
-            draft_props["height"] = 1080
+            draft_props["width"] = tl_w
+            draft_props["height"] = tl_h
             json.dump(draft_props, tf, ensure_ascii=False)
             tmp_props = Path(tf.name)
         try:
@@ -145,17 +155,17 @@ def main() -> None:
             run_cmd(cmd, ENGINE_DIR)
         finally:
             tmp_props.unlink(missing_ok=True)
-        print(f"[OK] Rendered draft MP4 -> {out_path}")
+        print(f"[OK] Rendered draft MP4 ({int(round(tl_w * 2 / 3))}x{int(round(tl_h * 2 / 3))}) -> {out_path}")
         return
 
-    # Final mode: 1080p 60fps
+    # Final mode: full resolution @ 60fps
     out_path = (args.out if args.out else ROOT_DIR / "out" / "final_recap.mp4").resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
         final_props = dict(timeline_data)
         final_props["fps"] = 60
-        final_props["width"] = 1920
-        final_props["height"] = 1080
+        final_props["width"] = tl_w
+        final_props["height"] = tl_h
         json.dump(final_props, tf, ensure_ascii=False)
         tmp_props = Path(tf.name)
 

@@ -5,6 +5,7 @@ mod demo;
 mod media;
 mod render;
 mod server;
+mod templates;
 mod validate;
 
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[derive(Parser)]
 #[command(
     name = "recap-core",
-    version = "2.1.1",
+    version = env!("CARGO_PKG_VERSION"),
     about = "Native multi-threaded SIMD engine and Desktop Studio GUI for Recap Studio"
 )]
 struct Cli {
@@ -32,7 +33,7 @@ pub enum RenderMode {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Launch local Recap Studio v2.1 Desktop GUI server
+    /// Launch local Recap Studio v2.2 Desktop GUI server
     Gui {
         #[arg(long, default_value_t = 3456)]
         port: u16,
@@ -71,6 +72,10 @@ enum Commands {
         force: bool,
         #[arg(long)]
         target_sec: Option<f64>,
+        #[arg(long)]
+        template: Option<String>,
+        #[arg(long)]
+        aspect: Option<String>,
     },
     /// Validate timeline.json structure and asset references in <2ms
     Validate {
@@ -150,8 +155,19 @@ fn main() -> Result<()> {
         } => {
             media::run_index_media(&root, input, out, sheets_dir, public_dir, max_image_px)?;
         }
-        Commands::AutoTimeline { force, target_sec } => {
-            let msg = auto_timeline::run_auto_timeline(&root, force, target_sec)?;
+        Commands::AutoTimeline {
+            force,
+            target_sec,
+            template,
+            aspect,
+        } => {
+            let msg = auto_timeline::run_auto_timeline(
+                &root,
+                force,
+                target_sec,
+                template.as_deref(),
+                aspect.as_deref(),
+            )?;
             println!("{}", msg);
         }
         Commands::Validate { timeline } => {

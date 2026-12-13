@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.1 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v2.2 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -17,7 +17,7 @@
           <div class="brand-meta">
             <div class="brand-title-row">
               <span class="brand-title">Recap Studio</span>
-              <span class="brand-ver">v2.1</span>
+              <span class="brand-ver">v2.2</span>
             </div>
             <span class="brand-path" id="workspacePath" title="작업 폴더 경로">로딩 중...</span>
           </div>
@@ -181,6 +181,53 @@
               <label for="briefKeyScenes">꼭 넣고 싶은 장면 메모</label>
               <textarea id="briefKeyScenes" rows="2" placeholder="- 1일차 출발 및 해변&#10;- 저녁 찬양 및 단체 사진"></textarea>
             </div>
+            <div class="form-group" style="margin-top:8px;">
+              <label>영상 비율 / 종류 (PC · 릴스 · 쇼츠)</label>
+              <div class="aspect-grid-4" id="briefAspectGrid">
+                <button type="button" class="aspect-card active" data-aspect="16:9">
+                  <div class="aspect-thumb r-16-9"></div>
+                  <div>
+                    <div class="aspect-card-title">16:9 PC·유튜브</div>
+                    <div class="aspect-card-sub">1920×1080 가로</div>
+                  </div>
+                </button>
+                <button type="button" class="aspect-card" data-aspect="9:16">
+                  <div class="aspect-thumb r-9-16"></div>
+                  <div>
+                    <div class="aspect-card-title">9:16 릴스·쇼츠</div>
+                    <div class="aspect-card-sub">1080×1920 세로</div>
+                  </div>
+                </button>
+                <button type="button" class="aspect-card" data-aspect="4:5">
+                  <div class="aspect-thumb r-4-5"></div>
+                  <div>
+                    <div class="aspect-card-title">4:5 인스타 피드</div>
+                    <div class="aspect-card-sub">1080×1350 세로</div>
+                  </div>
+                </button>
+                <button type="button" class="aspect-card" data-aspect="1:1">
+                  <div class="aspect-thumb r-1-1"></div>
+                  <div>
+                    <div class="aspect-card-title">1:1 정방형</div>
+                    <div class="aspect-card-sub">1080×1080</div>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>영상 스타일 템플릿</label>
+              <div class="brief-tpl-card" id="briefTemplateSummary">
+                <div class="brief-tpl-left">
+                  <div class="brief-tpl-swatch" id="briefTplSwatch" style="background:#D9822B;"></div>
+                  <div style="min-width:0;">
+                    <div class="brief-tpl-name" id="briefTplName">✨ AI 자동 추천 모드</div>
+                    <div class="brief-tpl-meta" id="briefTplMeta">사진·음악 분석 후 최적 템플릿 선택</div>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnJumpTemplates">12종 선택</button>
+              </div>
+            </div>
           </div>
 
           <div class="panel-footer">
@@ -272,11 +319,54 @@
         <div class="center-header">
           <div class="center-tabs" role="tablist" aria-label="스튜디오 작업 화면">
             <button class="center-tab active" data-center-tab="preview" role="tab" aria-selected="true">미리보기</button>
+            <button class="center-tab" data-center-tab="templates" role="tab" aria-selected="false">템플릿 12종 <span class="tab-badge-new">NEW</span></button>
             <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false">장면 편집 & 사진표</button>
             <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false">나노 바나나 3 스튜디오</button>
           </div>
           <div class="center-meta">
             <span class="hw-badge" id="hwBadge">환경 확인 중</span>
+          </div>
+        </div>
+
+        <!-- Center Tab: 12 YouTube-Inspired Templates & AI Recommendation -->
+        <div class="center-section" id="centerTab-templates">
+          <div class="templates-wrap">
+            <div class="tpl-ai-banner">
+              <div class="tpl-ai-banner-top">
+                <div class="tpl-ai-summary">
+                  <div class="tpl-ai-title-row">
+                    <span class="tpl-ai-badge">AI 미디어 분석 추천</span>
+                    <strong id="tplDetectedContext">사진·음악·브리프 분석 대기 중...</strong>
+                  </div>
+                  <div class="muted-note" id="tplSignalsMeta">사진·영상을 올리면 색감, 세로/가로 비율, BGM 템포를 분석해 가장 어울리는 스타일을 추천합니다.</div>
+                </div>
+                <div class="tpl-ai-actions">
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnReanalyzeTemplates">🔍 다시 분석</button>
+                  <button type="button" class="btn btn-primary btn-xs" id="btnUseAutoTemplate">✨ AI 자동 선택 모드</button>
+                </div>
+              </div>
+              <div class="tpl-top-recs" id="tplTopRecommendations"></div>
+            </div>
+
+            <div class="tpl-toolbar-row">
+              <div class="tpl-filter-bar" id="tplFilterBar">
+                <button type="button" class="chip-btn active" data-tpl-cat="all">전체 (12)</button>
+                <button type="button" class="chip-btn" data-tpl-cat="travel">여행·브이로그</button>
+                <button type="button" class="chip-btn" data-tpl-cat="cinema">시네마·필름</button>
+                <button type="button" class="chip-btn" data-tpl-cat="reels">릴스·쇼츠</button>
+                <button type="button" class="chip-btn" data-tpl-cat="minimal">매거진·미니멀</button>
+                <button type="button" class="chip-btn" data-tpl-cat="worship">수련회·은혜</button>
+              </div>
+              <div class="tpl-aspect-inline" id="tplAspectQuickBar">
+                <span class="muted-note" style="margin:0;">비율:</span>
+                <button type="button" class="aspect-mini-btn active" data-aspect-val="16:9">16:9 가로</button>
+                <button type="button" class="aspect-mini-btn" data-aspect-val="9:16">9:16 릴스</button>
+                <button type="button" class="aspect-mini-btn" data-aspect-val="4:5">4:5 인스타</button>
+                <button type="button" class="aspect-mini-btn" data-aspect-val="1:1">1:1 정방</button>
+              </div>
+            </div>
+
+            <div class="tpl-grid" id="templateGalleryGrid"></div>
           </div>
         </div>
 
@@ -341,6 +431,12 @@
             </div>
 
             <div class="scene-nav-controls" id="sceneNavControls">
+              <div class="sb-aspect-pills" id="sbAspectQuickBar" title="화면 비율 전환">
+                <button type="button" class="aspect-mini-btn active" data-sb-aspect="16:9">16:9</button>
+                <button type="button" class="aspect-mini-btn" data-sb-aspect="9:16">9:16</button>
+                <button type="button" class="aspect-mini-btn" data-sb-aspect="4:5">4:5</button>
+                <button type="button" class="aspect-mini-btn" data-sb-aspect="1:1">1:1</button>
+              </div>
               <button type="button" class="btn btn-ghost btn-xs" id="btnPrevScene" title="이전 장면">◀</button>
               <div class="scene-jump-wrap">
                 <span>장면</span>
@@ -362,8 +458,10 @@
             <div class="visual-stage-col">
               <div class="scene-canvas-box" id="sceneCanvasBox">
                 <div class="scene-canvas-viewport" id="sceneCanvasViewport">
-                  <div class="scene-stage-1080" id="sceneStage1080">
-                    <!-- Populated live at 1920x1080 scale by renderSceneCanvas() -->
+                  <div class="scene-frame-holder">
+                    <div class="scene-stage-1080" id="sceneStage1080">
+                      <!-- Populated live at timeline dimensions scale by renderSceneCanvas() -->
+                    </div>
                   </div>
                 </div>
 
@@ -558,7 +656,7 @@
         </div>
 
         <div class="console-log" id="consoleLog" aria-live="polite">
-          <div class="log-line info">Recap Studio v2.1 준비 완료! 왼쪽에서 사진·음악을 넣은 뒤 아래 옵션을 체크해 자동 제작을 시작하세요.</div>
+          <div class="log-line info">Recap Studio v2.2 준비 완료! 왼쪽에서 사진·음악을 넣은 뒤 12종 템플릿과 비율(16:9 / 9:16 / 4:5 / 1:1)을 골라 자동 제작을 시작하세요.</div>
         </div>
 
         <!-- Friendly Non-Technical Checkboxes + Composer -->
@@ -623,6 +721,23 @@
                 <option value="blue-letter">Blue Letter (맑은 하늘 편지)</option>
                 <option value="sunny-travel">Sunny Travel (여름 바다 여행)</option>
                 <option value="autumn-memory">Autumn Memory (가을 감성 필름)</option>
+                <option value="cinema-teal">Cinema Teal (시네마틱 필름)</option>
+                <option value="film-kodak">Film Kodak (35mm 빈티지)</option>
+                <option value="neon-pulse">Neon Pulse (릴스·쇼츠 비트)</option>
+                <option value="editorial-mono">Editorial Mono (매거진 화보)</option>
+                <option value="city-night">City Night (도심 야경 네온)</option>
+                <option value="minimal-sand">Minimal Sand (미니멀 룩북)</option>
+                <option value="pastel-wes">Pastel Wes (파스텔 동화)</option>
+                <option value="vivid-adventure">Vivid Adventure (다이나믹 릴)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="newProjAspect">영상 비율 / 종류</label>
+              <select id="newProjAspect">
+                <option value="16:9">16:9 PC·유튜브 (가로 1920×1080)</option>
+                <option value="9:16">9:16 릴스·쇼츠 (세로 1080×1920)</option>
+                <option value="4:5">4:5 인스타 피드 (1080×1350)</option>
+                <option value="1:1">1:1 정방형 (1080×1080)</option>
               </select>
             </div>
             <div class="form-group">

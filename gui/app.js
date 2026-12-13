@@ -42,12 +42,97 @@
       warmGlow: '#F5C478',
       airmailColors: ['#C65D3B', '#63785B'],
     },
+    'cinema-teal': {
+      primary: '#0E4D5C',
+      secondary: '#E09F5A',
+      accent: '#D86C4A',
+      cream: '#121820',
+      navy: '#0A1016',
+      textDark: '#F2EDE4',
+      warmGlow: '#F0B673',
+      airmailColors: ['#E09F5A', '#0E4D5C'],
+    },
+    'film-kodak': {
+      primary: '#B85428',
+      secondary: '#E6B24A',
+      accent: '#4F6D5A',
+      cream: '#F4ECDD',
+      navy: '#211B17',
+      textDark: '#2A211B',
+      warmGlow: '#F6CA70',
+      airmailColors: ['#B85428', '#4F6D5A'],
+    },
+    'neon-pulse': {
+      primary: '#6D28D9',
+      secondary: '#06B6D4',
+      accent: '#EC4899',
+      cream: '#0D0B18',
+      navy: '#06050D',
+      textDark: '#F5F3FF',
+      warmGlow: '#F472B6',
+      airmailColors: ['#EC4899', '#06B6D4'],
+    },
+    'editorial-mono': {
+      primary: '#1E1E1E',
+      secondary: '#A39B8F',
+      accent: '#B8432F',
+      cream: '#F7F5F0',
+      navy: '#141414',
+      textDark: '#171717',
+      warmGlow: '#DDD6C8',
+      airmailColors: ['#B8432F', '#1E1E1E'],
+    },
+    'city-night': {
+      primary: '#1E3A8A',
+      secondary: '#38BDF8',
+      accent: '#F43F5E',
+      cream: '#0B1120',
+      navy: '#050814',
+      textDark: '#E2E8F0',
+      warmGlow: '#FB7185',
+      airmailColors: ['#F43F5E', '#38BDF8'],
+    },
+    'minimal-sand': {
+      primary: '#7D6A58',
+      secondary: '#D6C7B2',
+      accent: '#4E5D52',
+      cream: '#FAF8F5',
+      navy: '#2C2620',
+      textDark: '#2E2822',
+      warmGlow: '#E8DAC6',
+      airmailColors: ['#7D6A58', '#4E5D52'],
+    },
+    'pastel-wes': {
+      primary: '#D97B8C',
+      secondary: '#86BBD8',
+      accent: '#E3B261',
+      cream: '#FBF2EB',
+      navy: '#3B3447',
+      textDark: '#3A2E39',
+      warmGlow: '#F7D08A',
+      airmailColors: ['#D97B8C', '#86BBD8'],
+    },
+    'vivid-adventure': {
+      primary: '#FF5A36',
+      secondary: '#2563EB',
+      accent: '#10B981',
+      cream: '#F8FAFC',
+      navy: '#0F172A',
+      textDark: '#0F172A',
+      warmGlow: '#FBBF24',
+      airmailColors: ['#FF5A36', '#2563EB'],
+    },
   };
 
   const state = {
     selectedAgentId: 'claude',
     agents: [],
     briefTheme: 'warm-retreat',
+    templateId: 'auto',
+    aspectRatio: '16:9',
+    templatesCatalog: [],
+    templateAnalysis: null,
+    templateCategoryFilter: 'all',
     timeline: null,
     selectedSceneIdx: 0,
     selectedPhotoIdx: 0,
@@ -133,13 +218,28 @@
   }
 
   // ---------- Canvas Scale Observer ----------
+  function getTimelineDims() {
+    const tl = state.timeline;
+    const w = Number(tl?.width) || 1920;
+    const h = Number(tl?.height) || 1080;
+    return { w, h };
+  }
+
   function updateCanvasScale() {
     const vp = $('sceneCanvasViewport');
     const stage = $('sceneStage1080');
     if (!vp || !stage) return;
-    const w = vp.clientWidth;
-    if (w > 20) {
-      stage.style.setProperty('--canvas-scale', String(w / 1920));
+    const { w: tlW, h: tlH } = getTimelineDims();
+    const availW = Math.max(120, vp.clientWidth - 20);
+    const availH = Math.max(120, vp.clientHeight - 20);
+    const scale = Math.min(availW / tlW, availH / tlH);
+    stage.style.width = `${tlW}px`;
+    stage.style.height = `${tlH}px`;
+    stage.style.setProperty('--canvas-scale', String(scale));
+    const holder = stage.parentElement;
+    if (holder && holder.classList.contains('scene-frame-holder')) {
+      holder.style.width = `${Math.max(40, Math.round(tlW * scale))}px`;
+      holder.style.height = `${Math.max(40, Math.round(tlH * scale))}px`;
     }
   }
 
@@ -354,6 +454,7 @@
           body: JSON.stringify({
             name,
             theme: $('newProjTheme').value,
+            aspectRatio: $('newProjAspect')?.value || '16:9',
             targetDurationSec,
           }),
         });
@@ -457,8 +558,11 @@
       $('briefTone').value = b.tone || '';
       $('briefKeyScenes').value = b.keyScenes || '';
       $('briefAudioMode').value = b.audioMode || 'duck';
+      state.templateId = b.templateId || 'auto';
       selectThemeCard(b.theme || 'warm-retreat');
+      syncAspectUi(b.aspectRatio || '16:9');
       syncDurationInputs(b.targetDurationSec || null);
+      updateBriefTemplateCard();
     } catch (e) {
       console.error('loadBrief err', e);
     }
@@ -500,6 +604,8 @@
             subTitle: $('briefSubTitle').value.trim(),
             dateLocation: $('briefDateLocation').value.trim(),
             theme: state.briefTheme,
+            templateId: state.templateId || 'auto',
+            aspectRatio: state.aspectRatio || '16:9',
             tone: $('briefTone').value.trim(),
             openingText: $('briefOpening').value.trim(),
             endingText: $('briefEnding').value.trim(),
@@ -1129,7 +1235,13 @@
       if (!Array.isArray(scene.outroPhotos)) scene.outroPhotos = [];
       return scene.outroPhotos;
     }
-    if (scene.type === 'postcard' || scene.type === 'polaroid-stack') {
+    if (
+      scene.type === 'postcard' ||
+      scene.type === 'polaroid-stack' ||
+      scene.type === 'film-strip' ||
+      scene.type === 'magazine-grid' ||
+      scene.type === 'collage-grid'
+    ) {
       if (!Array.isArray(scene.photos)) scene.photos = [];
       return scene.photos;
     }
@@ -1161,9 +1273,14 @@
   function renderSceneCanvas() {
     const stage = $('sceneStage1080');
     const tl = state.timeline;
+    const { w: tlW, h: tlH } = getTimelineDims();
+    const isPortrait = tlH > tlW;
+    const isSquare = Math.abs(tlW - tlH) < Math.min(tlW, tlH) * 0.12;
+
     if (!tl || !Array.isArray(tl.scenes) || !tl.scenes.length) {
       stage.innerHTML =
-        '<div style="width:1920px;height:1080px;display:flex;align-items:center;justify-content:center;color:#9a968e;font-size:38px;">아직 장면 구성이 없습니다.</div>';
+        `<div style="width:${tlW}px;height:${tlH}px;display:flex;align-items:center;justify-content:center;color:#9a968e;font-size:38px;">아직 장면 구성이 없습니다.</div>`;
+      updateCanvasScale();
       return;
     }
 
@@ -1183,48 +1300,76 @@
       `;
     } else if (scene.type === 'split') {
       const isDiag = (scene.splitDirection ?? 'diagonal') !== 'vertical';
-      const paneW = isDiag ? '54.5%' : '50%';
-      const lClip = isDiag ? 'clip-path:polygon(0 0,100% 0,83.5% 100%,0 100%);' : '';
-      const rClip = isDiag ? 'clip-path:polygon(16.5% 0,100% 0,100% 100%,0 100%);' : '';
+      const paneW = isPortrait ? '100%' : isDiag ? '54.5%' : '50%';
+      const paneH = isPortrait ? (isDiag ? '54.5%' : '50%') : '100%';
+      const lClip = isPortrait
+        ? isDiag ? 'clip-path:polygon(0 0,100% 0,100% 84%,0 100%);' : ''
+        : isDiag ? 'clip-path:polygon(0 0,100% 0,83.5% 100%,0 100%);' : '';
+      const rClip = isPortrait
+        ? isDiag ? 'clip-path:polygon(0 16%,100% 0,100% 100%,0 100%);' : ''
+        : isDiag ? 'clip-path:polygon(16.5% 0,100% 0,100% 100%,0 100%);' : '';
       bodyHtml = `
         <div style="position:relative;width:100%;height:100%;background:${palette.cream};overflow:hidden;">
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" style="position:absolute;left:0;top:0;bottom:0;width:${paneW};${lClip}">
+          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" style="position:absolute;left:0;top:0;width:${paneW};height:${paneH};${lClip}">
             ${renderMediaImgOrVidHtml(scene.leftMedia)}
           </div>
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 1 ? 'active-photo' : ''}" data-photo-idx="1" style="position:absolute;right:0;top:0;bottom:0;width:${paneW};${rClip}">
+          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 1 ? 'active-photo' : ''}" data-photo-idx="1" style="position:absolute;right:0;bottom:0;width:${paneW};height:${paneH};${rClip}">
             ${renderMediaImgOrVidHtml(scene.rightMedia)}
           </div>
-          <svg viewBox="0 0 1920 1080" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;">
-            <line x1="${isDiag ? 1046 : 960}" y1="0" x2="${isDiag ? 874 : 960}" y2="1080" stroke="#FFFFFF" stroke-width="10"/>
-          </svg>
-          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:21%;bottom:22%;transform:translateX(-50%) rotate(-2deg);background:${palette.cream};color:${palette.textDark};font-size:40px;padding:10px 30px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
+          ${
+            isPortrait
+              ? `<svg viewBox="0 0 1080 1920" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;"><line x1="0" y1="${isDiag ? 1046 : 960}" x2="1080" y2="${isDiag ? 874 : 960}" stroke="#FFFFFF" stroke-width="10"/></svg>`
+              : `<svg viewBox="0 0 1920 1080" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;"><line x1="${isDiag ? 1046 : 960}" y1="0" x2="${isDiag ? 874 : 960}" y2="1080" stroke="#FFFFFF" stroke-width="10"/></svg>`
+          }
+          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '21%'};${isPortrait ? 'top:24%;' : 'bottom:22%;'}transform:translateX(-50%) rotate(-2deg);background:${palette.cream};color:${palette.textDark};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
             ${escapeHtml(scene.leftLabel || '왼쪽 문구 (클릭 수정)')}
           </div>
-          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:77%;bottom:22%;transform:translateX(-50%) rotate(1.8deg);background:${palette.cream};color:${palette.textDark};font-size:40px;padding:10px 30px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
+          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '77%'};bottom:${isPortrait ? '16%' : '22%'};transform:translateX(-50%) rotate(1.8deg);background:${palette.cream};color:${palette.textDark};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
             ${escapeHtml(scene.rightLabel || '오른쪽 문구 (클릭 수정)')}
           </div>
         </div>
       `;
     } else if (scene.type === 'postcard') {
       const photos = (scene.photos || []).slice(0, 3);
-      const layouts = isSpread
+      const layouts = isPortrait
         ? photos.length === 1
-          ? [{ top: 140, left: 780, width: 920, height: 660, rot: -1.2 }]
+          ? [{ top: 540, left: 86, width: tlW - 228, height: tlH - 740, rot: -1.0 }]
           : photos.length === 2
             ? [
-                { top: 48, left: 780, width: 910, height: 450, rot: -1.4 },
-                { top: 530, left: 820, width: 910, height: 450, rot: 1.4 },
+                { top: 470, left: 86, width: tlW - 228, height: Math.round((tlH - 690) / 2), rot: -1.2 },
+                { top: Math.round(470 + (tlH - 690) / 2 + 28), left: 86, width: tlW - 228, height: Math.round((tlH - 690) / 2), rot: 1.2 },
               ]
             : [
-                { top: 48, left: 720, width: 530, height: 445, rot: -1.8 },
-                { top: 48, left: 1290, width: 530, height: 445, rot: 1.8 },
-                { top: 525, left: 930, width: 650, height: 450, rot: -0.8 },
+                { top: 470, left: 76, width: Math.round((tlW - 228) * 0.49), height: Math.round((tlH - 700) * 0.46), rot: -1.6 },
+                { top: 470, left: Math.round(76 + (tlW - 228) * 0.51), width: Math.round((tlW - 228) * 0.49), height: Math.round((tlH - 700) * 0.46), rot: 1.6 },
+                { top: Math.round(470 + (tlH - 700) * 0.49), left: 86, width: tlW - 228, height: Math.round((tlH - 700) * 0.48), rot: -0.7 },
               ]
-        : [
-            { top: 105, left: 820, width: 840, height: 500, rot: -2.2 },
-            { top: 430, left: 950, width: 790, height: 470, rot: 2.6 },
-            { top: 220, left: 720, width: 620, height: 400, rot: -4.5 },
-          ];
+        : isSquare
+          ? photos.length === 1
+            ? [{ top: 320, left: 120, width: tlW - 296, height: tlH - 430, rot: -1.0 }]
+            : [
+                { top: 330, left: 80, width: Math.round((tlW - 240) / 2), height: 420, rot: -1.4 },
+                { top: 330, left: Math.round(80 + (tlW - 240) / 2 + 24), width: Math.round((tlW - 240) / 2), height: 420, rot: 1.4 },
+                { top: 775, left: 160, width: tlW - 380, height: 220, rot: -0.6 },
+              ]
+          : isSpread
+            ? photos.length === 1
+              ? [{ top: 140, left: 780, width: 920, height: 660, rot: -1.2 }]
+              : photos.length === 2
+                ? [
+                    { top: 48, left: 780, width: 910, height: 450, rot: -1.4 },
+                    { top: 530, left: 820, width: 910, height: 450, rot: 1.4 },
+                  ]
+                : [
+                    { top: 48, left: 720, width: 530, height: 445, rot: -1.8 },
+                    { top: 48, left: 1290, width: 530, height: 445, rot: 1.8 },
+                    { top: 525, left: 930, width: 650, height: 450, rot: -0.8 },
+                  ]
+            : [
+                { top: 105, left: 820, width: 840, height: 500, rot: -2.2 },
+                { top: 430, left: 950, width: 790, height: 470, rot: 2.6 },
+                { top: 220, left: 720, width: 620, height: 400, rot: -4.5 },
+              ];
 
       const [sa, sb] = palette.airmailColors;
       const cardsHtml = photos
@@ -1245,13 +1390,13 @@
         .join('');
 
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;padding:28px;background:repeating-linear-gradient(-45deg,${sa} 0 24px,${palette.cream} 24px 44px,${sb} 44px 68px,${palette.cream} 68px 88px);">
+        <div style="position:relative;width:100%;height:100%;padding:${isPortrait || isSquare ? 18 : 28}px;background:repeating-linear-gradient(-45deg,${sa} 0 24px,${palette.cream} 24px 44px,${sb} 44px 68px,${palette.cream} 68px 88px);">
           <div style="position:relative;width:100%;height:100%;background:${palette.cream};border-radius:4px;overflow:hidden;">
-            <div class="canvas-clickable-text" data-edit-field="location" style="position:absolute;left:110px;top:220px;width:580px;z-index:20;">
-              <div style="font-style:italic;font-weight:700;font-size:120px;line-height:1.02;color:${palette.primary};transform:rotate(-6deg);transform-origin:left center;">
+            <div class="canvas-clickable-text" data-edit-field="location" style="position:absolute;left:${isPortrait || isSquare ? 64 : 110}px;top:${isPortrait ? 68 : isSquare ? 48 : 220}px;width:${isPortrait || isSquare ? tlW - 160 : 580}px;z-index:20;">
+              <div style="font-style:italic;font-weight:700;font-size:${isPortrait ? 78 : isSquare ? 74 : 120}px;line-height:1.02;color:${palette.primary};transform:${isPortrait || isSquare ? 'rotate(-2.5deg)' : 'rotate(-6deg)'};transform-origin:left center;">
                 ${escapeHtml(scene.locationTitle || 'Memories')}
               </div>
-              <div style="margin-top:42px;margin-left:18px;font-size:28px;font-weight:600;letter-spacing:4px;color:${palette.textDark};opacity:0.78;">
+              <div style="margin-top:${isPortrait ? 18 : 42}px;margin-left:18px;font-size:${isPortrait ? 24 : 28}px;font-weight:600;letter-spacing:4px;color:${palette.textDark};opacity:0.78;">
                 ${escapeHtml(scene.locationSubtitle || '부제 클릭하여 수정')}
               </div>
             </div>
@@ -1261,24 +1406,45 @@
       `;
     } else if (scene.type === 'polaroid-stack') {
       const photos = (scene.photos || []).slice(0, 3);
-      const cards = isSpread
+      const cards = isPortrait
         ? photos.length === 1
-          ? [{ left: 510, top: 135, w: 900, h: 740, rot: -0.8, z: 20 }]
+          ? [{ left: 90, top: Math.round(tlH * 0.17), w: tlW - 180, h: Math.round(tlH * 0.56), rot: -0.8, z: 20 }]
           : photos.length === 2
             ? [
-                { left: 145, top: 175, w: 740, h: 680, rot: -2.0, z: 14 },
-                { left: 1035, top: 175, w: 740, h: 680, rot: 2.0, z: 16 },
+                { left: 85, top: 120, w: tlW - 170, h: Math.round((tlH - 320) * 0.48), rot: -1.6, z: 14 },
+                { left: 85, top: Math.round(145 + (tlH - 320) * 0.5), w: tlW - 170, h: Math.round((tlH - 320) * 0.48), rot: 1.6, z: 16 },
               ]
             : [
-                { left: 65, top: 210, w: 560, h: 620, rot: -2.2, z: 14 },
-                { left: 680, top: 155, w: 560, h: 680, rot: 0.0, z: 20 },
-                { left: 1295, top: 210, w: 560, h: 620, rot: 2.2, z: 14 },
+                { left: 74, top: 110, w: Math.round((tlW - 172) * 0.49), h: Math.round((tlH - 360) * 0.45), rot: -1.8, z: 14 },
+                { left: Math.round(74 + (tlW - 172) * 0.51), top: 110, w: Math.round((tlW - 172) * 0.49), h: Math.round((tlH - 360) * 0.45), rot: 1.8, z: 16 },
+                { left: 100, top: Math.round(135 + (tlH - 360) * 0.47), w: tlW - 200, h: Math.round((tlH - 360) * 0.51), rot: -0.4, z: 20 },
               ]
-        : [
-            { left: 100, top: 230, w: 620, h: 480, rot: -6.5, z: 12 },
-            { left: 530, top: 155, w: 860, h: 660, rot: -0.6, z: 20 },
-            { left: 1190, top: 235, w: 620, h: 480, rot: 6.0, z: 13 },
-          ];
+        : isSquare
+          ? photos.length === 1
+            ? [{ left: 140, top: 120, w: tlW - 280, h: tlH - 260, rot: -0.8, z: 20 }]
+            : [
+                { left: 65, top: 140, w: 460, h: 410, rot: -1.8, z: 14 },
+                { left: 555, top: 140, w: 460, h: 410, rot: 1.8, z: 16 },
+                { left: 260, top: 575, w: 560, h: 420, rot: -0.4, z: 20 },
+              ]
+          : isSpread
+            ? photos.length === 1
+              ? [{ left: 510, top: 135, w: 900, h: 740, rot: -0.8, z: 20 }]
+              : photos.length === 2
+                ? [
+                    { left: 145, top: 175, w: 740, h: 680, rot: -2.0, z: 14 },
+                    { left: 1035, top: 175, w: 740, h: 680, rot: 2.0, z: 16 },
+                  ]
+                : [
+                    { left: 65, top: 210, w: 560, h: 620, rot: -2.2, z: 14 },
+                    { left: 680, top: 155, w: 560, h: 680, rot: 0.0, z: 20 },
+                    { left: 1295, top: 210, w: 560, h: 620, rot: 2.2, z: 14 },
+                  ]
+            : [
+                { left: 100, top: 230, w: 620, h: 480, rot: -6.5, z: 12 },
+                { left: 530, top: 155, w: 860, h: 660, rot: -0.6, z: 20 },
+                { left: 1190, top: 235, w: 620, h: 480, rot: 6.0, z: 13 },
+              ];
       const heroIdx = photos.length >= 3 ? 1 : 0;
 
       bodyHtml = `
@@ -1310,33 +1476,54 @@
       bodyHtml = `
         <div style="position:relative;width:100%;height:100%;background:${scene.bgColor || palette.cream};overflow:hidden;">
           ${scene.bgMedia ? `<div style="position:absolute;inset:0;opacity:0.45;filter:blur(8px);">${renderMediaImgOrVidHtml(scene.bgMedia)}</div>` : ''}
-          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:680px;height:680px;border-radius:50%;background:${palette.secondary};opacity:0.45;"></div>
+          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:${isPortrait ? 520 : 680}px;height:${isPortrait ? 520 : 680}px;border-radius:50%;background:${palette.secondary};opacity:0.45;"></div>
           ${cutUrl ? `<img src="${escapeHtml(cutUrl)}" style="position:relative;z-index:10;height:86%;margin:7% auto 0;display:block;object-fit:contain;filter:drop-shadow(0 0 14px #fff);" />` : ''}
-          <div class="canvas-clickable-text" data-edit-field="heroWord" style="position:absolute;right:130px;top:38%;z-index:20;font-size:100px;font-weight:700;color:${palette.navy};">
+          <div class="canvas-clickable-text" data-edit-field="heroWord" style="position:absolute;right:${isPortrait ? '60px' : '130px'};top:38%;z-index:20;font-size:${isPortrait ? 72 : 100}px;font-weight:700;color:${palette.navy};">
             ${escapeHtml(scene.heroWord || 'Moments')}
           </div>
         </div>
       `;
     } else if (scene.type === 'notebook-outro') {
       const photos = (scene.outroPhotos || scene.photos || []).slice(0, 3);
-      const slots = isSpread
+      const slots = isPortrait
         ? photos.length === 1
-          ? [{ left: 155, top: 220, w: 690, h: 520, rot: -1.5, z: 15 }]
+          ? [{ left: 95, top: 130, w: tlW - 190, h: Math.round(tlH * 0.38), rot: -1.2, z: 15 }]
           : photos.length === 2
             ? [
-                { left: 140, top: 90, w: 670, h: 420, rot: -1.6, z: 12 },
-                { left: 195, top: 545, w: 670, h: 420, rot: 1.5, z: 15 },
+                { left: 85, top: 110, w: Math.round((tlW - 195) * 0.5), h: Math.round(tlH * 0.36), rot: -1.6, z: 12 },
+                { left: Math.round(85 + (tlW - 195) * 0.52), top: 140, w: Math.round((tlW - 195) * 0.5), h: Math.round(tlH * 0.36), rot: 1.5, z: 15 },
               ]
             : [
-                { left: 95, top: 85, w: 405, h: 385, rot: -2.0, z: 12 },
-                { left: 525, top: 105, w: 405, h: 385, rot: 1.8, z: 13 },
-                { left: 265, top: 505, w: 495, h: 435, rot: -0.9, z: 16 },
+                { left: 74, top: 96, w: Math.round((tlW - 170) * 0.49), h: Math.round(tlH * 0.21), rot: -1.8, z: 12 },
+                { left: Math.round(74 + (tlW - 170) * 0.51), top: 108, w: Math.round((tlW - 170) * 0.49), h: Math.round(tlH * 0.21), rot: 1.6, z: 13 },
+                { left: 110, top: Math.round(122 + tlH * 0.22), w: tlW - 220, h: Math.round(tlH * 0.21), rot: -0.6, z: 16 },
               ]
-        : [
-            { left: 120, top: 150, w: 620, h: 420, rot: -4.5, z: 10 },
-            { left: 165, top: 260, w: 635, h: 430, rot: 2.8, z: 12 },
-            { left: 135, top: 345, w: 650, h: 455, rot: -1.4, z: 15 },
-          ];
+        : isSquare
+          ? photos.length === 1
+            ? [{ left: 100, top: 80, w: tlW - 200, h: 450, rot: -1.2, z: 15 }]
+            : [
+                { left: 70, top: 70, w: 450, h: 400, rot: -1.8, z: 12 },
+                { left: 560, top: 90, w: 450, h: 400, rot: 1.6, z: 14 },
+                { left: 310, top: 320, w: 460, h: 360, rot: -0.8, z: 16 },
+              ]
+          : isSpread
+            ? photos.length === 1
+              ? [{ left: 155, top: 220, w: 690, h: 520, rot: -1.5, z: 15 }]
+              : photos.length === 2
+                ? [
+                    { left: 140, top: 90, w: 670, h: 420, rot: -1.6, z: 12 },
+                    { left: 195, top: 545, w: 670, h: 420, rot: 1.5, z: 15 },
+                  ]
+                : [
+                    { left: 95, top: 85, w: 405, h: 385, rot: -2.0, z: 12 },
+                    { left: 525, top: 105, w: 405, h: 385, rot: 1.8, z: 13 },
+                    { left: 265, top: 505, w: 495, h: 435, rot: -0.9, z: 16 },
+                  ]
+            : [
+                { left: 120, top: 150, w: 620, h: 420, rot: -4.5, z: 10 },
+                { left: 165, top: 260, w: 635, h: 430, rot: 2.8, z: 12 },
+                { left: 135, top: 345, w: 650, h: 455, rot: -1.4, z: 15 },
+              ];
       const closing = (scene.closingLines || ['내년에도,', '같은 마음으로 함께 걷자.']).map((l) => `<div>${escapeHtml(l)}</div>`).join('');
 
       bodyHtml = `
@@ -1358,34 +1545,132 @@
               `;
             })
             .join('')}
-          <div class="canvas-clickable-text" data-edit-field="closing" style="position:absolute;left:980px;top:310px;width:780px;z-index:25;">
-            <div style="font-size:56px;line-height:1.45;color:${palette.textDark};">${closing}</div>
-            <div style="width:550px;height:3px;background:${palette.primary};margin-top:20px;"></div>
-            <div style="margin-top:22px;margin-left:240px;font-size:52px;font-style:italic;color:${palette.primary};">${escapeHtml(scene.signature || '서명 클릭 수정')}</div>
+          <div class="canvas-clickable-text" data-edit-field="closing" style="position:absolute;left:${isPortrait || isSquare ? 84 : 980}px;top:${isPortrait ? Math.round(tlH * 0.56) : isSquare ? 690 : 310}px;width:${isPortrait || isSquare ? tlW - 168 : 780}px;z-index:25;">
+            <div style="font-size:${isPortrait || isSquare ? 42 : 56}px;line-height:1.45;color:${palette.textDark};">${closing}</div>
+            <div style="width:${isPortrait || isSquare ? 320 : 550}px;height:3px;background:${palette.primary};margin-top:20px;"></div>
+            <div style="margin-top:22px;margin-left:${isPortrait || isSquare ? 40 : 240}px;font-size:${isPortrait || isSquare ? 38 : 52}px;font-style:italic;color:${palette.primary};">${escapeHtml(scene.signature || '서명 클릭 수정')}</div>
+          </div>
+        </div>
+      `;
+    } else if (scene.type === 'film-strip') {
+      const photos = (scene.photos && scene.photos.length ? scene.photos : scene.media ? [scene.media] : []).slice(0, 2);
+      const padH = isPortrait ? 76 : 92;
+      const padV = isPortrait ? 86 : 90;
+      const railH = isPortrait
+        ? 'background-image:repeating-linear-gradient(to bottom,rgba(255,255,255,0.18) 0 40px,transparent 40px 84px);'
+        : 'background-image:repeating-linear-gradient(90deg,rgba(255,255,255,0.18) 0 40px,transparent 40px 84px);';
+      bodyHtml = `
+        <div style="position:relative;width:100%;height:100%;background:#120F0D;overflow:hidden;">
+          <div style="position:absolute;inset:16px;pointer-events:none;opacity:0.6;${railH}"></div>
+          <div style="position:absolute;top:${padV}px;bottom:${padV}px;left:${padH}px;right:${padH}px;display:flex;flex-direction:${isPortrait ? 'column' : 'row'};gap:24px;">
+            ${photos
+              .map(
+                (p, idx) => `
+              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+                   style="flex:1;position:relative;overflow:hidden;border-radius:8px;border:3px solid rgba(255,240,215,0.24);background:#1a1512;">
+                ${renderMediaImgOrVidHtml(p)}
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+          <div style="position:absolute;top:${isPortrait ? 24 : 84}px;left:${padH + 10}px;right:${padH + 10}px;display:flex;justify-content:space-between;color:${palette.secondary};font-size:22px;font-weight:700;">
+            <span>${escapeHtml(scene.dateStamp || '35MM · KODAK PORTRA')}</span>
+            <span style="color:#ffb25c;">REC ● FILM</span>
+          </div>
+          ${
+            scene.locationTitle
+              ? `<div style="position:absolute;bottom:${padV + 16}px;left:${padH + 18}px;color:#fff7ea;font-size:${isPortrait ? 42 : 52}px;font-weight:700;text-shadow:0 4px 16px rgba(0,0,0,0.8);">${escapeHtml(scene.locationTitle)}</div>`
+              : ''
+          }
+        </div>
+      `;
+    } else if (scene.type === 'magazine-grid') {
+      const photos = (scene.photos && scene.photos.length ? scene.photos : scene.media ? [scene.media] : []).slice(0, 3);
+      const cols = isPortrait ? (photos.length >= 2 ? '1fr 1fr' : '1fr') : photos.length === 1 ? '1fr' : photos.length === 2 ? '1.3fr 1fr' : '1.35fr 1fr 1fr';
+      bodyHtml = `
+        <div style="position:relative;width:100%;height:100%;background:${palette.cream};color:${palette.textDark};padding:${isPortrait ? 48 : 68}px;display:flex;flex-direction:column;gap:20px;">
+          <div style="border-bottom:2px solid ${palette.textDark}24;padding-bottom:10px;display:flex;justify-content:space-between;font-size:20px;font-weight:700;color:${palette.primary};letter-spacing:3px;">
+            <span>${escapeHtml(scene.issueLabel || 'TRAVEL EDITION')}</span>
+            <span>${escapeHtml(scene.kickerText || 'CURATED')}</span>
+          </div>
+          <div style="font-size:${isPortrait ? 52 : 68}px;font-weight:800;line-height:1.06;">${escapeHtml(scene.bigHeadline || scene.locationTitle || 'EDITORIAL ISSUE')}</div>
+          <div style="flex:1;min-height:0;display:grid;grid-template-columns:${cols};gap:20px;">
+            ${photos
+              .map(
+                (p, idx) => `
+              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+                   style="position:relative;overflow:hidden;border-radius:6px;border:1.5px solid ${palette.textDark}22;">
+                ${renderMediaImgOrVidHtml(p)}
+                <div style="position:absolute;top:12px;left:12px;padding:4px 10px;border-radius:4px;background:${palette.cream};color:${palette.textDark};font-size:16px;font-weight:700;">0${idx + 1}</div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    } else if (scene.type === 'kinetic-title') {
+      const m = scene.media || (scene.photos && scene.photos[0]);
+      bodyHtml = `
+        <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
+          ${m ? `<div class="canvas-photo-slot active-photo" data-photo-idx="0" style="position:absolute;inset:0;">${renderMediaImgOrVidHtml(m)}</div>` : ''}
+          <div style="position:absolute;inset:0;background:linear-gradient(160deg,${palette.navy}95 0%,rgba(0,0,0,0.4) 50%,${palette.navy}CC 100%);pointer-events:none;"></div>
+          <div style="position:relative;z-index:20;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 72px;text-align:center;">
+            <div style="padding:10px 24px;border-radius:999px;background:${palette.accent || palette.primary};color:#fff;font-size:24px;font-weight:800;letter-spacing:3px;">${escapeHtml(scene.kickerText || scene.dateStamp || 'HIGHLIGHT REEL')}</div>
+            <div style="margin-top:26px;font-size:${isPortrait ? 78 : 104}px;font-weight:800;color:#fff;line-height:1.08;text-shadow:0 8px 30px rgba(0,0,0,0.75);">${escapeHtml(scene.bigHeadline || scene.locationTitle || 'ON THE MOVE')}</div>
+            ${scene.subHeadline ? `<div style="margin-top:18px;padding:8px 22px;border-radius:10px;background:rgba(10,12,20,0.58);color:${palette.secondary};font-size:28px;font-weight:600;">${escapeHtml(scene.subHeadline)}</div>` : ''}
+          </div>
+        </div>
+      `;
+    } else if (scene.type === 'collage-grid') {
+      const photos = (scene.photos && scene.photos.length ? scene.photos : scene.media ? [scene.media] : []).slice(0, 4);
+      const cols = photos.length === 1 ? '1fr' : photos.length === 2 && isPortrait ? '1fr' : '1fr 1fr';
+      const rows = photos.length <= 2 && !isPortrait ? '1fr' : '1fr 1fr';
+      bodyHtml = `
+        <div style="position:relative;width:100%;height:100%;background:${palette.cream};padding:${isPortrait ? 48 : 64}px;display:flex;flex-direction:column;gap:22px;overflow:hidden;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="font-size:${isPortrait ? 38 : 46}px;font-weight:800;color:${palette.textDark};">${escapeHtml(scene.locationTitle || scene.bigHeadline || 'MEMORY COLLAGE')}</div>
+            ${scene.dateStamp ? `<div style="padding:6px 16px;border-radius:999px;background:${palette.secondary};color:${palette.textDark};font-size:26px;font-weight:700;">${escapeHtml(scene.dateStamp)}</div>` : ''}
+          </div>
+          <div style="flex:1;min-height:0;display:grid;grid-template-columns:${cols};grid-template-rows:${rows};gap:20px;">
+            ${photos
+              .map(
+                (p, idx) => `
+              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}"
+                   style="position:relative;background:#fff;padding:12px;border-radius:14px;box-shadow:0 12px 28px rgba(15,22,42,0.16);display:flex;flex-direction:column;">
+                <div style="flex:1;overflow:hidden;border-radius:8px;">${renderMediaImgOrVidHtml(p)}</div>
+              </div>
+            `
+              )
+              .join('')}
           </div>
         </div>
       `;
     }
 
-    // Outer frame wrapping
+    // Outer frame wrapping (7 frames)
     const frameStyle = scene.outerFrame || 'none';
     let outerPad = '';
     if (frameStyle === 'cream') outerPad = `padding:34px;background:${palette.cream};`;
     else if (frameStyle === 'navy') outerPad = `padding:34px;background:${palette.navy};`;
     else if (frameStyle === 'tilted-cream') outerPad = `padding:38px;background:${palette.cream};`;
+    else if (frameStyle === 'cinema') outerPad = `padding:${isPortrait ? 90 : 96}px 0;background:#07090D;`;
+    else if (frameStyle === 'filmstrip') outerPad = `padding:40px 28px;background:#100E0C;`;
+    else if (frameStyle === 'minimal-white') outerPad = `padding:44px;background:#FFFFFF;`;
 
     // Title Overlay
     const titleHtml = scene.titleOverlay
       ? `
-        <div class="canvas-clickable-text" data-edit-field="title" style="position:absolute;left:50%;top:${scene.titleOverlay.position === 'top-right' ? '14%' : '50%'};transform:translate(-50%,-50%);text-align:center;z-index:35;text-shadow:0 6px 26px rgba(10,16,32,0.55);padding:12px 28px;border-radius:12px;background:rgba(16,22,38,0.22);">
-          <div style="font-size:112px;font-weight:700;font-style:italic;color:#FFFFFF;line-height:1.05;">${escapeHtml(scene.titleOverlay.title || '')}</div>
-          ${scene.titleOverlay.subtitle ? `<div style="font-size:38px;color:#F8F5EF;margin-top:14px;">${escapeHtml(scene.titleOverlay.subtitle)}</div>` : ''}
+        <div class="canvas-clickable-text" data-edit-field="title" style="position:absolute;left:50%;top:${scene.titleOverlay.position === 'top-right' ? '14%' : '50%'};transform:translate(-50%,-50%);text-align:center;z-index:35;text-shadow:0 6px 26px rgba(10,16,32,0.55);padding:12px 28px;border-radius:12px;background:rgba(16,22,38,0.22);max-width:88%;">
+          <div style="font-size:${isPortrait ? 70 : 112}px;font-weight:700;font-style:italic;color:#FFFFFF;line-height:1.05;">${escapeHtml(scene.titleOverlay.title || '')}</div>
+          ${scene.titleOverlay.subtitle ? `<div style="font-size:${isPortrait ? 28 : 38}px;color:#F8F5EF;margin-top:14px;">${escapeHtml(scene.titleOverlay.subtitle)}</div>` : ''}
         </div>
       `
       : '';
 
     // Caption Overlay
-    let capPosStyle = 'left:50%;bottom:70px;transform:translateX(-50%);text-align:center;';
+    let capPosStyle = `left:50%;bottom:${isPortrait ? '90px' : '70px'};transform:translateX(-50%);text-align:center;`;
     const pos = scene.caption?.position || 'bottom-center';
     if (pos === 'top-left') capPosStyle = 'left:76px;top:64px;';
     else if (pos === 'center') capPosStyle = 'left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;';
@@ -1399,12 +1684,12 @@
         : 'background:rgba(16,20,30,0.48);color:#FFFFFF;padding:12px 28px;border-radius:10px;text-shadow:0 4px 14px rgba(0,0,0,0.65);';
 
     const captionHtml = scene.caption?.text
-      ? `<div class="canvas-clickable-text" data-edit-field="caption" style="position:absolute;${capPosStyle}font-size:44px;font-weight:600;z-index:38;max-width:1400px;${capBg}">${escapeHtml(scene.caption.text)}</div>`
+      ? `<div class="canvas-clickable-text" data-edit-field="caption" style="position:absolute;${capPosStyle}font-size:${isPortrait ? 38 : 44}px;font-weight:600;z-index:38;max-width:${Math.round(tlW * 0.84)}px;${capBg}">${escapeHtml(scene.caption.text)}</div>`
       : '';
 
     stage.innerHTML = `
-      <div style="position:relative;width:1920px;height:1080px;${outerPad}">
-        <div style="position:relative;width:100%;height:100%;overflow:hidden;border-radius:${frameStyle === 'none' ? '0' : '8px'};box-shadow:${frameStyle === 'none' ? 'none' : '0 14px 36px rgba(0,0,0,0.35)'};transform:${frameStyle === 'tilted-cream' ? 'rotate(-1.2deg)' : 'none'};">
+      <div style="position:relative;width:${tlW}px;height:${tlH}px;${outerPad}">
+        <div style="position:relative;width:100%;height:100%;overflow:hidden;border-radius:${frameStyle === 'none' || frameStyle === 'cinema' ? '0' : '8px'};box-shadow:${frameStyle === 'none' ? 'none' : '0 14px 36px rgba(0,0,0,0.35)'};transform:${frameStyle === 'tilted-cream' ? 'rotate(-1.2deg)' : 'none'};">
           ${bodyHtml}
           ${titleHtml}
           ${captionHtml}
@@ -1412,7 +1697,7 @@
       </div>
     `;
 
-    // Wire clickable text and photo slots inside 1920x1080 stage
+    // Wire clickable text and photo slots inside dynamic stage
     stage.querySelectorAll('.canvas-clickable-text').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1543,10 +1828,11 @@
     }
     const total = tl.scenes.length;
     const totalSec = tl.scenes.reduce((a, s) => a + (Number(s.durationSec) || 0), 0);
+    const { w: tlW, h: tlH } = getTimelineDims();
     $('sceneTotalSpan').textContent = `/ ${total}`;
     $('sceneJumpInput').value = String(state.selectedSceneIdx + 1);
     $('sceneJumpInput').max = String(total);
-    $('sbStatsText').textContent = `전체 ${totalSec.toFixed(1)}초`;
+    $('sbStatsText').textContent = `${tlW}×${tlH} · ${totalSec.toFixed(1)}초`;
     $('btnPrevScene').disabled = state.selectedSceneIdx <= 0;
     $('btnNextScene').disabled = state.selectedSceneIdx >= total - 1;
 
@@ -1557,6 +1843,10 @@
           split: '분할',
           postcard: '엽서',
           'polaroid-stack': '폴라로이드',
+          'film-strip': '필름레일',
+          'magazine-grid': '매거진',
+          'kinetic-title': '키네틱',
+          'collage-grid': '콜라주',
           'cutout-hero': '누끼',
           'notebook-outro': '엔딩편지',
         };
@@ -1582,6 +1872,7 @@
     const scene = tl.scenes[state.selectedSceneIdx];
     const multiPhotos = getScenePhotosArray(scene);
     const activeItem = getActiveMediaItem(scene, state.selectedPhotoIdx);
+    const maxPhotosAllowed = scene.type === 'collage-grid' ? 4 : scene.type === 'film-strip' ? 2 : 3;
     const slotLabels =
       scene.type === 'split'
         ? ['왼쪽 사진', '오른쪽 사진']
@@ -1601,6 +1892,8 @@
       .map((m) => `<option value="${escapeHtml(m.src)}" data-kind="${m.kind}" ${activeItem?.src === m.src ? 'selected' : ''}>${escapeHtml(m.name)} (${m.kind === 'video' ? '영상' : '사진'})</option>`)
       .join('');
 
+    const showMetaBlock = ['film-strip', 'magazine-grid', 'kinetic-title', 'collage-grid', 'postcard'].includes(scene.type);
+
     insp.innerHTML = `
       <div class="insp-section">
         <div class="insp-title">
@@ -1608,12 +1901,16 @@
           <span style="font-size:10px;color:var(--text-muted);">${Number(scene.durationSec || 3).toFixed(1)}초</span>
         </div>
         <div class="form-group">
-          <label for="inspType">화면 레이아웃</label>
+          <label for="inspType">화면 레이아웃 (10종)</label>
           <select id="inspType">
             <option value="single" ${scene.type === 'single' ? 'selected' : ''}>단독 풀화면 (사진·영상 1장)</option>
-            <option value="split" ${scene.type === 'split' ? 'selected' : ''}>좌우 2분할 비교 화면</option>
+            <option value="split" ${scene.type === 'split' ? 'selected' : ''}>좌우·상하 2분할 비교</option>
             <option value="postcard" ${scene.type === 'postcard' ? 'selected' : ''}>감성 항공 엽서 (1~3장)</option>
             <option value="polaroid-stack" ${scene.type === 'polaroid-stack' ? 'selected' : ''}>폴라로이드 앨범 (1~3장)</option>
+            <option value="film-strip" ${scene.type === 'film-strip' ? 'selected' : ''}>35mm 필름 레일 (1~2장)</option>
+            <option value="magazine-grid" ${scene.type === 'magazine-grid' ? 'selected' : ''}>트래블 매거진 화보 (1~3장)</option>
+            <option value="kinetic-title" ${scene.type === 'kinetic-title' ? 'selected' : ''}>키네틱 비트 타이틀 (릴스·오프닝)</option>
+            <option value="collage-grid" ${scene.type === 'collage-grid' ? 'selected' : ''}>벤토·테이프 콜라주 (1~4장)</option>
             <option value="cutout-hero" ${scene.type === 'cutout-hero' ? 'selected' : ''}>인물 누끼 주인공 강조</option>
             <option value="notebook-outro" ${scene.type === 'notebook-outro' ? 'selected' : ''}>엔딩 노트북 편지</option>
           </select>
@@ -1637,16 +1934,52 @@
             </select>
           </div>
           <div class="form-group">
-            <label for="inspFrame">테두리 액자</label>
+            <label for="inspFrame">테두리 액자 (7종)</label>
             <select id="inspFrame">
               <option value="none" ${(scene.outerFrame || 'none') === 'none' ? 'selected' : ''}>꽉 찬 화면</option>
               <option value="cream" ${scene.outerFrame === 'cream' ? 'selected' : ''}>크림 액자</option>
               <option value="navy" ${scene.outerFrame === 'navy' ? 'selected' : ''}>네이비 액자</option>
               <option value="tilted-cream" ${scene.outerFrame === 'tilted-cream' ? 'selected' : ''}>기울어진 크림</option>
+              <option value="cinema" ${scene.outerFrame === 'cinema' ? 'selected' : ''}>시네마 레터박스</option>
+              <option value="filmstrip" ${scene.outerFrame === 'filmstrip' ? 'selected' : ''}>35mm 필름 레일</option>
+              <option value="minimal-white" ${scene.outerFrame === 'minimal-white' ? 'selected' : ''}>갤러리 화이트</option>
             </select>
           </div>
         </div>
       </div>
+
+      ${
+        showMetaBlock
+          ? `
+      <div class="insp-section">
+        <div class="insp-title"><span>장면 타이틀 · 스탬프 문구</span></div>
+        ${
+          scene.type === 'kinetic-title' || scene.type === 'magazine-grid'
+            ? `
+          <div class="form-group">
+            <label for="inspBigHeadline">메인 헤드라인</label>
+            <input type="text" id="inspBigHeadline" value="${escapeHtml(scene.bigHeadline || '')}" placeholder="예: SUMMER 2026" />
+          </div>
+          <div class="form-group">
+            <label for="inspKickerText">상단 배지 / 키커</label>
+            <input type="text" id="inspKickerText" value="${escapeHtml(scene.kickerText || '')}" placeholder="예: HIGHLIGHT · DAY 01" />
+          </div>
+        `
+            : `
+          <div class="form-group">
+            <label for="inspLocTitle">장소 · 카드 제목</label>
+            <input type="text" id="inspLocTitle" value="${escapeHtml(scene.locationTitle || '')}" placeholder="예: JEJU ISLAND" />
+          </div>
+        `
+        }
+        <div class="form-group">
+          <label for="inspDateStamp">날짜 스탬프 / 부제</label>
+          <input type="text" id="inspDateStamp" value="${escapeHtml(scene.dateStamp || scene.subHeadline || scene.locationSubtitle || '')}" placeholder="예: 35MM · DAY 01" />
+        </div>
+      </div>
+      `
+          : ''
+      }
 
       <div class="insp-section">
         <div class="insp-title">
@@ -1683,7 +2016,7 @@
           multiPhotos
             ? `
           <div class="toolbar-row">
-            <button type="button" class="btn btn-ghost btn-xs flex-1" id="btnAddSlotPhoto" ${multiPhotos.length >= 3 ? 'disabled' : ''}>+ 사진 추가</button>
+            <button type="button" class="btn btn-ghost btn-xs flex-1" id="btnAddSlotPhoto" ${multiPhotos.length >= maxPhotosAllowed ? 'disabled' : ''}>+ 사진 추가</button>
             <button type="button" class="btn btn-ghost btn-xs flex-1" id="btnRemSlotPhoto" ${multiPhotos.length <= 1 ? 'disabled' : ''}>- 현재 사진 빼기</button>
           </div>
         `
@@ -1792,12 +2125,14 @@
       const nextType = e.target.value;
       const fallbackMedia = activeItem || (state.publicMedia[0] ? { src: state.publicMedia[0].src, kind: state.publicMedia[0].kind, focusX: 0.5, focusY: 0.5, kenBurns: 'zoom-in' } : { src: 'media/P01.jpg', kind: 'image' });
       scene.type = nextType;
-      if (nextType === 'single' && !scene.media) scene.media = { ...fallbackMedia };
+      if ((nextType === 'single' || nextType === 'kinetic-title' || nextType === 'film-strip') && !scene.media) {
+        scene.media = { ...fallbackMedia };
+      }
       if (nextType === 'split') {
         if (!scene.leftMedia) scene.leftMedia = { ...fallbackMedia };
         if (!scene.rightMedia) scene.rightMedia = state.publicMedia[1] ? { src: state.publicMedia[1].src, kind: state.publicMedia[1].kind } : { ...fallbackMedia };
       }
-      if ((nextType === 'postcard' || nextType === 'polaroid-stack') && (!scene.photos || !scene.photos.length)) {
+      if (['postcard', 'polaroid-stack', 'magazine-grid', 'collage-grid', 'film-strip'].includes(nextType) && (!scene.photos || !scene.photos.length)) {
         scene.photos = [{ ...fallbackMedia }];
       }
       if (nextType === 'notebook-outro' && (!scene.outroPhotos || !scene.outroPhotos.length)) {
@@ -1808,6 +2143,34 @@
       renderSceneCanvas();
       renderSceneInspector();
     });
+
+    if ($('inspBigHeadline')) {
+      $('inspBigHeadline').addEventListener('input', (e) => {
+        scene.bigHeadline = e.target.value;
+        renderSceneCanvas();
+      });
+    }
+    if ($('inspKickerText')) {
+      $('inspKickerText').addEventListener('input', (e) => {
+        scene.kickerText = e.target.value;
+        renderSceneCanvas();
+      });
+    }
+    if ($('inspLocTitle')) {
+      $('inspLocTitle').addEventListener('input', (e) => {
+        scene.locationTitle = e.target.value;
+        renderSceneCanvas();
+      });
+    }
+    if ($('inspDateStamp')) {
+      $('inspDateStamp').addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (scene.type === 'kinetic-title' || scene.type === 'magazine-grid') scene.subHeadline = val;
+        else if (scene.type === 'postcard') scene.locationSubtitle = val;
+        else scene.dateStamp = val;
+        renderSceneCanvas();
+      });
+    }
 
     $('inspDurRange').addEventListener('input', (e) => {
       scene.durationSec = Number(e.target.value);
@@ -1870,7 +2233,7 @@
 
     if ($('btnAddSlotPhoto')) {
       $('btnAddSlotPhoto').addEventListener('click', () => {
-        if (!multiPhotos || multiPhotos.length >= 3) return;
+        if (!multiPhotos || multiPhotos.length >= maxPhotosAllowed) return;
         const cand = state.publicMedia[multiPhotos.length] || state.publicMedia[0];
         if (!cand) {
           toast('먼저 좌측에서 사진·영상 정리를 실행하세요.', 'err');
@@ -2325,6 +2688,8 @@
       cutoutHighlight: $('optCutoutHighlight').checked,
       pace: $('optPaceSelect').value,
       targetDurationSec: getConfiguredDurationSec(),
+      templateId: state.templateId || 'auto',
+      aspectRatio: state.aspectRatio || '16:9',
     };
   }
 
@@ -2527,6 +2892,296 @@
     });
   }
 
+  // ---------- Templates (12x) & Aspect Ratios (4x) ----------
+  function syncAspectUi(aspect) {
+    state.aspectRatio = aspect || state.aspectRatio || '16:9';
+    document.querySelectorAll('#briefAspectGrid .aspect-card').forEach((c) => {
+      c.classList.toggle('active', c.dataset.aspect === state.aspectRatio);
+    });
+    document.querySelectorAll('#tplAspectQuickBar .aspect-mini-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.aspectVal === state.aspectRatio);
+    });
+    document.querySelectorAll('#sbAspectQuickBar .aspect-mini-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.sbAspect === state.aspectRatio);
+    });
+  }
+
+  function updateBriefTemplateCard() {
+    const nameEl = $('briefTplName');
+    const metaEl = $('briefTplMeta');
+    const swatchEl = $('briefTplSwatch');
+    if (!nameEl || !metaEl || !swatchEl) return;
+
+    const isAuto = !state.templateId || state.templateId === 'auto';
+    const recId = state.templateAnalysis?.recommended_template_id;
+    const effectiveId = isAuto ? (recId || 'blue-postcard') : state.templateId;
+    const spec = state.templatesCatalog.find((t) => t.id === effectiveId);
+
+    if (isAuto) {
+      nameEl.textContent = spec ? `✨ AI 자동 추천 → ${spec.name_ko}` : '✨ AI 자동 추천 모드';
+      metaEl.textContent = `비율 ${state.aspectRatio} · 미디어/음악 분석 후 자동 매칭`;
+    } else if (spec) {
+      nameEl.textContent = `🎨 ${spec.name_ko}`;
+      metaEl.textContent = `${spec.subtitle_ko} · 비율 ${state.aspectRatio}`;
+    } else {
+      nameEl.textContent = `🎨 ${state.templateId}`;
+      metaEl.textContent = `비율 ${state.aspectRatio}`;
+    }
+    if (spec?.accent_hex) {
+      swatchEl.style.background = `linear-gradient(135deg, ${spec.accent_hex}, ${spec.bg_hex || '#222'})`;
+    }
+  }
+
+  function buildTemplateMiniPreviewHtml(t) {
+    const bg = t.bg_hex || '#161b26';
+    const acc = t.accent_hex || '#e59a3c';
+    const cleanHex = bg.replace('#', '');
+    const hex6 = cleanHex.length === 3
+      ? cleanHex.split('').map((c) => c + c).join('')
+      : cleanHex;
+    const r = parseInt(hex6.slice(0, 2), 16) || 0;
+    const g = parseInt(hex6.slice(2, 4), 16) || 0;
+    const b = parseInt(hex6.slice(4, 6), 16) || 0;
+    const isDark = (0.299 * r + 0.587 * g + 0.114 * b) < 145;
+    const textColor = isDark ? '#F7F9FC' : '#1E2534';
+
+    let decor = '';
+    if (t.outer_frame === 'cinema') {
+      decor = `<div style="position:absolute;left:0;right:0;top:0;height:14px;background:#05070a;"></div><div style="position:absolute;left:0;right:0;bottom:0;height:14px;background:#05070a;"></div>`;
+    } else if (t.outer_frame === 'filmstrip') {
+      decor = `<div style="position:absolute;left:0;right:0;top:4px;height:8px;background-image:repeating-linear-gradient(90deg,rgba(0,0,0,0.55) 0 12px,transparent 12px 22px);"></div><div style="position:absolute;left:0;right:0;bottom:4px;height:8px;background-image:repeating-linear-gradient(90deg,rgba(0,0,0,0.55) 0 12px,transparent 12px 22px);"></div>`;
+    } else if (t.hero_scene_type === 'postcard') {
+      decor = `<div style="position:absolute;inset:0;border:4px solid transparent;border-image:repeating-linear-gradient(-45deg,${acc} 0 8px,transparent 8px 16px) 4;pointer-events:none;"></div>`;
+    } else if (t.outer_frame === 'minimal-white') {
+      decor = `<div style="position:absolute;inset:5px;border:2px solid #ffffff;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,0.08);"></div>`;
+    }
+
+    return `
+      <div class="tpl-mini-stage" style="background:${bg};color:${textColor};">
+        ${decor}
+        <div class="tpl-mini-title">${escapeHtml(t.name_ko)}</div>
+        <div class="tpl-mini-bars">
+          <span style="background:${acc};"></span>
+          <span style="background:${acc}99;height:78%;"></span>
+          <span style="background:${isDark ? '#ffffff33' : '#0000001a'};height:62%;"></span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTemplatesTab() {
+    const analysis = state.templateAnalysis;
+    const ctxEl = $('tplDetectedContext');
+    const sigEl = $('tplSignalsMeta');
+    const topEl = $('tplTopRecommendations');
+    const gridEl = $('templateGalleryGrid');
+    const autoBtn = $('btnUseAutoTemplate');
+
+    if (autoBtn) {
+      const isAuto = !state.templateId || state.templateId === 'auto';
+      autoBtn.classList.toggle('active-mode', isAuto);
+      autoBtn.textContent = isAuto ? '✅ AI 자동 선택 켜짐' : '✨ AI 자동 선택 모드';
+    }
+
+    if (analysis && ctxEl && sigEl) {
+      const sig = analysis.signals || {};
+      ctxEl.textContent = `${sig.detected_context || '미디어 분석 완료'} (추천 비율: ${analysis.recommended_aspect || '16:9'})`;
+      sigEl.textContent = `사진 ${sig.photo_count ?? 0}장 · 영상 ${sig.video_count ?? 0}개 · 세로 비율 ${Math.round((sig.portrait_ratio || 0) * 100)}% · BGM 속도 ${Math.round(sig.bpm || 108)} BPM`;
+    }
+
+    if (topEl && analysis?.top_recommendations) {
+      topEl.innerHTML = analysis.top_recommendations
+        .map((rec, i) => {
+          const reason = (rec.reasons && rec.reasons[0]) || '';
+          const isCurrent = state.templateId === rec.template_id;
+          return `
+            <div class="tpl-rec-chip ${i === 0 ? 'top-1' : ''}">
+              <div class="tpl-rec-head">
+                <span>${i === 0 ? '🏆 ' : `#${i + 1} `}${escapeHtml(rec.name_ko)}</span>
+                <span class="tpl-score-pill">매칭 ${rec.score}점</span>
+              </div>
+              <div class="tpl-rec-reason">${escapeHtml(reason)}</div>
+              <div style="display:flex;justify-content:flex-end;margin-top:auto;">
+                <button type="button" class="btn ${isCurrent ? 'btn-secondary' : 'btn-primary'} btn-xs tpl-quick-apply" data-tpl-id="${escapeHtml(rec.template_id)}">
+                  ${isCurrent ? '선택됨 · 재생성' : '이 템플릿 적용'}
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      topEl.querySelectorAll('.tpl-quick-apply').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyTemplateOrAspect({ templateId: btn.dataset.tplId, regenerateTimeline: true, jumpToStoryboard: true });
+        });
+      });
+    }
+
+    if (!gridEl) return;
+    const scoresMap = {};
+    (analysis?.all_scores || []).forEach((s) => {
+      scoresMap[s.template_id] = s;
+    });
+    const recId = analysis?.recommended_template_id;
+    const cat = state.templateCategoryFilter || 'all';
+    const items = (state.templatesCatalog || []).filter((t) => cat === 'all' || t.category === cat);
+
+    gridEl.innerHTML = items
+      .map((t) => {
+        const sc = scoresMap[t.id];
+        const isSelected = state.templateId === t.id || (state.templateId === 'auto' && t.id === recId);
+        const badgeText = t.id === recId ? `AI 1순위 · ${sc?.score ?? 90}점` : `${sc?.score ?? 65}점`;
+        const tagsHtml = (t.reference_tags || []).map((tag) => `<span class="tpl-tag">${escapeHtml(tag)}</span>`).join('');
+        return `
+          <div class="tpl-card ${isSelected ? 'selected' : ''}">
+            <div style="position:relative;">
+              ${buildTemplateMiniPreviewHtml(t)}
+              <span class="tpl-mini-badge">${escapeHtml(badgeText)}</span>
+            </div>
+            <div class="tpl-card-body">
+              <div class="tpl-card-title-row">
+                <span class="tpl-card-name">${escapeHtml(t.name_ko)}</span>
+                <span class="muted-note" style="margin:0;font-size:10px;">${escapeHtml(t.name_en)}</span>
+              </div>
+              <div class="tpl-card-desc">${escapeHtml(t.description_ko)}</div>
+              <div class="tpl-tags">${tagsHtml}</div>
+            </div>
+            <div class="tpl-card-foot">
+              <button type="button" class="btn btn-ghost btn-xs flex-1 tpl-pick-btn" data-tpl-id="${escapeHtml(t.id)}">
+                ${state.templateId === t.id ? '선택됨' : '선택'}
+              </button>
+              <button type="button" class="btn btn-primary btn-xs flex-1 tpl-apply-btn" data-tpl-id="${escapeHtml(t.id)}">
+                바로 적용
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    gridEl.querySelectorAll('.tpl-pick-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyTemplateOrAspect({ templateId: b.dataset.tplId, regenerateTimeline: false });
+      });
+    });
+    gridEl.querySelectorAll('.tpl-apply-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyTemplateOrAspect({ templateId: b.dataset.tplId, regenerateTimeline: true, jumpToStoryboard: true });
+      });
+    });
+  }
+
+  async function loadTemplates(showToast = false) {
+    try {
+      const res = await apiJson('/api/templates');
+      state.templatesCatalog = res.templates || [];
+      state.templateAnalysis = res.analysis || null;
+      if (res.activeTemplateId) state.templateId = res.activeTemplateId;
+      if (res.activeAspectRatio) syncAspectUi(res.activeAspectRatio);
+      updateBriefTemplateCard();
+      renderTemplatesTab();
+      if (showToast) toast('사진·음악·브리프 분석 및 추천 순위를 갱신했습니다.');
+    } catch (e) {
+      console.error('loadTemplates err', e);
+    }
+  }
+
+  async function applyTemplateOrAspect({ templateId, aspectRatio, regenerateTimeline = false, jumpToStoryboard = false }) {
+    try {
+      const payload = { regenerateTimeline };
+      if (templateId !== undefined) payload.templateId = templateId;
+      if (aspectRatio !== undefined) payload.aspectRatio = aspectRatio;
+
+      const res = await apiJson('/api/templates/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.templateId) state.templateId = res.templateId;
+      if (res.aspectRatio) syncAspectUi(res.aspectRatio);
+      if (res.theme) selectThemeCard(res.theme);
+
+      if (state.timeline && !res.timelineRegenerated) {
+        if (res.width) state.timeline.width = res.width;
+        if (res.height) state.timeline.height = res.height;
+        if (res.aspectRatio) state.timeline.aspectRatio = res.aspectRatio;
+        if (templateId !== undefined && res.resolvedTemplateId) {
+          state.timeline.templateId = res.resolvedTemplateId;
+          state.timeline.theme = res.theme;
+          state.timeline.lookPreset = res.lookPreset;
+        }
+        renderSceneNavigator();
+        renderSceneCanvas();
+      }
+
+      updateBriefTemplateCard();
+      renderTemplatesTab();
+      if (res.timelineRegenerated) {
+        await loadTimeline();
+      }
+      await loadStatus();
+
+      const label = res.templateId === 'auto' ? `AI 자동 (${res.resolvedTemplateId})` : res.resolvedTemplateId;
+      toast(res.timelineRegenerated ? `템플릿 적용 완료: ${label} · ${res.aspectRatio}` : `설정 저장됨: ${label} · ${res.aspectRatio}`);
+
+      if (jumpToStoryboard) {
+        const sbTab = document.querySelector('[data-center-tab="storyboard"]');
+        if (sbTab) sbTab.click();
+      }
+    } catch (e) {
+      toast(`적용 실패: ${e.message}`, 'err');
+    }
+  }
+
+  function initTemplatesAndAspect() {
+    document.querySelectorAll('#briefAspectGrid .aspect-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        applyTemplateOrAspect({ aspectRatio: card.dataset.aspect, regenerateTimeline: false });
+      });
+    });
+
+    if ($('btnJumpTemplates')) {
+      $('btnJumpTemplates').addEventListener('click', () => {
+        const tab = document.querySelector('[data-center-tab="templates"]');
+        if (tab) tab.click();
+      });
+    }
+
+    if ($('btnReanalyzeTemplates')) {
+      $('btnReanalyzeTemplates').addEventListener('click', () => loadTemplates(true));
+    }
+
+    if ($('btnUseAutoTemplate')) {
+      $('btnUseAutoTemplate').addEventListener('click', () => {
+        applyTemplateOrAspect({ templateId: 'auto', regenerateTimeline: true });
+      });
+    }
+
+    document.querySelectorAll('#tplFilterBar [data-tpl-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.templateCategoryFilter = btn.dataset.tplCat || 'all';
+        document.querySelectorAll('#tplFilterBar [data-tpl-cat]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderTemplatesTab();
+      });
+    });
+
+    document.querySelectorAll('#tplAspectQuickBar [data-aspect-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyTemplateOrAspect({ aspectRatio: btn.dataset.aspectVal, regenerateTimeline: false });
+      });
+    });
+
+    document.querySelectorAll('#sbAspectQuickBar [data-sb-aspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyTemplateOrAspect({ aspectRatio: btn.dataset.sbAspect, regenerateTimeline: false });
+      });
+    });
+  }
+
   async function refreshWorkspace() {
     await Promise.all([
       loadStatus(),
@@ -2537,6 +3192,7 @@
       loadOutputs(),
       loadTimeline(),
       loadSheets(),
+      loadTemplates(),
     ]);
   }
 
@@ -2545,6 +3201,7 @@
     initCanvasResizeObserver();
     initProjects();
     initBrief();
+    initTemplatesAndAspect();
     initMediaBulkActions();
     initYouTubeAndBgm();
     initOutputStorageBar();

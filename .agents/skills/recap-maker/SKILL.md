@@ -14,7 +14,7 @@ description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네�
 
 ## Step 1: 입력 소재 확인 (`input/`)
 
-1. `input/brief.md` 를 읽어 주제, 타이틀, 날짜/장소, 테마 프리셋(`blue-letter` / `warm-retreat` / `sunny-travel` / `autumn-memory`), 특별 문구, 강조 장면을 파악합니다.
+1. `input/brief.md` 를 읽어 주제, 타이틀, 날짜/장소, 선택된 템플릿/테마 프리셋(12종: `blue-postcard`, `warm-worship`, `sunny-travel`, `autumn-memory`, `cinema-teal`, `super8-film`, `reels-beat-drop`, `editorial-magazine`, `city-vlogger`, `minimal-diary`, `pastel-wes`, `outdoor-adventure` + 구 프리셋 `blue-letter`/`warm-retreat` 호환), 화면 비율(`16:9` / `9:16` / `4:5` / `1:1`), 특별 문구, 강조 장면을 파악합니다. (`templateId`나 `aspectRatio`가 자동 추천이면 `recap-core auto-timeline` AI 분석 추천을 활용하세요.)
 2. `input/media/` 와 `input/bgm/` 폴더에 실제 파일이 들어 있는지 확인합니다.
 3. **반드시 필요한 정보(예: 미디어 파일 0개, BGM 0개, 영상 주제가 아예 비어 있음)가 없는 경우에만** 사용자에게 짧게 질문해 확인한 뒤 진행합니다.
 
@@ -62,9 +62,12 @@ description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네�
 
 ## Step 6: 스토리보드 설계 & `timeline.json` 작성
 
-`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성한 뒤 Rust 초고속 검증을 실행합니다(`npx tsc` 대비 수백 배 빠름):
+`video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `10종 씬 타입: full-bleed / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid`, `7종 외곽 프레임`)한 뒤 Rust 초고속 검증을 실행합니다(`npx tsc` 대비 수백 배 빠름):
 
 ```bash
+# AI 추천 템플릿·비율 자동 초안 생성도 가능 (--template auto 또는 ID, --aspect auto 또는 16:9|9:16|4:5|1:1):
+./bin/recap-core auto-timeline --force --template auto --aspect auto
+
 ./bin/recap-core validate
 # Windows: .\bin\recap-core.exe validate
 ```

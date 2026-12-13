@@ -5,9 +5,28 @@ export const ThemeIdSchema = z.enum([
   'warm-retreat',
   'sunny-travel',
   'autumn-memory',
+  'cinema-teal',
+  'film-kodak',
+  'neon-pulse',
+  'editorial-mono',
+  'city-night',
+  'minimal-sand',
+  'pastel-wes',
+  'vivid-adventure',
 ]);
 
 export type ThemeId = z.infer<typeof ThemeIdSchema>;
+
+export const LookPresetSchema = z.enum([
+  'clean',
+  'cinema-grade',
+  'vintage-35mm',
+  'bright-airy',
+  'moody-night',
+  'pastel-film',
+]);
+
+export type LookPreset = z.infer<typeof LookPresetSchema>;
 
 export const TransitionTypeSchema = z.enum([
   'none',
@@ -25,6 +44,9 @@ export const OuterFrameSchema = z.enum([
   'cream',
   'navy',
   'tilted-cream',
+  'cinema',
+  'filmstrip',
+  'minimal-white',
 ]);
 
 export type OuterFrameType = z.infer<typeof OuterFrameSchema>;
@@ -127,6 +149,10 @@ export const SceneSchema = z.object({
     'polaroid-stack',
     'cutout-hero',
     'notebook-outro',
+    'film-strip',
+    'magazine-grid',
+    'kinetic-title',
+    'collage-grid',
   ]),
   transitionIn: TransitionTypeSchema.default('fade'),
   transitionDurationSec: z.number().min(0.1).max(2.5).default(0.7),
@@ -149,7 +175,12 @@ export const SceneSchema = z.object({
   // 'postcard'
   locationTitle: z.string().optional(),
   locationSubtitle: z.string().optional(),
-  photos: z.array(MediaItemSchema).min(1).max(3).optional(),
+  photos: z.array(MediaItemSchema).min(1).max(4).optional(),
+  dateStamp: z.string().optional(),
+  issueLabel: z.string().optional(),
+  kickerText: z.string().optional(),
+  bigHeadline: z.string().optional(),
+  subHeadline: z.string().optional(),
 
   // 'polaroid-stack'
   stackCaption: z.string().optional(),
@@ -189,6 +220,9 @@ export type BgmTrack = z.infer<typeof BgmTrackSchema>;
 
 export const TimelineSchema = z.object({
   title: z.string().optional(),
+  templateId: z.string().optional(),
+  aspectRatio: z.enum(['16:9', '9:16', '4:5', '1:1']).default('16:9'),
+  lookPreset: LookPresetSchema.default('clean'),
   theme: ThemeIdSchema.default('blue-letter'),
   fps: z.number().int().min(15).max(120).default(30),
   width: z.number().int().min(640).max(3840).default(1920),

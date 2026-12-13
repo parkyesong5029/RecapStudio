@@ -18,6 +18,25 @@ fn configure_no_window(cmd: &mut Command) {
     let _ = cmd;
 }
 
+fn resolve_timeline_dims(raw_val: &serde_json::Value) -> (u32, u32) {
+    let aspect = raw_val
+        .get("aspectRatio")
+        .and_then(|v| v.as_str())
+        .unwrap_or("16:9");
+    let (_, fb_w, fb_h) = crate::templates::aspect_dimensions(aspect);
+    let w = raw_val
+        .get("width")
+        .and_then(|v| v.as_u64())
+        .filter(|&v| v >= 320)
+        .unwrap_or(fb_w as u64) as u32;
+    let h = raw_val
+        .get("height")
+        .and_then(|v| v.as_u64())
+        .filter(|&v| v >= 320)
+        .unwrap_or(fb_h as u64) as u32;
+    (w, h)
+}
+
 fn resolve_node_exe() -> Option<String> {
     let exe_name = if cfg!(windows) { "node.exe" } else { "node" };
     if let Ok(path_var) = std::env::var("PATH") {
@@ -225,10 +244,13 @@ pub fn run_render(
         }
 
         let mut raw_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&timeline_abs)?)?;
+        let (tl_w, tl_h) = resolve_timeline_dims(&raw_val);
+        let draft_w = ((tl_w as f64) * 2.0 / 3.0).round() as u32;
+        let draft_h = ((tl_h as f64) * 2.0 / 3.0).round() as u32;
         if let Some(obj) = raw_val.as_object_mut() {
             obj.insert("fps".into(), serde_json::json!(30));
-            obj.insert("width".into(), serde_json::json!(1920));
-            obj.insert("height".into(), serde_json::json!(1080));
+            obj.insert("width".into(), serde_json::json!(tl_w));
+            obj.insert("height".into(), serde_json::json!(tl_h));
         }
         let tmp_props = work_dir.join(format!(".draft_props_{}.json", std::process::id()));
         fs::write(&tmp_props, serde_json::to_string(&raw_val)?)?;
@@ -279,7 +301,9 @@ pub fn run_render(
         let _ = fs::remove_file(&tmp_props);
         res?;
         println!(
-            "[OK] Rendered optimized 720p draft in {:.2}s (concurrency={}) -> {}",
+            "[OK] Rendered optimized {}x{} draft in {:.2}s (concurrency={}) -> {}",
+            draft_w,
+            draft_h,
             t0.elapsed().as_secs_f64(),
             conc,
             out_abs.display()
@@ -287,7 +311,7 @@ pub fn run_render(
         return Ok(());
     }
 
-    // Final mode: 1080p 60fps
+    // Final mode: full resolution @ 60fps
     let out_path = out_arg.unwrap_or_else(|| root.join("out/final_recap.mp4"));
     let out_abs = if out_path.is_absolute() {
         out_path
@@ -299,10 +323,11 @@ pub fn run_render(
     }
 
     let mut raw_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&timeline_abs)?)?;
+    let (final_w, final_h) = resolve_timeline_dims(&raw_val);
     if let Some(obj) = raw_val.as_object_mut() {
         obj.insert("fps".into(), serde_json::json!(60));
-        obj.insert("width".into(), serde_json::json!(1920));
-        obj.insert("height".into(), serde_json::json!(1080));
+        obj.insert("width".into(), serde_json::json!(final_w));
+        obj.insert("height".into(), serde_json::json!(final_h));
     }
     let tmp_props = work_dir.join(format!(".final_props_{}.json", std::process::id()));
     fs::write(&tmp_props, serde_json::to_string(&raw_val)?)?;
@@ -379,10 +404,53 @@ pub fn run_render(
     }
 
     println!(
-        "[OK] Rendered 1080p60 final in {:.2}s (concurrency={}) -> {}",
+        "[OK] Rendered {}x{}@60fps final in {:.2}s (concurrency={}) -> {}",
+        final_w,
+        final_h,
         t0.elapsed().as_secs_f64(),
         conc,
         out_abs.display()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_timeline_dims;
+
+    #[test]
+    fn test_resolve_timeline_dims_explicit_and_fallback() {
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({"width": 1920, "height": 1080, "aspectRatio": "16:9"})),
+            (1920, 1080)
+        );
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({"width": 1080, "height": 1920, "aspectRatio": "9:16"})),
+            (1080, 1920)
+        );
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({"width": 1080, "height": 1350, "aspectRatio": "4:5"})),
+            (1080, 1350)
+        );
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({"width": 1080, "height": 1080, "aspectRatio": "1:1"})),
+            (1080, 1080)
+        );
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({"aspectRatio": "9:16"})),
+            (1080, 1920)
+        );
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({"aspectRatio": "4:5"})),
+            (1080, 1350)
+        );
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({"aspectRatio": "1:1"})),
+            (1080, 1080)
+        );
+        assert_eq!(
+            resolve_timeline_dims(&serde_json::json!({})),
+            (1920, 1080)
+        );
+    }
 }

@@ -17,7 +17,8 @@ export const CutoutHeroScene: React.FC<CutoutHeroSceneProps> = ({
   palette,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const isPortrait = height > width;
 
   const enter = spring({
     frame: Math.max(0, frame - Math.round(0.12 * fps)),
@@ -70,13 +71,13 @@ export const CutoutHeroScene: React.FC<CutoutHeroSceneProps> = ({
             position: 'absolute',
             left: '50%',
             top: '50%',
-            width: 760,
-            height: 760,
+            width: isPortrait ? 540 : width < 1400 ? 600 : 760,
+            height: isPortrait ? 540 : width < 1400 ? 600 : 760,
             borderRadius: '50%',
             backgroundColor: palette.cream,
             opacity: 0.92 * enter,
             transform: `translate(-50%, -50%) scale(${0.75 + 0.25 * enter})`,
-            boxShadow: `0 0 0 22px ${palette.secondary}66`,
+            boxShadow: `0 0 0 ${isPortrait ? 16 : 22}px ${palette.secondary}66`,
             zIndex: 8,
           }}
         />
@@ -84,13 +85,13 @@ export const CutoutHeroScene: React.FC<CutoutHeroSceneProps> = ({
 
       {accentShape === 'crescent' && (
         <svg
-          width={420}
-          height={420}
+          width={isPortrait ? 280 : 420}
+          height={isPortrait ? 280 : 420}
           viewBox="0 0 200 200"
           style={{
             position: 'absolute',
-            left: '16%',
-            top: '18%',
+            left: isPortrait ? '10%' : '16%',
+            top: isPortrait ? '14%' : '18%',
             opacity: enter,
             transform: `scale(${0.8 + 0.2 * enter})`,
             zIndex: 9,
@@ -123,11 +124,12 @@ export const CutoutHeroScene: React.FC<CutoutHeroSceneProps> = ({
               fontFamily: FONT_SERIF,
               fontStyle: 'italic',
               fontWeight: 700,
-              fontSize: 270,
+              fontSize: isPortrait ? 128 : width < 1400 ? 185 : 270,
               color: palette.secondary,
               letterSpacing: -4,
               textShadow: '0 8px 32px rgba(10, 18, 42, 0.22)',
-              whiteSpace: 'nowrap',
+              whiteSpace: isPortrait ? 'normal' : 'nowrap',
+            textAlign: 'center',
             }}
           >
             {scene.heroWord}

@@ -57,6 +57,12 @@ struct ManifestItem {
     focus_x: f64,
     focus_y: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    brightness: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saturation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warmth: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     duration_sec: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fps: Option<f64>,
@@ -244,6 +250,55 @@ fn compute_saliency_focus(img: &DynamicImage) -> (f64, f64) {
     let fx = round3((sum_x / sum_w).clamp(0.2, 0.8));
     let fy = round3((sum_y / sum_w).clamp(0.18, 0.8));
     (fx, fy)
+}
+
+fn compute_visual_mood(img: &DynamicImage) -> (f64, f64, f64) {
+    let (w, h) = img.dimensions();
+    if w < 8 || h < 8 {
+        return (0.55, 0.35, 0.04);
+    }
+    let rgb = img.to_rgb8();
+    let step_x = (w / 32).max(1);
+    let step_y = (h / 32).max(1);
+    let mut sum_bright = 0.0f64;
+    let mut sum_sat = 0.0f64;
+    let mut sum_warm = 0.0f64;
+    let mut count = 0u64;
+
+    let mut y = 0;
+    while y < h {
+        let mut x = 0;
+        while x < w {
+            let p = rgb.get_pixel(x, y).0;
+            let r = p[0] as f64 / 255.0;
+            let g = p[1] as f64 / 255.0;
+            let b = p[2] as f64 / 255.0;
+            let max_c = r.max(g).max(b);
+            let min_c = r.min(g).min(b);
+            let lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            let sat = if max_c > 0.001 {
+                (max_c - min_c) / max_c
+            } else {
+                0.0
+            };
+            sum_bright += lum;
+            sum_sat += sat;
+            sum_warm += r - b;
+            count += 1;
+            x += step_x;
+        }
+        y += step_y;
+    }
+
+    if count == 0 {
+        return (0.55, 0.35, 0.04);
+    }
+    let n = count as f64;
+    (
+        round3(sum_bright / n),
+        round3(sum_sat / n),
+        round3(sum_warm / n),
+    )
 }
 
 fn probe_video_meta(video_path: &Path, root: &Path) -> (u32, u32, f64, f64, bool, Option<NaiveDateTime>) {
@@ -587,6 +642,7 @@ pub fn run_index_media(
                 img = simd_resize_if_needed(img, max_image_px)?;
                 let (w, h) = img.dimensions();
                 let (fx, fy) = compute_saliency_focus(&img);
+                let (m_bright, m_sat, m_warm) = compute_visual_mood(&img);
 
                 let ext_in = item
                     .src_path
@@ -643,6 +699,9 @@ pub fn run_index_media(
                     is_portrait,
                     focus_x: fx,
                     focus_y: fy,
+                    brightness: Some(m_bright),
+                    saturation: Some(m_sat),
+                    warmth: Some(m_warm),
                     duration_sec: None,
                     fps: None,
                     has_audio: None,
@@ -698,11 +757,15 @@ pub fn run_index_media(
                     }
                 }
 
-                let (fx, fy) = kfs
+                let (fx, fy, v_bright, v_sat, v_warm) = kfs
                     .first()
                     .and_then(|(_, p)| image::open(p).ok())
-                    .map(|im| compute_saliency_focus(&im))
-                    .unwrap_or((0.5, 0.42));
+                    .map(|im| {
+                        let (sx, sy) = compute_saliency_focus(&im);
+                        let (b, s, wm) = compute_visual_mood(&im);
+                        (sx, sy, b, s, wm)
+                    })
+                    .unwrap_or((0.5, 0.42, 0.52, 0.36, 0.03));
 
                 let mut tiles = Vec::new();
                 if kfs.is_empty() {
@@ -733,6 +796,9 @@ pub fn run_index_media(
                     is_portrait,
                     focus_x: fx,
                     focus_y: fy,
+                    brightness: Some(v_bright),
+                    saturation: Some(v_sat),
+                    warmth: Some(v_warm),
                     duration_sec: Some(dur),
                     fps: item.fps,
                     has_audio: item.has_audio,

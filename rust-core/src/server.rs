@@ -16,6 +16,9 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::audio::run_analyze_playlist;
 use crate::auto_timeline::run_auto_timeline;
+use crate::templates::{
+    aspect_dimensions, find_template, recommend_templates, TEMPLATE_CATALOG,
+};
 use crate::validate::validate_report;
 
 // Embedded Studio GUI assets (compiled directly into binary)
@@ -129,6 +132,10 @@ pub(crate) struct StudioSettings {
     active_project_id: String,
     #[serde(default)]
     pub(crate) target_duration_sec: Option<f64>,
+    #[serde(default = "default_template_id")]
+    pub(crate) template_id: String,
+    #[serde(default = "default_aspect_ratio")]
+    pub(crate) aspect_ratio: String,
 }
 
 impl Default for StudioSettings {
@@ -144,6 +151,8 @@ impl Default for StudioSettings {
             nb_auth_mode: default_nb_auth_mode(),
             active_project_id: default_project_id(),
             target_duration_sec: None,
+            template_id: default_template_id(),
+            aspect_ratio: default_aspect_ratio(),
         }
     }
 }
@@ -164,12 +173,24 @@ fn default_project_id() -> String {
     "default".to_string()
 }
 
+fn default_template_id() -> String {
+    "auto".to_string()
+}
+
+fn default_aspect_ratio() -> String {
+    "16:9".to_string()
+}
+
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct ProjectMeta {
     id: String,
     name: String,
     theme: String,
+    #[serde(default = "default_template_id")]
+    template_id: String,
+    #[serde(default = "default_aspect_ratio")]
+    aspect_ratio: String,
     target_duration_sec: Option<f64>,
     bgm_playlist: Vec<String>,
     output_name: String,
@@ -187,6 +208,10 @@ pub(crate) struct BriefData {
     pub(crate) sub_title: String,
     pub(crate) date_location: String,
     pub(crate) theme: String,
+    #[serde(default = "default_template_id")]
+    pub(crate) template_id: String,
+    #[serde(default = "default_aspect_ratio")]
+    pub(crate) aspect_ratio: String,
     pub(crate) tone: String,
     pub(crate) opening_text: String,
     pub(crate) ending_text: String,
@@ -204,6 +229,8 @@ struct BriefPatch {
     sub_title: Option<String>,
     date_location: Option<String>,
     theme: Option<String>,
+    template_id: Option<String>,
+    aspect_ratio: Option<String>,
     tone: Option<String>,
     opening_text: Option<String>,
     ending_text: Option<String>,
@@ -225,6 +252,8 @@ struct SettingsPatch {
     output_name: Option<String>,
     nb_auth_mode: Option<String>,
     target_duration_sec: Option<Value>,
+    template_id: Option<String>,
+    aspect_ratio: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -236,6 +265,8 @@ struct AgentPromptOptions {
     cutout_highlight: Option<bool>,
     pace: Option<String>,
     target_duration_sec: Option<f64>,
+    template_id: Option<String>,
+    aspect_ratio: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -285,6 +316,8 @@ struct PlaylistUpdateRequest {
 struct ProjectCreateRequest {
     name: String,
     theme: Option<String>,
+    template_id: Option<String>,
+    aspect_ratio: Option<String>,
     target_duration_sec: Option<f64>,
 }
 
@@ -723,12 +756,52 @@ fn extract_md_field(line: &str, marker: &str) -> Option<String> {
     Some(line[idx + 1..].trim().to_string())
 }
 
+const ALL_THEMES: &[&str] = &[
+    "blue-letter",
+    "warm-retreat",
+    "sunny-travel",
+    "autumn-memory",
+    "cinema-teal",
+    "film-kodak",
+    "neon-pulse",
+    "editorial-mono",
+    "city-night",
+    "minimal-sand",
+    "pastel-wes",
+    "vivid-adventure",
+];
+
+fn normalize_theme_name(v: &str) -> Option<&'static str> {
+    let lo = v.trim().trim_matches('`').to_ascii_lowercase();
+    ALL_THEMES.iter().copied().find(|t| lo.contains(t))
+}
+
+fn normalize_aspect_choice(v: &str) -> String {
+    let t = v.trim().trim_matches('`');
+    for opt in ["9:16", "4:5", "1:1", "16:9"] {
+        if t.contains(opt) {
+            return opt.to_string();
+        }
+    }
+    "16:9".to_string()
+}
+
 pub(crate) fn parse_brief(root: &Path) -> BriefData {
     let settings = load_settings(root);
     let path = root.join("input/brief.md");
     let raw = fs::read_to_string(&path).unwrap_or_default();
     let mut b = BriefData {
         theme: "warm-retreat".to_string(),
+        template_id: if settings.template_id.trim().is_empty() {
+            default_template_id()
+        } else {
+            settings.template_id.clone()
+        },
+        aspect_ratio: if settings.aspect_ratio.trim().is_empty() {
+            default_aspect_ratio()
+        } else {
+            settings.aspect_ratio.clone()
+        },
         audio_mode: "duck".to_string(),
         target_duration_sec: settings.target_duration_sec,
         ..Default::default()
@@ -753,12 +826,24 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
         } else if let Some(v) = extract_md_field(trimmed, "**원하는 분위기") {
             in_key_scenes = false;
             let chosen = v.split('(').next().unwrap_or(&v);
-            for preset in ["blue-letter", "warm-retreat", "sunny-travel", "autumn-memory"] {
-                if chosen.contains(preset) {
-                    b.theme = preset.to_string();
-                    break;
-                }
+            if let Some(t) = normalize_theme_name(chosen) {
+                b.theme = t.to_string();
             }
+        } else if let Some(v) = extract_md_field(trimmed, "**영상 템플릿") {
+            in_key_scenes = false;
+            let token = v
+                .split('(')
+                .next()
+                .unwrap_or(&v)
+                .trim()
+                .trim_matches('`')
+                .to_string();
+            if !token.is_empty() {
+                b.template_id = token;
+            }
+        } else if let Some(v) = extract_md_field(trimmed, "**화면 비율") {
+            in_key_scenes = false;
+            b.aspect_ratio = normalize_aspect_choice(&v);
         } else if let Some(v) = extract_md_field(trimmed, "**목표 영상 길이") {
             in_key_scenes = false;
             let digits: String = v.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
@@ -826,13 +911,13 @@ fn serialize_brief(b: &BriefData) -> String {
             .join("\n")
     };
 
-    let theme = if ["blue-letter", "warm-retreat", "sunny-travel", "autumn-memory"]
-        .contains(&b.theme.as_str())
-    {
-        b.theme.as_str()
+    let theme = normalize_theme_name(&b.theme).unwrap_or("warm-retreat");
+    let tpl_id = if b.template_id.trim().is_empty() {
+        "auto"
     } else {
-        "warm-retreat"
+        b.template_id.trim()
     };
+    let aspect = normalize_aspect_choice(&b.aspect_ratio);
 
     let dur_line = match b.target_duration_sec {
         Some(sec) if sec >= 5.0 => format!("{}초 (BGM보다 짧더라도 이 길이에 맞춰 구성)", sec.round()),
@@ -856,7 +941,9 @@ fn serialize_brief(b: &BriefData) -> String {
          - **메인 타이틀 (영문 또는 짧은 문구)**: {}\n\
          - **서브 타이틀 (한글)**: {}\n\
          - **날짜 & 장소**: {}\n\
-         - **원하는 분위기 / 테마 프리셋**: `{}` (선택: `blue-letter` | `warm-retreat` | `sunny-travel` | `autumn-memory`)\n\
+         - **원하는 분위기 / 테마 프리셋**: `{}`\n\
+         - **영상 템플릿**: `{}` (선택: `auto` 또는 12종 템플릿 ID)\n\
+         - **화면 비율**: `{}` (선택: `16:9` | `9:16` | `4:5` | `1:1`)\n\
          - **목표 영상 길이**: {}\n\
          - **대상 / 톤앤매너**: {}\n\
          - **특별히 넣고 싶은 문구 / 성경 말씀 / 편지**:\n  \
@@ -870,6 +957,8 @@ fn serialize_brief(b: &BriefData) -> String {
         b.sub_title.trim(),
         b.date_location.trim(),
         theme,
+        tpl_id,
+        aspect,
         dur_line,
         b.tone.trim(),
         b.opening_text.trim().replace('"', "'"),
@@ -993,6 +1082,16 @@ fn collect_active_project_meta(root: &Path, id: &str, name_override: Option<Stri
         } else {
             brief.theme
         },
+        template_id: if !brief.template_id.trim().is_empty() {
+            brief.template_id
+        } else {
+            settings.template_id
+        },
+        aspect_ratio: if !brief.aspect_ratio.trim().is_empty() {
+            brief.aspect_ratio
+        } else {
+            settings.aspect_ratio
+        },
         target_duration_sec: brief.target_duration_sec.or(settings.target_duration_sec),
         bgm_playlist: settings.bgm_playlist,
         output_name: settings.output_name,
@@ -1097,6 +1196,12 @@ fn restore_project(root: &Path, id: &str) -> Result<ProjectMeta> {
     settings.bgm_playlist = meta.bgm_playlist.clone();
     settings.target_duration_sec = meta.target_duration_sec;
     settings.output_name = meta.output_name.clone();
+    if !meta.template_id.trim().is_empty() {
+        settings.template_id = meta.template_id.clone();
+    }
+    if !meta.aspect_ratio.trim().is_empty() {
+        settings.aspect_ratio = meta.aspect_ratio.clone();
+    }
     let _ = save_settings(root, &settings);
 
     if !root.join("input/brief.md").is_file() {
@@ -1107,6 +1212,8 @@ fn restore_project(root: &Path, id: &str) -> Result<ProjectMeta> {
             } else {
                 meta.theme.clone()
             },
+            template_id: settings.template_id.clone(),
+            aspect_ratio: settings.aspect_ratio.clone(),
             audio_mode: "duck".to_string(),
             target_duration_sec: meta.target_duration_sec,
             ..Default::default()
@@ -1445,11 +1552,67 @@ fn compose_agent_prompt(
         .or(brief.target_duration_sec)
         .or(settings.target_duration_sec);
 
+    let req_tpl = options
+        .and_then(|o| o.template_id.as_deref())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if !brief.template_id.trim().is_empty() {
+                brief.template_id.trim()
+            } else {
+                settings.template_id.trim()
+            }
+        });
+
+    let req_aspect = options
+        .and_then(|o| o.aspect_ratio.as_deref())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if !brief.aspect_ratio.trim().is_empty() {
+                brief.aspect_ratio.trim()
+            } else {
+                settings.aspect_ratio.trim()
+            }
+        });
+
+    let analysis = if req_tpl.is_empty() || req_tpl == "auto" || req_aspect.is_empty() || req_aspect == "auto" {
+        Some(recommend_templates(root))
+    } else {
+        None
+    };
+
+    let resolved_tpl_id = if req_tpl.is_empty() || req_tpl == "auto" {
+        analysis
+            .as_ref()
+            .map(|a| a.recommended_template_id.as_str())
+            .unwrap_or("blue-postcard")
+            .to_string()
+    } else {
+        req_tpl.to_string()
+    };
+    let spec = find_template(&resolved_tpl_id);
+
+    let resolved_aspect_raw = if req_aspect.is_empty() || req_aspect == "auto" {
+        analysis
+            .as_ref()
+            .map(|a| a.recommended_aspect.as_str())
+            .unwrap_or("16:9")
+            .to_string()
+    } else {
+        req_aspect.to_string()
+    };
+    let (aspect_str, vid_w, vid_h) = aspect_dimensions(&resolved_aspect_raw);
+
     let mut rules = vec![
         "필수 동작: 설명문이나 코드 블록을 채팅으로만 답하지 말고, 파일 작성/수정 도구로 반드시 `video-engine/src/data/timeline.json` 파일을 직접 저장하세요. 저장 후 `recap-core validate` 를 통과해야 합니다.".to_string(),
         "참고 자료: `input/brief.md`, `work/media_manifest.json`, `work/audio_map.json`, `work/sheets/` 이미지를 먼저 읽으세요. 모든 `src`는 `work/media_manifest.json`의 `publicSrc`(예: `\"media/P01.jpg\"`)와 `work/audio_map.json`의 `publicSrc`(예: `\"bgm/bgm.wav\"`)만 사용해야 합니다.".to_string(),
+        format!(
+            "선택된 템플릿 및 화면 비율(필수 적용): `templateId`: \"{}\", `theme`: \"{}\", `lookPreset`: \"{}\", `aspectRatio`: \"{}\", `width`: {}, `height`: {}. 오프닝/본문/엔딩 씬도 선택한 템플릿({}) 분위기와 구성을 중심으로 연출하세요.",
+            spec.id, spec.theme, spec.look_preset, aspect_str, vid_w, vid_h, spec.name_ko
+        ),
         "다중 사진 씬(`postcard`, `polaroid-stack`, `notebook-outro`)에는 반드시 `\"photoLayout\": \"spread\"` 를 사용하여 사진이 서로 겹치지 않게 배치하세요.".to_string(),
-        "허용 스키마 요약 -> `type`: `single|split|postcard|polaroid-stack|cutout-hero|notebook-outro`, `transitionIn`: `none|fade|wave|diagonal|color-bars|light-leak`, `outerFrame`: `none|cream|navy|tilted-cream`, 첫 씬 `titleOverlay`: `{title, subtitle, style: \"italic-serif\", position: \"center\"}`, 마지막 씬 `notebook-outro`: `{outroPhotos, closingLines, signature}`, 루트 `bgm`: `{src, startFromSec, volume, fadeInSec, fadeOutSec}` 및 다중곡 `bgmTracks`.".to_string(),
+        "허용 스키마 요약 -> `type`: `single|split|postcard|polaroid-stack|cutout-hero|notebook-outro|film-strip|magazine-grid|kinetic-title|collage-grid`, `transitionIn`: `none|fade|wave|diagonal|color-bars|light-leak`, `outerFrame`: `none|cream|navy|tilted-cream|cinema|filmstrip|minimal-white`, `lookPreset`: `clean|cinema-grade|vintage-35mm|bright-airy|moody-night|pastel-film`, 첫 씬 `titleOverlay`: `{title, subtitle, style: \"italic-serif\", position: \"center\"}`, 마지막 씬 `notebook-outro`: `{outroPhotos, closingLines, signature}` 또는 `kinetic-title`, 루트 `bgm`: `{src, startFromSec, volume, fadeInSec, fadeOutSec}` 및 다중곡 `bgmTracks`.".to_string(),
     ];
 
     if let Some(sec) = target_sec {
@@ -1469,7 +1632,7 @@ fn compose_agent_prompt(
             rules.push("각 장면에 어울리는 1~2줄(20자 내외)의 감성 한국어 손글씨 자막(caption.text)과 오프닝/엔딩 문구를 작성하세요.".to_string());
         }
         if opts.decorations.unwrap_or(true) {
-            rules.push("종이비행기(paper-airplane), 반짝이(sparkles), 엽서(postcard), 폴라로이드(polaroid-stack), 노트북 엔딩(notebook-outro) 등 다양한 구성을 자연스럽게 섞어주세요.".to_string());
+            rules.push("선택된 템플릿 스타일에 맞춰 엽서(postcard), 폴라로이드(polaroid-stack), 35mm 필름(film-strip), 매거진(magazine-grid), 콜라주(collage-grid), 키네틱(kinetic-title) 등 다양한 구성을 자연스럽게 섞어주세요.".to_string());
         }
         if opts.cutout_highlight.unwrap_or(false) {
             rules.push("video-engine/public/cutouts/ 에 누끼 PNG가 있으면 cutout-hero 씬으로 인물 강조 장면을 포함하세요.".to_string());
@@ -1856,7 +2019,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                         reason
                                     ),
                                 );
-                                match run_auto_timeline(&ctx.root, true, None) {
+                                match run_auto_timeline(&ctx.root, true, None, None, None) {
                                     Ok(msg) => {
                                         ctx.jobs.lock().unwrap().push_log(
                                             "ok",
@@ -2611,7 +2774,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.1.1" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.2.0" }))
         }
         (Method::Get, "/api/status") => {
             let settings = ensure_default_project(&ctx.root);
@@ -2623,16 +2786,29 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             let cutout_count = list_dir_files(&ctx.root.join("video-engine/public/cutouts")).len();
             let active_job = ctx.jobs.lock().unwrap().snapshot();
             let active_meta = collect_active_project_meta(&ctx.root, &settings.active_project_id, None);
+            let brief = parse_brief(&ctx.root);
+            let active_tpl = if !brief.template_id.trim().is_empty() {
+                brief.template_id
+            } else {
+                settings.template_id.clone()
+            };
+            let active_aspect = if !brief.aspect_ratio.trim().is_empty() {
+                brief.aspect_ratio
+            } else {
+                settings.aspect_ratio.clone()
+            };
             json_resp(
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.1.1",
+                    "version": "2.2.0",
                     "workspaceRoot": ctx.root.to_string_lossy(),
                     "outputDir": out_dir.to_string_lossy(),
                     "outputName": settings.output_name,
                     "activeProjectId": settings.active_project_id,
                     "activeProjectName": active_meta.name,
+                    "activeTemplateId": active_tpl,
+                    "activeAspectRatio": active_aspect,
                     "hasBrief": ctx.root.join("input/brief.md").is_file(),
                     "mediaCount": media_count,
                     "bgmCount": bgm_count,
@@ -2648,6 +2824,137 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "activeJob": active_job
                 }),
             )
+        }
+        (Method::Get, "/api/templates") => {
+            let settings = ensure_default_project(&ctx.root);
+            let brief = parse_brief(&ctx.root);
+            let active_tpl = if !brief.template_id.trim().is_empty() {
+                brief.template_id
+            } else {
+                settings.template_id.clone()
+            };
+            let active_aspect = if !brief.aspect_ratio.trim().is_empty() {
+                brief.aspect_ratio
+            } else {
+                settings.aspect_ratio.clone()
+            };
+            let analysis = recommend_templates(&ctx.root);
+            json_resp(
+                200,
+                json!({
+                    "ok": true,
+                    "templates": TEMPLATE_CATALOG,
+                    "analysis": analysis,
+                    "activeTemplateId": active_tpl,
+                    "activeAspectRatio": active_aspect
+                }),
+            )
+        }
+        (Method::Post, "/api/templates/apply") => match read_json_body::<Value>(&mut req) {
+            Ok(body) => {
+                let req_tpl = body.get("templateId").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
+                let req_aspect = body.get("aspectRatio").and_then(|v| v.as_str()).map(|s| normalize_aspect_choice(s));
+                let regenerate = body.get("regenerateTimeline").and_then(|v| v.as_bool()).unwrap_or(false);
+
+                let mut settings = load_settings(&ctx.root);
+                let mut brief = parse_brief(&ctx.root);
+
+                let tpl_setting = req_tpl
+                    .clone()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| {
+                        if !brief.template_id.trim().is_empty() {
+                            brief.template_id.clone()
+                        } else {
+                            settings.template_id.clone()
+                        }
+                    });
+                let aspect_setting = req_aspect
+                    .clone()
+                    .unwrap_or_else(|| {
+                        if !brief.aspect_ratio.trim().is_empty() {
+                            brief.aspect_ratio.clone()
+                        } else {
+                            settings.aspect_ratio.clone()
+                        }
+                    });
+
+                let resolved_id = if tpl_setting == "auto" {
+                    recommend_templates(&ctx.root).recommended_template_id
+                } else {
+                    find_template(&tpl_setting).id.to_string()
+                };
+                let spec = find_template(&resolved_id);
+                let (aspect_str, width, height) = aspect_dimensions(&aspect_setting);
+
+                settings.template_id = tpl_setting.clone();
+                settings.aspect_ratio = aspect_str.to_string();
+                let _ = save_settings(&ctx.root, &settings);
+
+                brief.template_id = tpl_setting.clone();
+                brief.aspect_ratio = aspect_str.to_string();
+                if req_tpl.is_some() {
+                    brief.theme = spec.theme.to_string();
+                }
+                let _ = fs::create_dir_all(ctx.root.join("input"));
+                let _ = fs::write(ctx.root.join("input/brief.md"), serialize_brief(&brief));
+
+                let p_dir = ctx.root.join("projects").join(&settings.active_project_id);
+                if p_dir.is_dir() {
+                    let meta = collect_active_project_meta(&ctx.root, &settings.active_project_id, None);
+                    let _ = fs::write(p_dir.join("project.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
+                }
+
+                let tl_path = ctx.root.join("video-engine/src/data/timeline.json");
+                let has_manifest = ctx.root.join("work/media_manifest.json").is_file();
+                let mut regenerated = false;
+                let mut msg = String::from("템플릿과 화면 비율이 저장되었습니다.");
+
+                if regenerate && has_manifest {
+                    match run_auto_timeline(&ctx.root, true, None, Some(&tpl_setting), Some(aspect_str)) {
+                        Ok(m) => {
+                            regenerated = true;
+                            msg = m;
+                        }
+                        Err(e) => {
+                            let _ = req.respond(err_resp(500, &format!("타임라인 재생성 실패: {}", e)));
+                            return;
+                        }
+                    }
+                } else if tl_path.is_file() {
+                    if let Ok(raw) = fs::read_to_string(&tl_path) {
+                        if let Ok(mut tl_val) = serde_json::from_str::<Value>(&raw) {
+                            if let Some(obj) = tl_val.as_object_mut() {
+                                obj.insert("aspectRatio".into(), json!(aspect_str));
+                                obj.insert("width".into(), json!(width));
+                                obj.insert("height".into(), json!(height));
+                                if req_tpl.is_some() {
+                                    obj.insert("templateId".into(), json!(spec.id));
+                                    obj.insert("theme".into(), json!(spec.theme));
+                                    obj.insert("lookPreset".into(), json!(spec.look_preset));
+                                }
+                                if let Ok(pretty) = serde_json::to_string_pretty(&tl_val) {
+                                    let _ = fs::write(&tl_path, pretty);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                json_resp(200, json!({
+                    "ok": true,
+                    "templateId": tpl_setting,
+                    "resolvedTemplateId": spec.id,
+                    "theme": spec.theme,
+                    "lookPreset": spec.look_preset,
+                    "aspectRatio": aspect_str,
+                    "width": width,
+                    "height": height,
+                    "timelineRegenerated": regenerated,
+                    "message": msg
+                }))
+            }
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
         }
         (Method::Get, "/api/agents") => json_resp(200, json!({ "agents": list_agents() })),
         (Method::Get, "/api/projects") => {
@@ -2670,10 +2977,28 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                             clear_active_project_workspace(&ctx.root);
 
                             let new_id = format!("p_{}", now_ms());
-                            let theme = body.theme.unwrap_or_else(|| "warm-retreat".to_string());
+                            let tpl_id = body
+                                .template_id
+                                .as_deref()
+                                .map(|s| s.trim())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("auto")
+                                .to_string();
+                            let aspect = normalize_aspect_choice(
+                                body.aspect_ratio.as_deref().unwrap_or("16:9"),
+                            );
+                            let theme = body.theme.unwrap_or_else(|| {
+                                if tpl_id == "auto" {
+                                    "warm-retreat".to_string()
+                                } else {
+                                    find_template(&tpl_id).theme.to_string()
+                                }
+                            });
                             let brief = BriefData {
                                 title: name.to_string(),
                                 theme: theme.clone(),
+                                template_id: tpl_id.clone(),
+                                aspect_ratio: aspect.clone(),
                                 audio_mode: "duck".to_string(),
                                 target_duration_sec: body.target_duration_sec,
                                 ..Default::default()
@@ -2686,6 +3011,8 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                             settings.bgm_playlist.clear();
                             settings.output_name = sanitize_filename(name).unwrap_or_default();
                             settings.target_duration_sec = body.target_duration_sec;
+                            settings.template_id = tpl_id;
+                            settings.aspect_ratio = aspect;
                             let _ = save_settings(&ctx.root, &settings);
 
                             let p_dir = ctx.root.join("projects").join(&new_id);
@@ -2814,6 +3141,15 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 if let Some(v) = patch.sub_title { cur.sub_title = v; }
                 if let Some(v) = patch.date_location { cur.date_location = v; }
                 if let Some(v) = patch.theme { cur.theme = v; }
+                if let Some(v) = patch.template_id {
+                    let t = v.trim();
+                    if !t.is_empty() {
+                        cur.template_id = t.to_string();
+                    }
+                }
+                if let Some(v) = patch.aspect_ratio {
+                    cur.aspect_ratio = normalize_aspect_choice(&v);
+                }
                 if let Some(v) = patch.tone { cur.tone = v; }
                 if let Some(v) = patch.opening_text { cur.opening_text = v; }
                 if let Some(v) = patch.ending_text { cur.ending_text = v; }
@@ -2832,8 +3168,16 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     } else if let Some(n) = td.as_f64() {
                         cur.target_duration_sec = if n >= 5.0 { Some(n) } else { None };
                     }
+                }
+                {
                     let mut settings = load_settings(&ctx.root);
                     settings.target_duration_sec = cur.target_duration_sec;
+                    if !cur.template_id.trim().is_empty() {
+                        settings.template_id = cur.template_id.clone();
+                    }
+                    if !cur.aspect_ratio.trim().is_empty() {
+                        settings.aspect_ratio = cur.aspect_ratio.clone();
+                    }
                     let _ = save_settings(&ctx.root, &settings);
                 }
 
@@ -3384,7 +3728,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "outputName": s.output_name,
                     "nbAuthMode": s.nb_auth_mode,
                     "activeProjectId": s.active_project_id,
-                    "targetDurationSec": s.target_duration_sec
+                    "targetDurationSec": s.target_duration_sec,
+                    "templateId": s.template_id,
+                    "aspectRatio": s.aspect_ratio
                 }),
             )
         }
@@ -3431,6 +3777,15 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     } else if let Some(n) = td.as_f64() {
                         s.target_duration_sec = if n >= 5.0 { Some(n) } else { None };
                     }
+                }
+                if let Some(tpl) = patch.template_id {
+                    let t = tpl.trim();
+                    if !t.is_empty() {
+                        s.template_id = t.to_string();
+                    }
+                }
+                if let Some(ar) = patch.aspect_ratio {
+                    s.aspect_ratio = normalize_aspect_choice(&ar);
                 }
                 match save_settings(&ctx.root, &s) {
                     Ok(_) => json_resp(
@@ -3526,7 +3881,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.1.1 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.2.0 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
