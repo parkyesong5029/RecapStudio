@@ -63,6 +63,10 @@ description: 여행 및 교회 행사 사진/동영상/BGM과 브리프를 네�
 ## Step 6: 스토리보드 설계 & `timeline.json` (및 선택적 레벨 3 커스텀 TSX) 작성
 
 `video-engine/src/schema/timeline.ts` 스키마에 정확히 맞는 `video-engine/src/data/timeline.json` 을 작성(`12종 템플릿 + 레벨 3 customTemplateId/customPalette`, `4종 화면 비율: 16:9 / 9:16 / 4:5 / 1:1`, `11종 씬 타입: single / split / postcard / polaroid-stack / cutout-hero / notebook-outro / film-strip / magazine-grid / kinetic-title / collage-grid / custom`, `7종 외곽 프레임`, `9종 기본 서체 + custom-font:<파일명>`, 사진/자막/제목 `offsetX`/`offsetY` 위치 조절)합니다.
+v2.6.0 확장 필드도 적극 활용하세요:
+- **동영상 현장음 증폭 & 덕킹**: 각 미디어 아이템(`media`, `leftMedia`, `rightMedia`, `bgMedia`, `photos[]`, `outroPhotos[]`)에 `volume` (`0`–`4.0`, 기본 `1.0` — 조용한 영상 클립 증폭 가능) 및 `bgmDuckLevel` (`0`–`1.0`, `duckBgm: true` 일 때 배경음악 감쇠 비율) 지원
+- **씬 위 AI 스티커/이미지 오버레이 (`scene.imageOverlays`)**: 각 항목에 필수 `id` (고유 문자열), `src` (`media/...`, `cutouts/...`, `custom_assets/...`), `x`, `y`, `width`, `height`, 선택적 `fit` (`contain` | `cover`), `opacity`, `rotationDeg` 지정
+- **파라메트릭 AI 맞춤 레이아웃 (`scene.customConfig.slots`)**: `"type": "custom"` 씬에 `customConfig: { background, frameStyle, slots: [{ x, y, w, h, rot, frame, role }] }` 와 짝지어 `photos[]`를 넣으면 비율(16:9 / 9:16 / 4:5 / 1:1)에 맞춰 다중 슬롯으로 렌더링됩니다.
 레벨 3 맞춤 템플릿 요청 시 `video-engine/src/components/custom/<slug>.tsx` 작성 및 `./bin/recap-core generate-image --provider auto --transparent ...` 아트워크 생성을 함께 수행할 수 있습니다.
 
 ```bash

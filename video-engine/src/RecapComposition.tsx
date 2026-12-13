@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AbsoluteFill,
   Audio,
+  Img,
   Sequence,
   interpolate,
   random,
@@ -9,7 +10,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import type { SceneConfig, TimelineData } from './schema/timeline';
+import type { ImageOverlayConfig, SceneConfig, TimelineData } from './schema/timeline';
 import { resolvePalette } from './themes/palettes';
 import { ensureFontsLoaded, SceneFontProvider } from './utils/fonts';
 import { CustomSceneHost } from './components/custom/CustomSceneHost';
@@ -34,8 +35,54 @@ interface ScheduledScene {
   startFrame: number;
   durationFrames: number;
   startSec: number;
-  hasDucking: boolean;
+  duckTarget: number;
 }
+
+const SceneImageOverlays: React.FC<{
+  overlays?: ImageOverlayConfig[];
+}> = ({ overlays }) => {
+  const frame = useCurrentFrame();
+  if (!overlays || overlays.length === 0) return null;
+
+  return (
+    <>
+      {overlays.map((ov) => {
+        const targetOp = Math.min(1, Math.max(0.05, ov.opacity ?? 1));
+        const op = interpolate(frame, [0, 12], [0, targetOp], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        });
+        return (
+          <div
+            key={ov.id}
+            style={{
+              position: 'absolute',
+              left: ov.x,
+              top: ov.y,
+              width: ov.width,
+              height: ov.height,
+              transform: ov.rotationDeg ? `rotate(${ov.rotationDeg}deg)` : undefined,
+              opacity: op,
+              zIndex: 28,
+              pointerEvents: 'none',
+            }}
+          >
+            <Img
+              src={staticFile(ov.src)}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: ov.fit ?? 'contain',
+                borderRadius: ov.borderRadius ?? 12,
+                filter: ov.shadow !== false ? 'drop-shadow(0 12px 26px rgba(0,0,0,0.35))' : undefined,
+              }}
+            />
+          </div>
+        );
+      })}
+    </>
+  );
+};
 
 const SceneContent: React.FC<{
   scene: SceneConfig;
@@ -161,7 +208,7 @@ const SceneContent: React.FC<{
   };
 
   // Gentle soft fade-in if transitionIn === 'fade'
-  const fadeFrames = Math.max(6, Math.round(Math.min(0.4, scene.transitionDurationSec) * fps));
+  const fadeFrames = Math.max(6, Math.round(Math.min(0.4, scene.transitionDurationSec ?? 0.4) * fps));
 
   return (
     <SceneFontProvider titleFontId={titleFontId} captionFontId={captionFontId}>
@@ -180,6 +227,7 @@ const SceneContent: React.FC<{
             beatTimesSec={beatTimesSec}
             palette={palette}
           />
+          <SceneImageOverlays overlays={scene.imageOverlays} />
           {scene.titleOverlay && (
             <TitleCardOverlay
               config={scene.titleOverlay}
@@ -347,22 +395,35 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
 
   for (const scene of props.scenes) {
     const durFrames = Math.max(1, Math.round(scene.durationSec * fps));
-    const hasDucking = Boolean(
-      scene.media?.duckBgm || scene.leftMedia?.duckBgm || scene.rightMedia?.duckBgm
-    );
+    const allItems = [
+      scene.media,
+      scene.leftMedia,
+      scene.rightMedia,
+      scene.bgMedia,
+      ...(scene.photos ?? []),
+      ...(scene.outroPhotos ?? []),
+    ];
+    let duckTarget = 1;
+    for (const m of allItems) {
+      if (!m) continue;
+      if (m.duckBgm || (typeof m.bgmDuckLevel === 'number' && m.bgmDuckLevel < 1)) {
+        const level = Math.min(1, Math.max(0, m.bgmDuckLevel ?? 0.22));
+        duckTarget = Math.min(duckTarget, level);
+      }
+    }
     scheduled.push({
       scene,
       startFrame: cursor,
       durationFrames: durFrames,
       startSec: secCursor,
-      hasDucking,
+      duckTarget,
     });
     cursor += durFrames;
     secCursor += scene.durationSec;
   }
 
-  const fadeInFrames = Math.round(props.bgm.fadeInSec * fps);
-  const fadeOutFrames = Math.round(props.bgm.fadeOutSec * fps);
+  const fadeInFrames = Math.round((props.bgm.fadeInSec ?? 1.0) * fps);
+  const fadeOutFrames = Math.round((props.bgm.fadeOutSec ?? 1.8) * fps);
   const duckRamp = Math.max(4, Math.round(0.35 * fps));
 
   const bgmMultiplierAtGlobalFrame = (f: number) => {
@@ -379,13 +440,13 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
       );
     }
     for (const s of scheduled) {
-      if (!s.hasDucking) continue;
+      if (s.duckTarget >= 0.999) continue;
       const end = s.startFrame + s.durationFrames;
       if (f >= s.startFrame - duckRamp && f <= end + duckRamp) {
         const duckFactor = interpolate(
           f,
           [s.startFrame - duckRamp, s.startFrame, end, end + duckRamp],
-          [1, 0.28, 0.28, 1],
+          [1, s.duckTarget, s.duckTarget, 1],
           { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
         );
         mult *= duckFactor;
@@ -394,7 +455,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
     return mult;
   };
 
-  const bgmVolume = (f: number) => props.bgm.volume * bgmMultiplierAtGlobalFrame(f);
+  const bgmVolume = (f: number) => (props.bgm.volume ?? 0.85) * bgmMultiplierAtGlobalFrame(f);
 
   const trackSchedules: Array<{
     key: string;
@@ -467,7 +528,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
       ) : (
         <Audio
           src={staticFile(props.bgm.src)}
-          startFrom={Math.round(props.bgm.startFromSec * fps)}
+          startFrom={Math.round((props.bgm.startFromSec ?? 0) * fps)}
           volume={bgmVolume}
         />
       )}
@@ -499,7 +560,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
         const tType = s.scene.transitionIn;
         if (tType === 'none' || tType === 'fade') return null;
 
-        const transFrames = Math.max(8, Math.round(s.scene.transitionDurationSec * fps));
+        const transFrames = Math.max(8, Math.round((s.scene.transitionDurationSec ?? 0.4) * fps));
         const half = Math.floor(transFrames / 2);
         const fromFrame = Math.max(0, s.startFrame - half);
 

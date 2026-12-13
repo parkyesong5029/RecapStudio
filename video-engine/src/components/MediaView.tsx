@@ -67,7 +67,7 @@ export const MediaView: React.FC<MediaViewProps> = ({
 
   const mediaSrc = staticFile(item.src);
   const startFromFrames = Math.round((item.startFromSec ?? 0) * fps);
-  const videoVol = item.volume ?? 0;
+  const videoVol = item.volume ?? (item.duckBgm ? 1 : 0);
 
   const renderRawElement = (
     fit: 'cover' | 'contain',

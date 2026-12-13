@@ -63,6 +63,13 @@ struct JobSnapshot {
     status: String,
     elapsed_ms: u64,
     exit_code: Option<i32>,
+    step_index: u32,
+    step_total: u32,
+    step_name: String,
+    progress_pct: f64,
+    eta_sec: Option<u64>,
+    sub_detail: String,
+    steps_list: Vec<String>,
 }
 
 struct JobState {
@@ -79,8 +86,108 @@ struct JobRecord {
     label: String,
     status: String,
     started_at: Instant,
+    step_started_at: Instant,
     finished_elapsed_ms: Option<u64>,
     exit_code: Option<i32>,
+    step_index: u32,
+    step_total: u32,
+    step_name: String,
+    progress_pct: f64,
+    eta_sec: Option<u64>,
+    sub_detail: String,
+    steps_list: Vec<String>,
+}
+
+pub(crate) fn parse_eta_tokens_sec(tail: &str) -> Option<u64> {
+    let mut mins: u64 = 0;
+    let mut secs: u64 = 0;
+    let mut found = false;
+    for tok in tail.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        if let Some(m) = clean.strip_suffix('m') {
+            if let Ok(v) = m.parse::<u64>() {
+                mins = v;
+                found = true;
+            }
+        } else if let Some(h) = clean.strip_suffix('h') {
+            if let Ok(v) = h.parse::<u64>() {
+                mins += v * 60;
+                found = true;
+            }
+        } else if let Some(s) = clean.strip_suffix('s') {
+            if let Ok(v) = s.parse::<u64>() {
+                secs = v;
+                found = true;
+            }
+        }
+    }
+    if found { Some(mins * 60 + secs) } else { None }
+}
+
+pub(crate) fn parse_progress_from_log_line(line: &str) -> (Option<f64>, Option<u64>, Option<String>) {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix("Bundling ") {
+        let pct_str = rest.trim().trim_end_matches('%').trim();
+        if let Ok(pct) = pct_str.parse::<f64>() {
+            let clamped = pct.clamp(0.0, 100.0);
+            return (
+                Some(clamped * 0.12),
+                None,
+                Some(format!("영상 제작 준비 중 ({}%)", clamped.round() as u32)),
+            );
+        }
+    }
+    if let Some(pos) = trimmed.find("Rendered ") {
+        let after = &trimmed[pos + "Rendered ".len()..];
+        let frac_part = after.split(',').next().unwrap_or("").trim();
+        if let Some((cur_s, tot_s)) = frac_part.split_once('/') {
+            if let (Ok(cur), Ok(tot)) = (cur_s.trim().parse::<u64>(), tot_s.trim().parse::<u64>()) {
+                if tot > 0 {
+                    let ratio = (cur as f64 / tot as f64).clamp(0.0, 1.0);
+                    let pct = 12.0 + ratio * 78.0;
+                    let eta = after
+                        .split_once("time remaining:")
+                        .and_then(|(_, rem)| parse_eta_tokens_sec(rem));
+                    return (
+                        Some(pct),
+                        eta,
+                        Some(format!("영상 화면을 그리는 중 ({} / {} 장면 프레임)", cur, tot)),
+                    );
+                }
+            }
+        }
+    }
+    if let Some(pos) = trimmed.find("Encoded ") {
+        let after = &trimmed[pos + "Encoded ".len()..];
+        let frac_part = after.split_whitespace().next().unwrap_or("").trim();
+        if let Some((cur_s, tot_s)) = frac_part.split_once('/') {
+            if let (Ok(cur), Ok(tot)) = (cur_s.trim().parse::<u64>(), tot_s.trim().parse::<u64>()) {
+                if tot > 0 {
+                    let ratio = (cur as f64 / tot as f64).clamp(0.0, 1.0);
+                    let pct = 92.0 + ratio * 7.5;
+                    let remaining_est = if ratio > 0.05 && ratio < 0.99 { Some(((1.0 - ratio) * 8.0).ceil() as u64) } else { None };
+                    return (
+                        Some(pct),
+                        remaining_est,
+                        Some(format!("영상 파일로 마무리 합치는 중 ({}%)", (ratio * 100.0).round() as u32)),
+                    );
+                }
+            }
+        }
+    }
+    if trimmed.contains("index-media") || trimmed.contains("Contact sheet") {
+        return (None, None, Some("올린 사진과 동영상 크기·초점을 정리하고 있어요".to_string()));
+    }
+    if trimmed.contains("analyze-audio") || trimmed.contains("BPM") {
+        return (None, None, Some("배경음악의 박자와 분위기를 분석하고 있어요".to_string()));
+    }
+    if trimmed.contains("timeline.json valid") {
+        return (Some(100.0), Some(0), Some("영상 구성 확인이 끝났어요".to_string()));
+    }
+    if trimmed.contains("[OK] Rendered") {
+        return (Some(100.0), Some(0), Some("영상 렌더링을 완료했어요!".to_string()));
+    }
+    (None, None, None)
 }
 
 impl JobState {
@@ -108,8 +215,38 @@ impl JobState {
         self.logs.push_back(LogLine {
             seq,
             level: level.to_string(),
-            text: cleaned,
+            text: cleaned.clone(),
         });
+
+        if let Some(job) = &mut self.current_job {
+            if job.status == "running" {
+                let (sub_pct_opt, eta_opt, detail_opt) = parse_progress_from_log_line(&cleaned);
+                if let Some(d) = detail_opt {
+                    job.sub_detail = d;
+                }
+                if let Some(sub_pct) = sub_pct_opt {
+                    let tot = job.step_total.max(1) as f64;
+                    let idx = job.step_index.saturating_sub(1) as f64;
+                    let step_start = (idx / tot) * 100.0;
+                    let step_span = 100.0 / tot;
+                    let blended = (step_start + step_span * (sub_pct / 100.0)).clamp(0.0, 99.5);
+                    if blended > job.progress_pct {
+                        job.progress_pct = blended;
+                    }
+                    if let Some(eta_s) = eta_opt {
+                        job.eta_sec = Some(eta_s);
+                    } else if sub_pct >= 12.0 && sub_pct < 99.0 {
+                        let step_elapsed = job.step_started_at.elapsed().as_secs_f64();
+                        if step_elapsed >= 2.5 {
+                            let est = ((step_elapsed * (100.0 - sub_pct)) / sub_pct).round().clamp(1.0, 3600.0) as u64;
+                            job.eta_sec = Some(est);
+                        }
+                    }
+                } else if let Some(eta_s) = eta_opt {
+                    job.eta_sec = Some(eta_s);
+                }
+            }
+        }
     }
 
     fn snapshot(&self) -> Option<JobSnapshot> {
@@ -121,6 +258,13 @@ impl JobState {
                 .finished_elapsed_ms
                 .unwrap_or_else(|| j.started_at.elapsed().as_millis() as u64),
             exit_code: j.exit_code,
+            step_index: j.step_index,
+            step_total: j.step_total,
+            step_name: j.step_name.clone(),
+            progress_pct: (j.progress_pct * 10.0).round() / 10.0,
+            eta_sec: j.eta_sec,
+            sub_detail: j.sub_detail.clone(),
+            steps_list: j.steps_list.clone(),
         })
     }
 }
@@ -329,6 +473,8 @@ struct NanoBananaRequest {
     auth_mode: Option<String>,
     provider: Option<String>,
     api_key: Option<String>,
+    source_image: Option<String>,
+    style_preset: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -915,10 +1061,29 @@ pub(crate) fn save_settings(root: &Path, settings: &StudioSettings) -> Result<()
     Ok(())
 }
 
+pub(crate) fn is_corrupted_path(s: &str) -> bool {
+    s.chars().any(|c| c == '\u{FFFD}' || (c.is_control() && c != '\t'))
+}
+
+pub(crate) fn decode_base64_utf8_path(raw: &[u8]) -> Option<String> {
+    let b64_str = std::str::from_utf8(raw).ok()?.trim();
+    if b64_str.is_empty() {
+        return None;
+    }
+    let decoded = BASE64_STD.decode(b64_str.as_bytes()).ok()?;
+    let path_str = String::from_utf8(decoded).ok()?;
+    let cleaned = path_str.trim().trim_start_matches('\u{feff}').to_string();
+    if cleaned.is_empty() || is_corrupted_path(&cleaned) {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 fn resolve_output_dir(root: &Path) -> PathBuf {
     let settings = load_settings(root);
     let trimmed = settings.output_dir.trim();
-    if !trimmed.is_empty() {
+    if !trimmed.is_empty() && !is_corrupted_path(trimmed) {
         let p = PathBuf::from(trimmed);
         if fs::create_dir_all(&p).is_ok() {
             return p;
@@ -2419,14 +2584,34 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
         final_status = "failed".to_string();
         final_code = Some(-1);
     } else {
+        let step_total = steps.len().max(1) as u32;
+        let step_titles: Vec<String> = steps.iter().map(|s| s.name.clone()).collect();
+        {
+            let mut st = ctx.jobs.lock().unwrap();
+            if let Some(rec) = &mut st.current_job {
+                rec.step_total = step_total;
+                rec.steps_list = step_titles;
+                rec.sub_detail = "작업을 순서대로 준비하고 있어요...".to_string();
+            }
+        }
         let tl_path = ctx.root.join("video-engine/src/data/timeline.json");
-        for step in steps {
+        for (idx, step) in steps.into_iter().enumerate() {
             if ctx.jobs.lock().unwrap().stop_requested {
                 final_status = "stopped".to_string();
                 break;
             }
             {
                 let mut st = ctx.jobs.lock().unwrap();
+                if let Some(rec) = &mut st.current_job {
+                    rec.step_index = (idx + 1) as u32;
+                    rec.step_name = step.name.clone();
+                    rec.step_started_at = Instant::now();
+                    let base_pct = ((idx as f64) / (step_total as f64)) * 100.0;
+                    if base_pct > rec.progress_pct {
+                        rec.progress_pct = base_pct;
+                    }
+                    rec.sub_detail = format!("{} 진행 중...", step.name);
+                }
                 st.push_log("info", &format!("--- [진행 중] {} ---", step.name));
                 if let StepKind::AgentDirecting { ref display_cmd, .. } = step.kind {
                     st.push_log("info", &format!("[실행] {}", display_cmd));
@@ -2625,6 +2810,18 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
     }
     if let Some(rec) = &mut st.current_job {
         if rec.id == job_id {
+            if final_status == "succeeded" {
+                rec.progress_pct = 100.0;
+                rec.eta_sec = Some(0);
+                rec.step_index = rec.step_total;
+                rec.sub_detail = "모든 작업이 완료되었습니다!".to_string();
+            } else if final_status == "stopped" {
+                rec.eta_sec = None;
+                rec.sub_detail = "사용자가 작업을 중지했습니다.".to_string();
+            } else {
+                rec.eta_sec = None;
+                rec.sub_detail = "작업 중 확인이 필요한 오류가 발생했습니다.".to_string();
+            }
             rec.status = final_status;
             rec.exit_code = final_code;
             rec.finished_elapsed_ms = Some(rec.started_at.elapsed().as_millis() as u64);
@@ -2723,6 +2920,84 @@ fn handle_upload_font(req: &mut Request, root: &Path) -> Response<Cursor<Vec<u8>
         json!({
             "ok": true,
             "font": font_entry_json(&safe_name, &display_label, buf.len() as u64)
+        }),
+    )
+}
+
+fn handle_upload_scene_media(req: &mut Request, root: &Path) -> Response<Cursor<Vec<u8>>> {
+    let raw_hdr = req
+        .headers()
+        .iter()
+        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case("x-filename"))
+        .map(|h| h.value.as_str().to_string())
+        .unwrap_or_default();
+
+    let decoded = urlencoding::decode(&raw_hdr)
+        .map(|s| s.into_owned())
+        .unwrap_or(raw_hdr);
+    let Some(orig_name) = sanitize_filename(&decoded) else {
+        return err_resp(400, "올바른 파일 이름이 아닙니다.");
+    };
+
+    let ext = Path::new(&orig_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let kind = if is_image_ext(&ext) {
+        "image"
+    } else if is_video_ext(&ext) {
+        "video"
+    } else {
+        return err_resp(400, "지원하는 사진 또는 동영상 파일만 첨부할 수 있습니다.");
+    };
+
+    let input_dir = root.join("input/media");
+    let pub_dir = root.join("video-engine/public/media");
+    if let Err(e) = fs::create_dir_all(&input_dir) {
+        return err_resp(500, &format!("폴더 생성 실패: {}", e));
+    }
+    if let Err(e) = fs::create_dir_all(&pub_dir) {
+        return err_resp(500, &format!("미디어 공개 폴더 생성 실패: {}", e));
+    }
+
+    let raw_dest = input_dir.join(&orig_name);
+    const MAX_MEDIA_BYTES: u64 = 200 * 1024 * 1024;
+    let Ok(file) = File::create(&raw_dest) else {
+        return err_resp(500, "파일 생성에 실패했습니다.");
+    };
+    let mut writer = BufWriter::new(file);
+    let Ok(bytes) = std::io::copy(&mut req.as_reader().take(MAX_MEDIA_BYTES + 1), &mut writer) else {
+        let _ = fs::remove_file(&raw_dest);
+        return err_resp(500, "업로드 데이터를 저장하지 못했습니다.");
+    };
+    drop(writer);
+    if bytes == 0 {
+        let _ = fs::remove_file(&raw_dest);
+        return err_resp(400, "빈 파일입니다.");
+    }
+    if bytes > MAX_MEDIA_BYTES {
+        let _ = fs::remove_file(&raw_dest);
+        return err_resp(400, "파일 크기는 200MB 이하여야 합니다.");
+    }
+
+    let ts = now_ms();
+    let pub_name = format!("UP_{}.{}", ts, ext);
+    let pub_dest = pub_dir.join(&pub_name);
+    if let Err(e) = fs::copy(&raw_dest, &pub_dest) {
+        return err_resp(500, &format!("장면용 미디어 복사 실패: {}", e));
+    }
+
+    json_resp(
+        200,
+        json!({
+            "ok": true,
+            "name": orig_name,
+            "publicFile": pub_name,
+            "src": format!("media/{}", pub_name),
+            "kind": kind,
+            "sizeBytes": bytes,
+            "url": format!("/api/file/public-media/{}", urlencoding::encode(&pub_name))
         }),
     )
 }
@@ -2945,17 +3220,24 @@ fn resolve_image_destination(
         });
     }
 
-    let is_cutout = target == Some("cutouts");
-    let (dest_dir, scope) = if is_cutout {
-        (root.join("video-engine/public/cutouts"), "cutouts")
-    } else {
-        (root.join("input/media"), "media")
+    let (dest_dir, scope, public_src) = match target {
+        Some("cutouts") => (root.join("video-engine/public/cutouts"), "cutouts", true),
+        Some("custom_assets") | Some("custom-assets") => (
+            root.join("video-engine/public/custom_assets"),
+            "custom-assets",
+            true,
+        ),
+        _ => (root.join("input/media"), "media", false),
     };
     fs::create_dir_all(&dest_dir)?;
     let filename = format!("{}_{}.{}", prefix, ts, ext);
     let dest_file = dest_dir.join(&filename);
-    let public_src = if is_cutout {
-        Some(format!("cutouts/{}", filename))
+    let public_src_str = if public_src {
+        match target {
+            Some("cutouts") => Some(format!("cutouts/{}", filename)),
+            Some("custom_assets") | Some("custom-assets") => Some(format!("custom_assets/{}", filename)),
+            _ => None,
+        }
     } else {
         None
     };
@@ -2965,9 +3247,38 @@ fn resolve_image_destination(
         dest_file,
         filename,
         scope,
-        public_src,
+        public_src: public_src_str,
         url,
     })
+}
+
+fn resolve_safe_public_image(root: &Path, raw_src: &str) -> Result<(PathBuf, &'static str)> {
+    let trimmed = raw_src.trim().trim_start_matches('/');
+    if trimmed.is_empty() || trimmed.contains("..") || trimmed.contains('\\') {
+        anyhow::bail!("원본 이미지 경로가 올바르지 않습니다: {}", raw_src);
+    }
+    let allowed = trimmed.starts_with("media/")
+        || trimmed.starts_with("cutouts/")
+        || trimmed.starts_with("custom_assets/");
+    if !allowed {
+        anyhow::bail!("허용되지 않은 원본 이미지 위치입니다: {}", trimmed);
+    }
+    let abs = root.join("video-engine/public").join(trimmed);
+    if !abs.is_file() {
+        anyhow::bail!("원본 이미지 파일을 찾을 수 없습니다: {}", abs.display());
+    }
+    let ext = abs
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "png" => "image/png",
+        _ => anyhow::bail!("이미지 스타일 변환은 PNG, JPG, WEBP 파일만 지원합니다."),
+    };
+    Ok((abs, mime))
 }
 
 fn friendly_nb_model_label(model: &str) -> &'static str {
@@ -2989,6 +3300,14 @@ fn generate_via_antigravity(
     let loc = resolve_agy_cli()
         .context("Antigravity CLI (agy) 를 찾을 수 없습니다. 설치 후 'Google 계정 로그인' 을 진행하거나 Gemini API / GPT Image 방식을 사용하세요.")?;
 
+    let source_file = req
+        .source_image
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| resolve_safe_public_image(root, s))
+        .transpose()?;
+
     let ts = now_ms();
     let is_cutout = req.target.as_deref() == Some("cutouts");
     let transparent = req.transparent.unwrap_or(is_cutout);
@@ -3009,13 +3328,23 @@ fn generate_via_antigravity(
     let model_label = friendly_nb_model_label(&chosen_model);
     let aspect = req.aspect_ratio.as_deref().unwrap_or("16:9");
 
+    let source_section = match &source_file {
+        Some((src_abs, _)) => format!(
+            "\n         - Mode: IMAGE STYLE TRANSFER / EDIT based on reference photo `{}`\n\
+             - Preserve the main subject, faces, framing, and composition from `{}` while transforming its artistic style as requested.",
+            src_abs.to_string_lossy(),
+            src_abs.to_string_lossy()
+        ),
+        None => String::new(),
+    };
+
     let agent_prompt = format!(
-        "Use your built-in image generation tool right now ({}, id: `{}`) to generate a high-quality image and save it directly to the exact file path `{}`.\n\
+        "Use your built-in image generation/editing tool right now ({}, id: `{}`) to create the image and save it directly to the exact file path `{}`.\n\
          - Target Model / Look: {} (`{}`)\n\
          - Aspect ratio: {}\n\
-         - Background: {}\n\
+         - Background: {}{}\n\
          - Prompt: {}\n\
-         Save the generated image file at `{}` cleanly and finish.",
+         Save the output image file at `{}` cleanly and finish.",
         model_label,
         chosen_model,
         dest.dest_file.to_string_lossy(),
@@ -3027,6 +3356,7 @@ fn generate_via_antigravity(
         } else {
             "Clean full bleed background"
         },
+        source_section,
         req.prompt.trim(),
         dest.dest_file.to_string_lossy()
     );
@@ -3068,6 +3398,11 @@ fn generate_via_antigravity(
         dest.filename = found.clone();
         if explicit_out.is_none() {
             dest.url = format!("/api/file/{}/{}", dest.scope, urlencoding::encode(&found));
+            if dest.scope == "cutouts" {
+                dest.public_src = Some(format!("cutouts/{}", found));
+            } else if dest.scope == "custom-assets" {
+                dest.public_src = Some(format!("custom_assets/{}", found));
+            }
         }
     }
 
@@ -3091,6 +3426,7 @@ fn call_gemini_generate_once(
     aspect_ratio: &str,
     image_size: &str,
     transparent: bool,
+    source_file: Option<(&Path, &str)>,
 ) -> Result<(String, Vec<u8>)> {
     let mut image_cfg = serde_json::Map::new();
     if !aspect_ratio.is_empty() {
@@ -3116,8 +3452,22 @@ fn call_gemini_generate_once(
         prompt.trim().to_string()
     };
 
+    let mut parts_vec = Vec::new();
+    if let Some((src_path, mime)) = source_file {
+        let raw_bytes = fs::read(src_path)
+            .with_context(|| format!("원본 이미지 읽기 실패: {}", src_path.display()))?;
+        let b64 = BASE64_STD.encode(&raw_bytes);
+        parts_vec.push(json!({
+            "inlineData": {
+                "mimeType": mime,
+                "data": b64
+            }
+        }));
+    }
+    parts_vec.push(json!({ "text": effective_prompt }));
+
     let payload = json!({
-        "contents": [{ "parts": [{ "text": effective_prompt }] }],
+        "contents": [{ "parts": parts_vec }],
         "generationConfig": gen_cfg
     });
 
@@ -3217,6 +3567,14 @@ fn generate_via_gemini_api(
         .or_else(|| std::env::var("GOOGLE_API_KEY").ok())
         .context("Gemini API 키가 설정되지 않았습니다. 'Gemini API 키' 입력창에 키를 저장하거나 'Antigravity (Google 로그인)' / 'OpenAI GPT Image' 탭을 선택하세요.")?;
 
+    let source_file = req
+        .source_image
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| resolve_safe_public_image(root, s))
+        .transpose()?;
+
     let mut candidates = Vec::new();
     let requested = req
         .model
@@ -3242,7 +3600,8 @@ fn generate_via_gemini_api(
 
     let mut last_err = anyhow::anyhow!("알 수 없는 Gemini API 오류");
     for (idx, m) in candidates.iter().enumerate() {
-        match call_gemini_generate_once(root, &api_key, m, &req.prompt, aspect_ratio, image_size, transparent) {
+        let src_ref = source_file.as_ref().map(|(p, mm)| (p.as_path(), *mm));
+        match call_gemini_generate_once(root, &api_key, m, &req.prompt, aspect_ratio, image_size, transparent, src_ref) {
             Ok((ext, bytes)) => {
                 let ts = now_ms();
                 let dest = resolve_image_destination(root, req.target.as_deref(), "nb", &ext, ts, explicit_out)?;
@@ -3271,6 +3630,88 @@ fn generate_via_gemini_api(
         }
     }
     Err(last_err)
+}
+
+fn call_openai_edit_once(
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+    size: &str,
+    transparent: bool,
+    src_path: &Path,
+) -> Result<Vec<u8>> {
+    let curl_exe = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let mut cmd = Command::new(curl_exe);
+    let auth_hdr = format!("Authorization: Bearer {}", api_key);
+    let image_arg = format!("image=@{}", src_path.to_string_lossy());
+    let prompt_arg = format!("prompt={}", prompt.trim());
+    let model_arg = format!("model={}", model);
+    let size_arg = format!("size={}", size);
+    let mut args = vec![
+        "-sS".to_string(),
+        "--max-time".to_string(),
+        "120".to_string(),
+        "-X".to_string(),
+        "POST".to_string(),
+        "-H".to_string(),
+        auth_hdr,
+        "-F".to_string(),
+        model_arg,
+        "-F".to_string(),
+        prompt_arg,
+        "-F".to_string(),
+        size_arg,
+        "-F".to_string(),
+        image_arg,
+    ];
+    if model.starts_with("gpt-image") {
+        args.push("-F".to_string());
+        args.push("output_format=png".to_string());
+        if transparent {
+            args.push("-F".to_string());
+            args.push("background=transparent".to_string());
+        }
+    } else {
+        args.push("-F".to_string());
+        args.push("response_format=b64_json".to_string());
+    }
+    args.push("https://api.openai.com/v1/images/edits".to_string());
+
+    cmd.args(&args);
+    configure_no_window(&mut cmd);
+    let out = cmd.output().context("OpenAI Image Edit 호출(curl)에 실패했습니다.")?;
+    if !out.status.success() {
+        anyhow::bail!("curl 실행 실패: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    let resp_json: Value = serde_json::from_slice(&out.stdout)
+        .context("OpenAI API 응답을 JSON으로 파싱하지 못했습니다.")?;
+
+    if let Some(err) = resp_json.get("error") {
+        let msg = err
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown OpenAI API error");
+        anyhow::bail!("OpenAI Image Edit 오류 ({}): {}", model, msg);
+    }
+
+    if let Some(b64) = resp_json.pointer("/data/0/b64_json").and_then(|v| v.as_str()) {
+        return BASE64_STD
+            .decode(b64.as_bytes())
+            .context("OpenAI Base64 디코딩 실패");
+    }
+
+    if let Some(img_url) = resp_json.pointer("/data/0/url").and_then(|v| v.as_str()) {
+        let mut dl = Command::new(curl_exe);
+        dl.args(["-sSL", "--max-time", "60", img_url]);
+        configure_no_window(&mut dl);
+        let dl_out = dl.output().context("OpenAI 이미지 URL 다운로드 실패")?;
+        if dl_out.status.success() && !dl_out.stdout.is_empty() {
+            return Ok(dl_out.stdout);
+        }
+    }
+
+    anyhow::bail!("OpenAI Edit 응답에서 이미지 데이터를 찾지 못했습니다.");
 }
 
 fn call_openai_generate_once(
@@ -3376,6 +3817,14 @@ fn generate_via_openai(
         .or_else(|| std::env::var("OPENAI_API_KEY").ok())
         .context("OpenAI API 키가 설정되지 않았습니다. 'OpenAI GPT Image API 키'를 저장하거나 환경변수 OPENAI_API_KEY 를 설정하세요.")?;
 
+    let source_file = req
+        .source_image
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| resolve_safe_public_image(root, s))
+        .transpose()?;
+
     let requested = req
         .model
         .as_deref()
@@ -3400,7 +3849,11 @@ fn generate_via_openai(
 
     let mut last_err = anyhow::anyhow!("OpenAI 이미지 생성 실패");
     for (idx, m) in candidates.iter().enumerate() {
-        match call_openai_generate_once(root, &api_key, m, &req.prompt, size, transparent) {
+        let res = match &source_file {
+            Some((src_path, _)) => call_openai_edit_once(&api_key, m, &req.prompt, size, transparent, src_path),
+            None => call_openai_generate_once(root, &api_key, m, &req.prompt, size, transparent),
+        };
+        match res {
             Ok(bytes) => {
                 let ts = now_ms();
                 let dest = resolve_image_destination(root, req.target.as_deref(), "gpt", "png", ts, explicit_out)?;
@@ -3463,8 +3916,529 @@ fn dispatch_image_generation(
     }
 }
 
-fn handle_nanobanana_generate(root: &Path, req: NanoBananaRequest) -> Result<Value> {
+fn handle_nanobanana_generate(root: &Path, mut req: NanoBananaRequest) -> Result<Value> {
+    if let Some(preset) = req.style_preset.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !req.prompt.contains(preset) {
+            req.prompt = format!("[Style: {}] {}", preset, req.prompt.trim());
+        }
+    }
     dispatch_image_generation(root, &req, None)
+}
+
+#[derive(Clone)]
+struct MediaCandidateScore {
+    src: String,
+    kind: String,
+    label: String,
+    aspect_ratio: f64,
+    brightness: f64,
+    warmth: f64,
+    saturation: f64,
+    focus_x: f64,
+    focus_y: f64,
+}
+
+fn load_media_candidates_for_layout(root: &Path) -> Vec<MediaCandidateScore> {
+    let mut items = Vec::new();
+    let mut seen_src = std::collections::HashSet::new();
+
+    let mf_path = root.join("work/media_manifest.json");
+    if let Ok(raw) = fs::read_to_string(&mf_path) {
+        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+            if let Some(arr) = val.get("items").and_then(|v| v.as_array()) {
+                for it in arr {
+                    let Some(pub_src) = it.get("publicSrc").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    if !root.join("video-engine/public").join(pub_src).is_file() {
+                        continue;
+                    }
+                    let orig = it
+                        .get("originalFile")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| Path::new(s).file_name().and_then(|f| f.to_str()))
+                        .unwrap_or(pub_src);
+                    let w = it.get("width").and_then(|v| v.as_f64()).unwrap_or(1600.0);
+                    let h = it.get("height").and_then(|v| v.as_f64()).unwrap_or(900.0);
+                    let ar = it
+                        .get("aspectRatio")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or_else(|| if h > 0.0 { w / h } else { 1.778 });
+                    seen_src.insert(pub_src.to_string());
+                    items.push(MediaCandidateScore {
+                        src: pub_src.to_string(),
+                        kind: it.get("kind").and_then(|v| v.as_str()).unwrap_or("image").to_string(),
+                        label: orig.to_string(),
+                        aspect_ratio: ar,
+                        brightness: it.get("brightness").and_then(|v| v.as_f64()).unwrap_or(0.55),
+                        warmth: it.get("warmth").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                        saturation: it.get("saturation").and_then(|v| v.as_f64()).unwrap_or(0.35),
+                        focus_x: it.get("focusX").and_then(|v| v.as_f64()).unwrap_or(0.5),
+                        focus_y: it.get("focusY").and_then(|v| v.as_f64()).unwrap_or(0.45),
+                    });
+                }
+            }
+        }
+    }
+
+    for (name, _, _) in list_dir_files(&root.join("video-engine/public/media")) {
+        let src = format!("media/{}", name);
+        if seen_src.contains(&src) {
+            continue;
+        }
+        let ext = Path::new(&name)
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let kind = if is_video_ext(&ext) {
+            "video"
+        } else if is_image_ext(&ext) {
+            "image"
+        } else {
+            continue;
+        };
+        items.push(MediaCandidateScore {
+            src,
+            kind: kind.to_string(),
+            label: name,
+            aspect_ratio: 1.5,
+            brightness: 0.55,
+            warmth: 0.0,
+            saturation: 0.35,
+            focus_x: 0.5,
+            focus_y: 0.45,
+        });
+    }
+    items
+}
+
+pub(crate) fn generate_scene_layout_smart(root: &Path, prompt: &str, aspect_ratio: &str) -> Value {
+    let p_lower = prompt.trim().to_ascii_lowercase();
+    let p_raw = prompt.trim();
+    let aspect = normalize_aspect_choice(aspect_ratio);
+    let is_portrait = aspect == "9:16" || aspect == "4:5";
+    let is_square = aspect == "1:1";
+    let canvas_ar = match aspect.as_str() {
+        "9:16" => 9.0 / 16.0,
+        "4:5" => 4.0 / 5.0,
+        "1:1" => 1.0,
+        _ => 16.0 / 9.0,
+    };
+
+    let candidates = load_media_candidates_for_layout(root);
+    let mut explicit_sum = 0usize;
+    let chars: Vec<char> = p_lower.chars().collect();
+    for i in 0..chars.len() {
+        if let Some(d) = chars[i].to_digit(10) {
+            let next_c = chars.get(i + 1).copied();
+            if d >= 1 && d <= 4 && matches!(next_c, Some('장') | Some('컷')) {
+                explicit_sum += d as usize;
+            }
+        }
+    }
+    let requested_count: usize = if explicit_sum > 0 {
+        explicit_sum.clamp(1, 4)
+    } else if p_lower.contains("격자") || p_lower.contains("콜라주") || p_lower.contains("그리드") {
+        4
+    } else if p_lower.contains("단독") || p_lower.contains("한장") || p_lower.contains("풀화면") {
+        1
+    } else if p_lower.contains("분할") || p_lower.contains("비교") || p_lower.contains("투샷") || p_lower.contains("양옆") || p_lower.contains("위아래") {
+        2
+    } else if p_lower.contains("엽서") || p_lower.contains("매거진") || p_lower.contains("오른쪽") || p_lower.contains("왼쪽") {
+        3
+    } else if !candidates.is_empty() && candidates.len() <= 2 {
+        candidates.len()
+    } else {
+        3
+    };
+
+    let frame_style = if p_lower.contains("폴라로이드") || p_lower.contains("polaroid") {
+        "polaroid"
+    } else if p_lower.contains("필름") || p_lower.contains("film") || p_lower.contains("시네마") {
+        "film"
+    } else if p_lower.contains("원형") || p_lower.contains("동그") || p_lower.contains("circle") {
+        "circle"
+    } else if p_lower.contains("심플") || p_lower.contains("깔끔") || p_lower.contains("미니멀") {
+        "clean"
+    } else {
+        "card"
+    };
+
+    let background = if p_lower.contains("크림") || p_lower.contains("엽서") || p_lower.contains("화이트") || p_lower.contains("밝") || p_lower.contains("편지") {
+        "cream"
+    } else if p_lower.contains("어두") || p_lower.contains("블랙") || p_lower.contains("밤") || p_lower.contains("필름") || p_lower.contains("시네마") {
+        "dark-film"
+    } else if p_lower.contains("그라데이션") || p_lower.contains("네온") || p_lower.contains("노을") || p_lower.contains("화려") {
+        "gradient"
+    } else {
+        "navy"
+    };
+
+    let right_hero = p_lower.contains("오른쪽 큰") || p_lower.contains("오른쪽에 큰") || p_lower.contains("우측 큰");
+    let force_side_by_side = p_lower.contains("좌우") || p_lower.contains("양옆");
+
+    let mut slots: Vec<Value> = match requested_count {
+        1 => vec![json!({
+            "x": if is_portrait { 7 } else { 11 },
+            "y": if is_portrait { 12 } else { 8 },
+            "w": if is_portrait { 86 } else { 78 },
+            "h": if is_portrait { 66 } else { 78 },
+            "rot": -0.6,
+            "frame": frame_style,
+            "role": "메인 대표 사진"
+        })],
+        2 => {
+            if is_portrait && !force_side_by_side {
+                vec![
+                    json!({ "x": 7, "y": 10, "w": 86, "h": 42, "rot": -1.0, "frame": frame_style, "role": "상단 메인 사진" }),
+                    json!({ "x": 7, "y": 54, "w": 86, "h": 34, "rot": 1.0, "frame": frame_style, "role": "하단 보조 사진" }),
+                ]
+            } else {
+                vec![
+                    json!({ "x": 5, "y": if is_portrait { 22 } else { 11 }, "w": 43, "h": if is_portrait { 52 } else { 74 }, "rot": -1.5, "frame": frame_style, "role": "왼쪽 사진" }),
+                    json!({ "x": 52, "y": if is_portrait { 22 } else { 11 }, "w": 43, "h": if is_portrait { 52 } else { 74 }, "rot": 1.5, "frame": frame_style, "role": "오른쪽 사진" }),
+                ]
+            }
+        }
+        4 => vec![
+            json!({ "x": 6, "y": 10, "w": 42, "h": 37, "rot": -1.2, "frame": frame_style, "role": "좌상단 사진" }),
+            json!({ "x": 52, "y": 10, "w": 42, "h": 37, "rot": 1.2, "frame": frame_style, "role": "우상단 사진" }),
+            json!({ "x": 6, "y": 50, "w": 42, "h": 37, "rot": 0.9, "frame": frame_style, "role": "좌하단 사진" }),
+            json!({ "x": 52, "y": 50, "w": 42, "h": 37, "rot": -0.9, "frame": frame_style, "role": "우하단 사진" }),
+        ],
+        _ => {
+            if is_portrait {
+                vec![
+                    json!({ "x": 6, "y": 8, "w": 88, "h": 46, "rot": -0.8, "frame": frame_style, "role": "상단 메인 사진" }),
+                    json!({ "x": 6, "y": 57, "w": 42, "h": 28, "rot": -1.8, "frame": frame_style, "role": "하단 왼쪽 사진" }),
+                    json!({ "x": 52, "y": 57, "w": 42, "h": 28, "rot": 1.8, "frame": frame_style, "role": "하단 오른쪽 사진" }),
+                ]
+            } else if is_square {
+                if right_hero {
+                    vec![
+                        json!({ "x": 6, "y": 10, "w": 35, "h": 37, "rot": -1.6, "frame": frame_style, "role": "왼쪽 위 사진" }),
+                        json!({ "x": 6, "y": 51, "w": 35, "h": 37, "rot": 1.4, "frame": frame_style, "role": "왼쪽 아래 사진" }),
+                        json!({ "x": 44, "y": 10, "w": 50, "h": 78, "rot": 0.8, "frame": frame_style, "role": "오른쪽 대표 사진" }),
+                    ]
+                } else {
+                    vec![
+                        json!({ "x": 6, "y": 10, "w": 50, "h": 78, "rot": -0.8, "frame": frame_style, "role": "왼쪽 대표 사진" }),
+                        json!({ "x": 59, "y": 10, "w": 35, "h": 37, "rot": 1.6, "frame": frame_style, "role": "오른쪽 위 사진" }),
+                        json!({ "x": 59, "y": 51, "w": 35, "h": 37, "rot": -1.4, "frame": frame_style, "role": "오른쪽 아래 사진" }),
+                    ]
+                }
+            } else if right_hero {
+                vec![
+                    json!({ "x": 5, "y": 9, "w": 34, "h": 37, "rot": -1.6, "frame": frame_style, "role": "왼쪽 위 사진" }),
+                    json!({ "x": 5, "y": 50, "w": 34, "h": 37, "rot": 1.4, "frame": frame_style, "role": "왼쪽 아래 사진" }),
+                    json!({ "x": 42, "y": 9, "w": 53, "h": 78, "rot": 0.8, "frame": frame_style, "role": "오른쪽 대표 사진" }),
+                ]
+            } else {
+                vec![
+                    json!({ "x": 5, "y": 9, "w": 53, "h": 78, "rot": -0.8, "frame": frame_style, "role": "왼쪽 대표 사진" }),
+                    json!({ "x": 61, "y": 9, "w": 34, "h": 37, "rot": 1.6, "frame": frame_style, "role": "오른쪽 위 사진" }),
+                    json!({ "x": 61, "y": 50, "w": 34, "h": 37, "rot": -1.4, "frame": frame_style, "role": "오른쪽 아래 사진" }),
+                ]
+            }
+        }
+    };
+
+    if p_lower.contains("기울기 없") || p_lower.contains("반듯") || p_lower.contains("정갈") {
+        for s in &mut slots {
+            if let Some(obj) = s.as_object_mut() {
+                obj.insert("rot".into(), json!(0.0));
+            }
+        }
+    }
+
+    let mut used = std::collections::HashSet::new();
+    let mut recommended_photos = Vec::new();
+    for (slot_idx, slot_val) in slots.iter().enumerate() {
+        let sw = slot_val.get("w").and_then(|v| v.as_f64()).unwrap_or(50.0);
+        let sh = slot_val.get("h").and_then(|v| v.as_f64()).unwrap_or(50.0);
+        let slot_ar = (sw / sh.max(1.0)) * canvas_ar;
+        let role = slot_val.get("role").and_then(|v| v.as_str()).unwrap_or("사진 슬롯");
+
+        let mut scored: Vec<(f64, &MediaCandidateScore, String)> = candidates
+            .iter()
+            .map(|c| {
+                let ar_diff = (c.aspect_ratio.max(0.2) / slot_ar.max(0.2)).ln().abs();
+                let ar_score = 40.0 / (1.0 + ar_diff * 1.4);
+                let mut mood_score = 0.0;
+                let mut reason_parts = Vec::new();
+                if ar_diff < 0.35 {
+                    reason_parts.push(if slot_ar >= 1.05 { "가로 구도 일치" } else if slot_ar <= 0.9 { "세로 구도 일치" } else { "구도 균형 적합" });
+                } else {
+                    reason_parts.push("자연스러운 크롭 배치");
+                }
+                if (p_lower.contains("따뜻") || p_lower.contains("노을") || p_lower.contains("은혜") || p_lower.contains("감성")) && c.warmth > 0.05 {
+                    mood_score += 20.0;
+                    reason_parts.push("따뜻한 색감");
+                }
+                if (p_lower.contains("시원") || p_lower.contains("바다") || p_lower.contains("하늘") || p_lower.contains("청량")) && c.warmth < -0.05 {
+                    mood_score += 20.0;
+                    reason_parts.push("청량한 색감");
+                }
+                if (p_lower.contains("밝") || p_lower.contains("화사") || p_lower.contains("아침")) && c.brightness > 0.62 {
+                    mood_score += 15.0;
+                    reason_parts.push("밝은 노출");
+                }
+                if (p_lower.contains("밤") || p_lower.contains("야경") || p_lower.contains("별")) && c.brightness < 0.45 {
+                    mood_score += 20.0;
+                    reason_parts.push("야경 분위기");
+                }
+                let lbl_low = c.label.to_ascii_lowercase();
+                for kw in ["beach", "sky", "bus", "smile", "night", "chapel", "sunset", "group", "sea", "jeju"] {
+                    if (p_lower.contains(kw) || (kw == "group" && p_lower.contains("단체")) || (kw == "chapel" && p_lower.contains("예배"))) && lbl_low.contains(kw) {
+                        mood_score += 25.0;
+                    }
+                }
+                if c.kind == "video" && p_lower.contains("영상") {
+                    mood_score += 18.0;
+                    reason_parts.push("현장 영상 클립");
+                }
+                let dup_penalty = if used.contains(&c.src) { -45.0 } else { 0.0 };
+                let total = ar_score + mood_score + (c.saturation * 10.0) + dup_penalty;
+                (total, c, reason_parts.into_iter().take(2).collect::<Vec<_>>().join(" · "))
+            })
+            .collect();
+
+        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        if let Some((_, best, _)) = scored.first() {
+            used.insert(best.src.clone());
+        }
+
+        let top_cands: Vec<Value> = scored
+            .iter()
+            .take(6)
+            .map(|(sc, c, reason)| {
+                json!({
+                    "src": c.src,
+                    "kind": c.kind,
+                    "label": c.label,
+                    "focusX": (c.focus_x * 100.0).round() / 100.0,
+                    "focusY": (c.focus_y * 100.0).round() / 100.0,
+                    "score": sc.round(),
+                    "reason": reason,
+                    "url": format!("/api/file/public-media/{}", urlencoding::encode(c.src.strip_prefix("media/").unwrap_or(&c.src)))
+                })
+            })
+            .collect();
+
+        let pick = top_cands.first().cloned().unwrap_or_else(|| json!({}));
+        recommended_photos.push(json!({
+            "slotIndex": slot_idx,
+            "role": role,
+            "src": pick.get("src").cloned().unwrap_or(json!("media/P01.jpg")),
+            "kind": pick.get("kind").cloned().unwrap_or(json!("image")),
+            "focusX": pick.get("focusX").cloned().unwrap_or(json!(0.5)),
+            "focusY": pick.get("focusY").cloned().unwrap_or(json!(0.45)),
+            "label": pick.get("label").cloned().unwrap_or(json!("추천 사진")),
+            "reason": pick.get("reason").cloned().unwrap_or(json!("구도 추천")),
+            "candidates": top_cands
+        }));
+    }
+
+    let layout_name = if p_raw.is_empty() {
+        format!("AI 맞춤 {}칸 레이아웃 ({})", slots.len(), aspect)
+    } else {
+        let short: String = p_raw.chars().take(24).collect();
+        if p_raw.chars().count() > 24 {
+            format!("{}…", short)
+        } else {
+            short
+        }
+    };
+
+    json!({
+        "ok": true,
+        "usedAgent": false,
+        "layoutName": layout_name,
+        "aspectRatio": aspect,
+        "customConfig": {
+            "layoutName": layout_name,
+            "background": background,
+            "frameStyle": frame_style,
+            "accentGlow": false,
+            "slots": slots
+        },
+        "recommendedPhotos": recommended_photos
+    })
+}
+
+fn handle_scene_ai_layout(root: &Path, body: &Value) -> Result<Value> {
+    let prompt = body
+        .get("prompt")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if prompt.is_empty() {
+        anyhow::bail!("원하시는 화면 레이아웃 구성을 간단히 적어주세요.");
+    }
+    let aspect = body
+        .get("aspectRatio")
+        .and_then(|v| v.as_str())
+        .unwrap_or("16:9");
+    let use_agent = body
+        .get("useAgent")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let agent_id = body
+        .get("agentId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("claude");
+    let auto_approve = body
+        .get("autoApprove")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let custom_tpl = body
+        .get("customTemplate")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+
+    let mut base = generate_scene_layout_smart(root, prompt, aspect);
+
+    if use_agent {
+        let out_json_path = root.join("work/.scene_layout_result.json");
+        let _ = fs::remove_file(&out_json_path);
+        let cands = load_media_candidates_for_layout(root);
+        let media_summary: Vec<String> = cands
+            .iter()
+            .take(24)
+            .map(|c| {
+                format!(
+                    "{} ({}, ar={:.2}, bright={:.2}, warmth={:.2}, file={})",
+                    c.src, c.kind, c.aspect_ratio, c.brightness, c.warmth, c.label
+                )
+            })
+            .collect();
+        let agent_prompt = format!(
+            "Design a scene photo layout JSON for prompt: \"{}\" (aspectRatio: {}).\n\
+             Available media:\n{}\n\n\
+             Write valid JSON to `{}` with keys:\n\
+             - \"background\": \"cream\" | \"navy\" | \"dark-film\" | \"gradient\"\n\
+             - \"frameStyle\": \"card\" | \"polaroid\" | \"film\" | \"circle\" | \"clean\"\n\
+             - \"slots\": array of 1..4 non-overlapping objects {{ \"x\": 0..90, \"y\": 0..90, \"w\": 15..95, \"h\": 15..95, \"rot\": -15..15, \"frame\": \"...\", \"role\": \"korean role\" }}\n\
+             - \"picks\": array of {{ \"src\": \"media/...\", \"reason\": \"short korean reason\" }} matching slots length.\n\
+             Save cleanly and exit.",
+            prompt,
+            aspect,
+            media_summary.join("\n"),
+            out_json_path.to_string_lossy()
+        );
+        if write_agent_prompt_file(root, ".scene_layout_prompt.md", &agent_prompt).is_ok() {
+            if let Ok((mut cmd, _)) = make_agent_command(
+                root,
+                agent_id,
+                "Read work/.scene_layout_prompt.md and write valid JSON to work/.scene_layout_result.json.",
+                custom_tpl,
+                auto_approve,
+            ) {
+                cmd.stdin(Stdio::null());
+                if let Ok(out) = cmd.output() {
+                    if out.status.success() && out_json_path.is_file() {
+                        if let Ok(raw) = fs::read_to_string(&out_json_path) {
+                            if let Ok(agent_val) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) {
+                                if let Some(slots_arr) = agent_val.get("slots").and_then(|v| v.as_array()) {
+                                    let valid_slots: Vec<Value> = slots_arr
+                                        .iter()
+                                        .take(4)
+                                        .filter_map(|s| {
+                                            let x = s.get("x").and_then(|v| v.as_f64())?.clamp(0.0, 85.0);
+                                            let y = s.get("y").and_then(|v| v.as_f64())?.clamp(0.0, 85.0);
+                                            let w = s.get("w").and_then(|v| v.as_f64())?.clamp(15.0, 100.0 - x);
+                                            let h = s.get("h").and_then(|v| v.as_f64())?.clamp(15.0, 100.0 - y);
+                                            let rot = s.get("rot").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-20.0, 20.0);
+                                            let frame = s.get("frame").and_then(|v| v.as_str()).unwrap_or("card");
+                                            let role = s.get("role").and_then(|v| v.as_str()).unwrap_or("추천 배치");
+                                            Some(json!({ "x": x, "y": y, "w": w, "h": h, "rot": rot, "frame": frame, "role": role }))
+                                        })
+                                        .collect();
+                                    if !valid_slots.is_empty() {
+                                        let slot_len = valid_slots.len();
+                                        let slot_roles: Vec<String> = valid_slots
+                                            .iter()
+                                            .map(|sv| {
+                                                sv.get("role")
+                                                    .and_then(|v| v.as_str())
+                                                    .unwrap_or("추천 배치")
+                                                    .to_string()
+                                            })
+                                            .collect();
+                                        if let Some(cfg) = base.get_mut("customConfig").and_then(|v| v.as_object_mut()) {
+                                            if let Some(bg) = agent_val.get("background").and_then(|v| v.as_str()) {
+                                                cfg.insert("background".into(), json!(bg));
+                                            }
+                                            if let Some(fs_s) = agent_val.get("frameStyle").and_then(|v| v.as_str()) {
+                                                cfg.insert("frameStyle".into(), json!(fs_s));
+                                            }
+                                            cfg.insert("slots".into(), Value::Array(valid_slots));
+                                        }
+                                        if let Some(obj) = base.as_object_mut() {
+                                            obj.insert("usedAgent".into(), json!(true));
+                                        }
+                                        if let Some(recs) = base.get_mut("recommendedPhotos").and_then(|v| v.as_array_mut()) {
+                                            recs.truncate(slot_len);
+                                            while recs.len() < slot_len {
+                                                let idx = recs.len();
+                                                let cand = if !cands.is_empty() {
+                                                    Some(&cands[idx % cands.len()])
+                                                } else {
+                                                    None
+                                                };
+                                                let src = cand.map(|c| c.src.as_str()).unwrap_or("media/P01.jpg");
+                                                let kind = cand.map(|c| c.kind.as_str()).unwrap_or("image");
+                                                let label = cand.map(|c| c.label.as_str()).unwrap_or("추천 사진");
+                                                let role = slot_roles.get(idx).map(|s| s.as_str()).unwrap_or("추천 배치");
+                                                recs.push(json!({
+                                                    "slotIndex": idx,
+                                                    "role": role,
+                                                    "src": src,
+                                                    "kind": kind,
+                                                    "focusX": cand.map(|c| c.focus_x).unwrap_or(0.5),
+                                                    "focusY": cand.map(|c| c.focus_y).unwrap_or(0.45),
+                                                    "label": label,
+                                                    "reason": "AI 레이아웃 슬롯 추천",
+                                                    "candidates": recs.first().and_then(|r| r.get("candidates")).cloned().unwrap_or(json!([]))
+                                                }));
+                                            }
+                                            for (i, rec) in recs.iter_mut().enumerate() {
+                                                if let Some(ro) = rec.as_object_mut() {
+                                                    ro.insert("slotIndex".into(), json!(i));
+                                                    if let Some(role) = slot_roles.get(i) {
+                                                        ro.insert("role".into(), json!(role));
+                                                    }
+                                                }
+                                            }
+                                            if let Some(picks) = agent_val.get("picks").and_then(|v| v.as_array()) {
+                                                for (i, rec) in recs.iter_mut().enumerate() {
+                                                    if let Some(pk) = picks.get(i) {
+                                                        if let Some(src) = pk.get("src").and_then(|v| v.as_str()) {
+                                                            if root.join("video-engine/public").join(src).is_file() {
+                                                                if let Some(ro) = rec.as_object_mut() {
+                                                                    ro.insert("src".into(), json!(src));
+                                                                    if let Some(rsn) = pk.get("reason").and_then(|v| v.as_str()) {
+                                                                        ro.insert("reason".into(), json!(rsn));
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(base)
 }
 
 pub fn run_generate_image_cli(
@@ -3512,6 +4486,8 @@ pub fn run_generate_image_cli(
         auth_mode: Some(resolved_provider.to_string()),
         provider: Some(resolved_provider.to_string()),
         api_key: None,
+        source_image: None,
+        style_preset: None,
     };
 
     dispatch_image_generation(root, &req, out_path)
@@ -3738,19 +4714,93 @@ fn install_ytdlp(root: &Path) -> Result<String> {
     Ok(dest.to_string_lossy().to_string())
 }
 
-fn pick_output_folder_native() -> Value {
+fn format_duration_ko(total_sec: f64) -> String {
+    let secs = total_sec.round().max(0.0) as u64;
+    let m = secs / 60;
+    let s = secs % 60;
+    if m == 0 {
+        format!("{}초", s)
+    } else if s == 0 {
+        format!("{}분", m)
+    } else {
+        format!("{}분 {}초", m, s)
+    }
+}
+
+fn build_friendly_timeline_summary(tl_opt: Option<&Value>, err_opt: Option<&str>) -> String {
+    if let Some(err) = err_opt {
+        let low = err.to_ascii_lowercase();
+        if low.contains("missing asset") || low.contains("not found") && low.contains("public") {
+            return "⚠️ 일부 사진·영상 또는 음악 파일이 아직 정리되지 않았습니다. '소재 정리'를 눌러주세요.".to_string();
+        }
+        if low.contains("custom font") {
+            return "⚠️ 선택한 사용자 폰트 파일을 찾을 수 없습니다. 폰트를 다시 선택해주세요.".to_string();
+        }
+        if low.contains("volume") || low.contains("bgmducklevel") {
+            return "⚠️ 클립 음량 또는 배경음악 감소 설정 범위를 확인해주세요.".to_string();
+        }
+        if low.contains("json") {
+            return "⚠️ 영상 구성 파일 형식에 오류가 있어 다시 생성이 필요합니다.".to_string();
+        }
+        return "⚠️ 영상 구성에 확인이 필요한 항목이 있습니다. 장면을 점검해 주세요.".to_string();
+    }
+    let Some(tl) = tl_opt else {
+        return String::new();
+    };
+    let scenes = tl.get("scenes").and_then(|v| v.as_array());
+    let count = scenes.map(|a| a.len()).unwrap_or(0);
+    let dur: f64 = scenes
+        .map(|a| {
+            a.iter()
+                .map(|s| s.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(0.0))
+                .sum()
+        })
+        .unwrap_or(0.0);
+    let w = tl.get("width").and_then(|v| v.as_u64()).unwrap_or(1920);
+    let h = tl.get("height").and_then(|v| v.as_u64()).unwrap_or(1080);
+    let aspect = tl
+        .get("aspectRatio")
+        .and_then(|v| v.as_str())
+        .unwrap_or(if h > w { "9:16" } else if w == h { "1:1" } else { "16:9" });
+    let ratio_ko = match aspect {
+        "9:16" => "세로 9:16",
+        "4:5" => "세로 4:5",
+        "1:1" => "정방형 1:1",
+        _ => "가로 16:9",
+    };
+    format!(
+        "✓ 영상 구성 준비 완료 · 총 {}개 장면 · {} ({})",
+        count,
+        format_duration_ko(dur),
+        ratio_ko
+    )
+}
+
+fn pick_output_folder_native(initial_dir: Option<&str>) -> Value {
     if cfg!(windows) {
-        let ps_script = "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; \
-                         $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-                         $d.Description = '완성된 회고 영상을 저장할 폴더를 선택하세요'; \
-                         $d.ShowNewFolderButton = $true; \
-                         if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }";
+        let ps_script = concat!(
+            "Add-Type -AssemblyName System.Windows.Forms; ",
+            "$d = New-Object System.Windows.Forms.FolderBrowserDialog; ",
+            "$d.Description = 'Select output folder for Recap Studio videos'; ",
+            "$d.ShowNewFolderButton = $true; ",
+            "if ($env:RECAP_INIT_DIR_B64) { try { ",
+            "$init = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:RECAP_INIT_DIR_B64)); ",
+            "if (Test-Path -LiteralPath $init) { $d.SelectedPath = $init } ",
+            "} catch {} }; ",
+            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
+            "[Console]::Out.Write([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($d.SelectedPath))) ",
+            "}"
+        );
         let mut cmd = Command::new("powershell.exe");
         cmd.args(["-NoProfile", "-STA", "-Command", ps_script]);
+        if let Some(dir) = initial_dir.map(|s| s.trim()).filter(|s| !s.is_empty() && !is_corrupted_path(s)) {
+            cmd.env("RECAP_INIT_DIR_B64", BASE64_STD.encode(dir.as_bytes()));
+        } else {
+            cmd.env_remove("RECAP_INIT_DIR_B64");
+        }
         configure_no_window(&mut cmd);
         if let Ok(out) = cmd.output() {
-            let selected = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !selected.is_empty() {
+            if let Some(selected) = decode_base64_utf8_path(&out.stdout) {
                 return json!({ "ok": true, "path": selected });
             }
             return json!({ "ok": false, "cancelled": true });
@@ -3878,6 +4928,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "outputs" => Some(resolve_output_dir(&ctx.root)),
                     "sheets" => Some(ctx.root.join("work/sheets")),
                     "cutouts" => Some(ctx.root.join("video-engine/public/cutouts")),
+                    "custom-assets" => Some(ctx.root.join("video-engine/public/custom_assets")),
                     "fonts" => Some(ctx.root.join("video-engine/public/fonts")),
                     "public-media" => Some(ctx.root.join("video-engine/public/media")),
                     "public-bgm" => Some(ctx.root.join("video-engine/public/bgm")),
@@ -3938,7 +4989,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.5.0" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.6.0" }))
         }
         (Method::Get, "/api/fonts") => {
             json_resp(200, json!({ "fonts": list_custom_fonts(&ctx.root) }))
@@ -3992,7 +5043,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.5.0",
+                    "version": "2.6.0",
                     "workspaceRoot": ctx.root.to_string_lossy(),
                     "outputDir": out_dir.to_string_lossy(),
                     "outputName": settings.output_name,
@@ -4455,6 +5506,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             json_resp(200, json!({ "files": files }))
         }
         (Method::Post, "/api/upload/media") => handle_upload(&mut req, &ctx.root.join("input/media")),
+        (Method::Post, "/api/upload/scene-media") => handle_upload_scene_media(&mut req, &ctx.root),
         (Method::Post, "/api/media/bulk-delete") => match read_json_body::<BulkDeleteRequest>(&mut req) {
             Ok(body) => {
                 let dir = ctx.root.join("input/media");
@@ -4715,7 +5767,10 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 .collect();
             json_resp(200, json!({ "outputDir": out_dir.to_string_lossy(), "files": files }))
         }
-        (Method::Post, "/api/pick-folder") => json_resp(200, pick_output_folder_native()),
+        (Method::Post, "/api/pick-folder") => {
+            let init_dir = resolve_output_dir(&ctx.root).to_string_lossy().to_string();
+            json_resp(200, pick_output_folder_native(Some(&init_dir)))
+        }
         (Method::Get, "/api/cutouts") => {
             let files: Vec<Value> = list_dir_files(&ctx.root.join("video-engine/public/cutouts"))
                 .into_iter()
@@ -4745,45 +5800,53 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                 Ok((_, m)) => (true, m),
                                 Err(e) => (false, format!("[WARN] {}", e)),
                             };
+                            let friendly = build_friendly_timeline_summary(Some(&tl), if valid { None } else { Some(msg.as_str()) });
                             let _ = req.respond(json_resp(
                                 200,
                                 json!({
                                     "exists": true,
                                     "timeline": tl,
                                     "valid": valid,
-                                    "validationOutput": msg
+                                    "validationOutput": msg,
+                                    "friendlySummary": friendly
                                 }),
                             ));
                             return;
                         }
                         Err(e) => {
+                            let msg = format!("[ERROR] timeline.json JSON 파싱 오류: {}", e);
+                            let friendly = build_friendly_timeline_summary(None, Some(&msg));
                             let _ = req.respond(json_resp(
                                 200,
                                 json!({
                                     "exists": true,
                                     "timeline": Value::Null,
                                     "valid": false,
-                                    "validationOutput": format!("[ERROR] timeline.json JSON 파싱 오류: {}", e)
+                                    "validationOutput": msg,
+                                    "friendlySummary": friendly
                                 }),
                             ));
                             return;
                         }
                     },
                     Err(e) => {
+                        let msg = format!("[ERROR] timeline.json 읽기 오류: {}", e);
+                        let friendly = build_friendly_timeline_summary(None, Some(&msg));
                         let _ = req.respond(json_resp(
                             200,
                             json!({
                                 "exists": true,
                                 "timeline": Value::Null,
                                 "valid": false,
-                                "validationOutput": format!("[ERROR] timeline.json 읽기 오류: {}", e)
+                                "validationOutput": msg,
+                                "friendlySummary": friendly
                             }),
                         ));
                         return;
                     }
                 }
             }
-            json_resp(200, json!({ "exists": false, "timeline": Value::Null, "valid": false, "validationOutput": "" }))
+            json_resp(200, json!({ "exists": false, "timeline": Value::Null, "valid": false, "validationOutput": "", "friendlySummary": "" }))
         }
         (Method::Post, "/api/timeline") => match read_json_body::<Value>(&mut req) {
             Ok(tl_val) => {
@@ -4801,12 +5864,14 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                 Ok((_, m)) => (true, m),
                                 Err(e) => (false, format!("[ERROR] {}", e)),
                             };
+                            let friendly = build_friendly_timeline_summary(Some(&tl_val), if valid { None } else { Some(msg.as_str()) });
                             json_resp(
                                 200,
                                 json!({
                                     "ok": valid,
                                     "valid": valid,
-                                    "validationOutput": msg
+                                    "validationOutput": msg,
+                                    "friendlySummary": friendly
                                 }),
                             )
                         }
@@ -4857,8 +5922,16 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         label: label.clone(),
                         status: "running".to_string(),
                         started_at: Instant::now(),
+                        step_started_at: Instant::now(),
                         finished_elapsed_ms: None,
                         exit_code: None,
+                        step_index: 1,
+                        step_total: 1,
+                        step_name: label.clone(),
+                        progress_pct: 4.0,
+                        eta_sec: None,
+                        sub_detail: "작업을 준비하고 있어요...".to_string(),
+                        steps_list: vec![label.clone()],
                     });
                     st.push_log("info", &format!("=== 작업 시작: {} ===", label));
                     drop(st);
@@ -4964,7 +6037,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "defaultModel": s.default_model,
                     "customAgentTemplate": s.custom_agent_template,
                     "preferredAgent": s.preferred_agent,
-                    "outputDir": s.output_dir,
+                    "outputDir": if is_corrupted_path(&s.output_dir) { String::new() } else { s.output_dir },
                     "effectiveOutputDir": resolve_output_dir(&ctx.root).to_string_lossy(),
                     "outputName": s.output_name,
                     "nbAuthMode": s.nb_auth_mode,
@@ -5012,6 +6085,13 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 }
                 if let Some(od) = patch.output_dir {
                     let trimmed = od.trim();
+                    if is_corrupted_path(trimmed) {
+                        let _ = req.respond(err_resp(
+                            400,
+                            "저장 경로에 깨진 문자가 포함되어 있습니다. '폴더 찾아보기'로 다시 선택해주세요.",
+                        ));
+                        return;
+                    }
                     if !trimmed.is_empty() {
                         fs::create_dir_all(trimmed).ok();
                     }
@@ -5117,6 +6197,13 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
             }
         }
+        (Method::Post, "/api/scenes/ai-layout") => match read_json_body::<Value>(&mut req) {
+            Ok(body) => match handle_scene_ai_layout(&ctx.root, &body) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => err_resp(400, &e.to_string()),
+            },
+            Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
+        },
         (Method::Post, "/api/verify") => {
             let body = read_json_body::<Value>(&mut req).unwrap_or_else(|_| json!({}));
             let stills = body.get("stills").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
@@ -5221,7 +6308,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.5.0 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.6.0 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
@@ -5400,6 +6487,80 @@ mod tests {
         assert!(!written.starts_with('\u{feff}'));
         let parsed: Value = serde_json::from_str(&written).unwrap();
         assert_eq!(parsed["scenes"][0]["type"], "single");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_decode_base64_utf8_korean_path_and_reject_corrupted_output_dir() {
+        let win_korean_path = "C:\\Users\\User\\Desktop\\유튜브 영상\\친구여행";
+        let b64 = BASE64_STD.encode(win_korean_path.as_bytes());
+        let decoded = decode_base64_utf8_path(b64.as_bytes()).unwrap();
+        assert_eq!(decoded, win_korean_path);
+
+        let corrupted_path = "C:\\Users\\User\\Desktop\\\u{FFFD}\u{FFFD} \u{FFFD}\u{FFFD}\u{FFFD}";
+        assert!(is_corrupted_path(corrupted_path));
+        let bad_b64 = BASE64_STD.encode(corrupted_path.as_bytes());
+        assert!(decode_base64_utf8_path(bad_b64.as_bytes()).is_none());
+
+        let tmp = std::env::temp_dir().join(format!("recap_corrupt_dir_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let mut s = StudioSettings::default();
+        s.output_dir = corrupted_path.to_string();
+        save_settings(&tmp, &s).unwrap();
+        let resolved = resolve_output_dir(&tmp);
+        assert_eq!(resolved, tmp.join("out"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_job_progress_parser_remotion_and_eta() {
+        let (p1, e1, d1) = parse_progress_from_log_line("Bundling 64%");
+        assert!((p1.unwrap() - 7.68).abs() < 0.1);
+        assert_eq!(e1, None);
+        assert!(d1.unwrap().contains("64%"));
+
+        let (p2, e2, d2) = parse_progress_from_log_line("Rendered 405/540, time remaining: 1m 15s");
+        assert!(p2.unwrap() > 70.0 && p2.unwrap() < 75.0);
+        assert_eq!(e2, Some(75));
+        assert!(d2.unwrap().contains("405 / 540"));
+
+        let (p3, e3, _) = parse_progress_from_log_line("Rendered 270/540, time remaining: 18s");
+        assert!((p3.unwrap() - 51.0).abs() < 0.1);
+        assert_eq!(e3, Some(18));
+
+        let (p4, _, _) = parse_progress_from_log_line("Encoded 270/540");
+        assert!(p4.unwrap() > 95.0 && p4.unwrap() < 97.0);
+    }
+
+    #[test]
+    fn test_generate_scene_layout_smart_aspect_and_recommendations() {
+        let tmp = std::env::temp_dir().join(format!("recap_ai_layout_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("video-engine/public/media")).unwrap();
+        fs::create_dir_all(tmp.join("work")).unwrap();
+
+        fs::write(tmp.join("video-engine/public/media/P01.jpg"), b"a").unwrap();
+        fs::write(tmp.join("video-engine/public/media/P02.jpg"), b"b").unwrap();
+        fs::write(tmp.join("video-engine/public/media/P03.jpg"), b"c").unwrap();
+        fs::write(
+            tmp.join("work/media_manifest.json"),
+            r#"{"items":[
+              {"publicSrc":"media/P01.jpg","kind":"image","originalFile":"01_beach_wide.jpg","aspectRatio":1.77,"brightness":0.7,"warmth":-0.2,"saturation":0.4,"focusX":0.5,"focusY":0.5},
+              {"publicSrc":"media/P02.jpg","kind":"image","originalFile":"02_vertical.jpg","aspectRatio":0.56,"brightness":0.6,"warmth":0.2,"saturation":0.4,"focusX":0.5,"focusY":0.4},
+              {"publicSrc":"media/P03.jpg","kind":"image","originalFile":"03_sunset.jpg","aspectRatio":1.33,"brightness":0.5,"warmth":0.4,"saturation":0.5,"focusX":0.5,"focusY":0.5}
+            ]}"#,
+        )
+        .unwrap();
+
+        let res = generate_scene_layout_smart(&tmp, "왼쪽에 큰 대표 사진 1장, 오른쪽에 폴라로이드 2장 배치해줘", "9:16");
+        assert_eq!(res["ok"], true);
+        let slots = res["customConfig"]["slots"].as_array().unwrap();
+        assert_eq!(slots.len(), 3);
+        assert_eq!(res["customConfig"]["frameStyle"], "polaroid");
+        let recs = res["recommendedPhotos"].as_array().unwrap();
+        assert_eq!(recs.len(), 3);
+        assert!(recs[0]["src"].as_str().unwrap().starts_with("media/"));
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

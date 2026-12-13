@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.5 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v2.6 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Gaegu:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Song+Myung&display=swap" />
   <link rel="stylesheet" href="/styles.css" />
@@ -18,7 +18,7 @@
           <div class="brand-meta">
             <div class="brand-title-row">
               <span class="brand-title">Recap Studio</span>
-              <span class="brand-ver">v2.5</span>
+              <span class="brand-ver">v2.6</span>
             </div>
             <span class="brand-path" id="workspacePath" title="작업 폴더 경로">로딩 중...</span>
           </div>
@@ -89,40 +89,6 @@
             <div class="form-group">
               <label for="briefSubTitle">한글 부제목</label>
               <input type="text" id="briefSubTitle" placeholder="우리가 함께 걸었던 여름의 기록" />
-            </div>
-
-            <div class="form-group">
-              <label>감성 색감 테마</label>
-              <div class="theme-grid" id="themePickerGrid">
-                <button type="button" class="theme-card" data-theme="blue-letter">
-                  <img src="/assets/theme_blue_letter.jpg" alt="Blue Letter" />
-                  <div class="theme-card-info">
-                    <span class="theme-name">Blue Letter</span>
-                    <span class="theme-desc">맑은 하늘 · 청량 편지</span>
-                  </div>
-                </button>
-                <button type="button" class="theme-card" data-theme="warm-retreat">
-                  <img src="/assets/theme_warm_retreat.jpg" alt="Warm Retreat" />
-                  <div class="theme-card-info">
-                    <span class="theme-name">Warm Retreat</span>
-                    <span class="theme-desc">교회 수련회 · 따뜻한 은혜</span>
-                  </div>
-                </button>
-                <button type="button" class="theme-card" data-theme="sunny-travel">
-                  <img src="/assets/theme_sunny_travel.jpg" alt="Sunny Travel" />
-                  <div class="theme-card-info">
-                    <span class="theme-name">Sunny Travel</span>
-                    <span class="theme-desc">여름 여행 · 에메랄드 바다</span>
-                  </div>
-                </button>
-                <button type="button" class="theme-card" data-theme="autumn-memory">
-                  <img src="/assets/theme_autumn_memory.jpg" alt="Autumn Memory" />
-                  <div class="theme-card-info">
-                    <span class="theme-name">Autumn Memory</span>
-                    <span class="theme-desc">가을 회상 · 노을 필름</span>
-                  </div>
-                </button>
-              </div>
             </div>
 
             <!-- Video Target Duration (Works even shorter than BGM) -->
@@ -490,14 +456,53 @@
           <div class="fast-verify-bar" id="fastVerifyResultBar" hidden></div>
 
           <!-- Single-Scene Visual Preview + Dedicated Property Inspector -->
+          <input type="file" id="sceneQuickAttachInput" accept="image/*,video/*" hidden />
           <div class="storyboard-editor-wrap" id="sbTimelineView">
-            <div class="visual-stage-col">
+            <div class="visual-stage-col" id="visualStageCol">
+              <div class="canvas-mode-bar" id="canvasModeBar">
+                <div class="canvas-tool-group">
+                  <button type="button" class="canvas-tool-btn active" id="btnToolMove" title="사진·자막·스티커를 직접 마우스로 이동 및 크기 조절">✋ 이동 · 편집</button>
+                  <button type="button" class="canvas-tool-btn" id="btnToolAiBbox" title="화면 위 원하는 위치에 마우스로 사각형 영역을 그려 나노 바나나 이미지를 바로 생성합니다">✨ AI 영역 생성</button>
+                </div>
+                <div class="canvas-view-meta">
+                  <span class="canvas-aspect-badge" id="canvasAspectBadge">16:9 가로</span>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnToggleStageZoom" title="세로(9:16)·정사각 화면을 세로로 길게 펼쳐서 정밀 편집합니다" hidden>🔍 세로 크게 보기</button>
+                </div>
+              </div>
+
               <div class="scene-canvas-box" id="sceneCanvasBox">
                 <div class="scene-canvas-viewport" id="sceneCanvasViewport">
-                  <div class="scene-frame-holder">
+                  <div class="scene-frame-holder" id="sceneFrameHolder">
                     <div class="scene-stage-1080" id="sceneStage1080">
                       <!-- Populated live at timeline dimensions scale by renderSceneCanvas() -->
                     </div>
+                  </div>
+                </div>
+
+                <!-- Live AI Bounding Box Drag Rectangle -->
+                <div class="canvas-bbox-rect" id="canvasBboxOverlay" hidden></div>
+
+                <!-- Floating AI Bounding Box Image Generator Popover -->
+                <div class="ai-bbox-popover" id="aiBboxPopover" hidden>
+                  <div class="inline-edit-head">
+                    <span>✨ 선택한 영역에 AI 이미지 생성</span>
+                    <span class="bbox-dims-badge" id="aiBboxDimsLabel">320 × 320</span>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btnCancelBbox">닫기</button>
+                  </div>
+                  <textarea id="aiBboxPrompt" rows="2" placeholder="예: 파스텔 수채화 비행기 스티커, 캘리그라피 손글씨 장식, 반짝이는 은혜 십자가 일러스트"></textarea>
+                  <div class="ai-bbox-controls">
+                    <select id="aiBboxModel" title="이미지 생성 모델 선택">
+                      <option value="gemini-nano-banana-3">나노 바나나 3 (표준)</option>
+                      <option value="gemini-neon-banana-3">네온 바나나 3 (고품질)</option>
+                      <option value="gpt-image-2.5-sunburst">GPT Image 2.5</option>
+                    </select>
+                    <label class="toggle-inline">
+                      <input type="checkbox" id="aiBboxTransparent" checked />
+                      <span>투명 배경</span>
+                    </label>
+                  </div>
+                  <div class="ai-bbox-actions">
+                    <button type="button" class="btn btn-primary btn-xs flex-1" id="btnRunBboxGenerate">✨ 이 영역에 생성 & 배치</button>
                   </div>
                 </div>
 
@@ -518,7 +523,7 @@
               </div>
 
               <div class="canvas-quickbar">
-                <span class="canvas-tip">화면의 사진·제목·자막을 마우스로 직접 드래그해 위치를 이동할 수 있고, 글자를 클릭하면 내용을 바로 수정할 수 있습니다.</span>
+                <span class="canvas-tip" id="canvasTipText">화면의 사진·제목·자막·스티커를 드래그해 이동하거나, '✨ AI 영역 생성'을 켜고 박스를 그려 이미지를 생성하세요.</span>
                 <div class="canvas-quick-btns">
                   <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditTitle">제목 편집</button>
                   <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditCaption">자막 편집</button>
@@ -698,21 +703,45 @@
           <div class="ready-pill" id="pillTimeline"><span class="dot"></span>영상 구성</div>
         </div>
 
-        <!-- Streaming Job Status & Console -->
-        <div class="console-header">
-          <div class="job-indicator">
-            <span class="job-dot idle" id="jobDot"></span>
-            <span id="jobLabel">준비 완료</span>
+        <!-- Friendly Visual Progress Card (Spinning Ring + Moving Wave Bar + ETA) -->
+        <div class="job-visual-card idle" id="jobVisualCard">
+          <div class="job-visual-top">
+            <div class="job-ring-wrap idle" id="jobSpinnerRing">
+              <div class="job-ring-track"></div>
+              <span class="job-dot idle" id="jobDot"></span>
+            </div>
+            <div class="job-visual-main">
+              <div class="job-visual-head" id="jobLabel">준비 완료</div>
+              <div class="job-visual-sub" id="jobSubDetail">왼쪽에서 사진·음악·요청사항을 확인하고 실행 버튼을 눌러주세요.</div>
+            </div>
+            <div class="job-visual-meta">
+              <span class="job-eta-badge" id="jobEtaPill">대기 중</span>
+              <span class="job-elapsed-mini" id="jobElapsed"></span>
+              <span class="job-pct-badge" id="jobPctPill">0%</span>
+            </div>
           </div>
-          <div class="console-tools">
-            <span class="elapsed-text" id="jobElapsed"></span>
-            <button class="btn btn-ghost btn-xs" id="btnClearLogs">화면 비우기</button>
+
+          <div class="job-progress-track" aria-hidden="true">
+            <div class="job-progress-fill" id="jobProgressFill" style="width:0%"></div>
           </div>
+
+          <div class="job-mini-steps" id="jobMiniSteps" hidden></div>
+          <div class="job-friendly-err" id="jobFriendlyError" hidden></div>
         </div>
 
-        <div class="console-log" id="consoleLog" aria-live="polite">
-          <div class="log-line info">Recap Studio v2.5 준비 완료! 왼쪽 기본 정보·사진·음악을 넣고 요청을 실행하면 AI 구성 · 장면 편집 반영 · 720p 미리보기까지 한 번에 완성됩니다.</div>
-        </div>
+        <!-- Collapsed Technical Log Drawer (Hidden by default for general users) -->
+        <details class="tech-log-drawer" id="techLogDetails">
+          <summary class="tech-log-summary">
+            <span class="tech-log-title">📋 세부 실행 기록 보기</span>
+            <span class="tech-log-summary-right">
+              <span class="tech-log-count" id="logCountBadge">1줄</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnClearLogs">지우기</button>
+            </span>
+          </summary>
+          <div class="console-log" id="consoleLog" aria-live="polite">
+            <div class="log-line info">Recap Studio v2.6 준비 완료! 왼쪽 기본 정보·사진·음악을 넣고 요청을 실행하면 AI 구성 · 장면 편집 반영 · 720p 미리보기까지 한 번에 완성됩니다.</div>
+          </div>
+        </details>
 
         <!-- Friendly Non-Technical Checkboxes + Composer -->
         <div class="composer-box">

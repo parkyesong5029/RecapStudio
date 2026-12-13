@@ -301,7 +301,189 @@
     pollTimer: null,
     targetDurationSec: null,
     activeProjectId: 'default',
+    canvasTool: 'move',
+    stageZoomTall: false,
+    bboxDraft: null,
+    selectedOverlayIdx: -1,
+    lastSlotRecommendations: [],
+    styleTransferBusy: false,
+    lastTimelineFriendlySummary: null,
+    lastJob: null,
+    totalLogLines: 1,
   };
+
+  let _clipPreviewAudioCtx = null;
+  let _clipPreviewVideoEl = null;
+
+  function stopClipAudioPreview() {
+    if (_clipPreviewVideoEl) {
+      try {
+        _clipPreviewVideoEl.pause();
+      } catch {}
+      _clipPreviewVideoEl = null;
+    }
+  }
+
+  function formatDurationKo(sec) {
+    const sTotal = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(sTotal / 60);
+    const s = sTotal % 60;
+    return m > 0 ? (s > 0 ? `${m}분 ${s}초` : `${m}분`) : `${s}초`;
+  }
+
+  function getAspectKoreanLabel(ar) {
+    if (ar === '9:16') return '9:16 세로(릴스·쇼츠)';
+    if (ar === '4:5') return '4:5 세로(인스타 피드)';
+    if (ar === '1:1') return '1:1 정사각';
+    return '16:9 가로(유튜브·PC)';
+  }
+
+  function formatFriendlyValidationText(res, tl) {
+    if (res && res.friendlySummary) return res.friendlySummary;
+    const scenes = Array.isArray(tl?.scenes) ? tl.scenes : [];
+    const totalSec = scenes.reduce((acc, sc) => acc + (Number(sc.durationSec) || 0), 0);
+    const fps = Number(tl?.fps || 30);
+    const ar = tl?.aspectRatio || state.aspectRatio || '16:9';
+    const orientLabel = ar === '9:16' || ar === '4:5' ? '세로형' : ar === '1:1' ? '정사각형' : '가로형';
+    if (res && res.valid === false) {
+      const raw = String(res.validationOutput || res.error || '').trim();
+      const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || '일부 장면의 사진·시간 설정을 확인해 주세요.';
+      return `⚠ 장면 구성을 점검해 주세요 (${scenes.length}개 장면) · ${firstLine.replace(/^\[ERROR\]\s*/i, '')}`;
+    }
+    const frames = Math.round(totalSec * fps);
+    return `✓ 영상 구성 준비 완료 · 총 ${scenes.length}개 장면 · ${formatDurationKo(totalSec)} (${ar} ${orientLabel}${frames ? ` · ${frames}프레임` : ''})`;
+  }
+
+  function formatFriendlyErrorLine(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return '';
+    if (t.includes('FFmpeg') || t.includes('ffmpeg')) return '영상 변환 도구(FFmpeg)가 설치되지 않았거나 찾을 수 없습니다. 설정 탭에서 자동 설치를 눌러보세요.';
+    if (t.includes('Chrome') || t.includes('browser') || t.includes('chromium')) return '영상 화면을 그리는 브라우저를 실행하지 못했습니다. 인터넷/필수 프로그램 설치 상태를 확인해 주세요.';
+    if (t.includes('timeline.json') || t.includes('not found')) return '아직 영상 장면 구성이 만들어지지 않았습니다. 먼저 AI 구성 버튼을 실행해 장면을 만들어 주세요.';
+    if (t.includes('401') || t.includes('로그인') || t.includes('credentials')) return '로그인 인증이나 API 키 확인이 필요합니다. 설정 탭에서 계정/API 키를 확인해 주세요.';
+    if (t.includes('ENOENT') || t.includes('No such file')) return '사용하려는 사진·음악 파일 중 일부를 찾을 수 없습니다. 미디어 목록을 새로고침해 주세요.';
+    return `일시적인 오류가 발생했어요: ${t.slice(0, 160)}`;
+  }
+
+  function renderJobProgressUI(job) {
+    if (!job) return;
+    state.lastJob = job;
+    const card = $('jobVisualCard');
+    const ring = $('jobSpinnerRing');
+    const dot = $('jobDot');
+    const head = $('jobLabel');
+    const sub = $('jobSubDetail');
+    const etaPill = $('jobEtaPill');
+    const elapsedEl = $('jobElapsed');
+    const pctPill = $('jobPctPill');
+    const fill = $('jobProgressFill');
+    const stepsEl = $('jobMiniSteps');
+    const errEl = $('jobFriendlyError');
+    if (!card || !head || !fill) return;
+
+    const status = job.status || 'idle';
+    const isRunning = status === 'running';
+    const isDone = status === 'succeeded' || status === 'done';
+    const isErr = status === 'failed' || status === 'error';
+    const isStopped = status === 'stopped';
+    const cls = isRunning ? 'running' : isDone ? 'done' : isErr ? 'err' : 'idle';
+    card.className = `job-visual-card ${cls}`;
+    if (ring) ring.className = `job-ring-wrap ${cls}`;
+    if (dot) dot.className = `job-dot ${cls}`;
+
+    const stepTotal = Number(job.stepTotal || 0);
+    const stepIndex = Number(job.stepIndex || 0);
+    const baseStepName = job.stepName || job.label || '준비 완료';
+    if (isRunning) {
+      head.textContent = stepTotal > 1 && stepIndex > 0
+        ? `[${stepIndex}/${stepTotal}단계] ${baseStepName}`
+        : baseStepName;
+    } else if (isDone) {
+      head.textContent = `✓ ${baseStepName.replace(/^✓\s*/, '')}`;
+    } else if (isErr) {
+      head.textContent = `⚠ ${job.label || '작업 중 문제가 발생했어요'}`;
+    } else if (isStopped) {
+      head.textContent = '⏹ 작업이 중지되었습니다';
+    } else {
+      head.textContent = '영상 만들 준비가 되었어요';
+    }
+
+    if (sub) {
+      if (isRunning) {
+        sub.textContent = job.subDetail || '잠시만 기다려 주세요. 진행 상황을 자동으로 업데이트하고 있습니다...';
+      } else if (isDone) {
+        sub.textContent = job.subDetail || '완료되었습니다! 가운데 미리보기나 장면 편집 탭에서 바로 확인해 보세요.';
+      } else if (isErr) {
+        sub.textContent = job.subDetail || '문제가 발생해 작업이 멈췄습니다. 아래 안내를 확인해 주세요.';
+      } else if (isStopped) {
+        sub.textContent = '사용자의 요청으로 작업이 중지되었습니다.';
+      } else {
+        sub.textContent = '왼쪽에서 사진·음악·요청사항을 확인하고 오른쪽 버튼을 누르면 자동으로 영상이 완성됩니다.';
+      }
+    }
+
+    const pct = Math.max(0, Math.min(100, Math.round(Number(job.progressPct ?? (isDone ? 100 : 0)))));
+    fill.style.width = `${pct}%`;
+    if (pctPill) pctPill.textContent = `${pct}%`;
+
+    if (etaPill) {
+      if (isRunning) {
+        if (job.etaSec != null && Number.isFinite(Number(job.etaSec))) {
+          const eta = Math.max(1, Math.round(Number(job.etaSec)));
+          etaPill.textContent = `약 ${formatDurationKo(eta)} 남음`;
+        } else {
+          etaPill.textContent = '진행 중';
+        }
+      } else if (isDone) {
+        etaPill.textContent = '완료됨';
+      } else if (isErr) {
+        etaPill.textContent = '확인 필요';
+      } else if (isStopped) {
+        etaPill.textContent = '중지됨';
+      } else {
+        etaPill.textContent = '대기 중';
+      }
+    }
+
+    if (elapsedEl) {
+      const sec = Math.max(0, Math.round(Number(job.elapsedMs || 0) / 1000));
+      elapsedEl.textContent = sec > 0 ? `경과 ${formatDurationKo(sec)}` : '';
+    }
+
+    if (stepsEl) {
+      const steps = Array.isArray(job.stepsList) ? job.stepsList : [];
+      if (steps.length > 0 && status !== 'idle') {
+        stepsEl.hidden = false;
+        stepsEl.innerHTML = steps
+          .map((st, idx) => {
+            let stCls = 'pending';
+            let icon = '○';
+            if (isDone || (stepIndex > 0 && idx + 1 < stepIndex)) {
+              stCls = 'done';
+              icon = '✓';
+            } else if (stepIndex > 0 && idx + 1 === stepIndex) {
+              stCls = isErr ? 'err' : isStopped ? 'pending' : 'active';
+              icon = isErr ? '!' : isStopped ? '⏹' : '●';
+            }
+            return `<span class="job-mini-step ${stCls}">${icon} ${escapeHtml(st)}</span>`;
+          })
+          .join('');
+      } else {
+        stepsEl.hidden = true;
+        stepsEl.innerHTML = '';
+      }
+    }
+
+    if (errEl) {
+      if (isErr) {
+        errEl.hidden = false;
+        errEl.textContent = formatFriendlyErrorLine(job.subDetail || job.label);
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = '';
+      }
+    }
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -362,6 +544,9 @@
     if (clean.startsWith('cutouts/')) {
       return `/api/file/cutouts/${encodeURIComponent(clean.slice('cutouts/'.length))}`;
     }
+    if (clean.startsWith('custom_assets/')) {
+      return `/api/file/custom-assets/${encodeURIComponent(clean.slice('custom_assets/'.length))}`;
+    }
     return `/api/file/public-media/${encodeURIComponent(clean)}`;
   }
 
@@ -374,13 +559,30 @@
   }
 
   function updateCanvasScale() {
+    const box = $('sceneCanvasBox');
     const vp = $('sceneCanvasViewport');
     const stage = $('sceneStage1080');
     if (!vp || !stage) return;
     const { w: tlW, h: tlH } = getTimelineDims();
-    const availW = Math.max(120, vp.clientWidth - 20);
-    const availH = Math.max(120, vp.clientHeight - 20);
-    const scale = Math.min(availW / tlW, availH / tlH);
+    const isPortrait = tlH > tlW;
+    const isSquare = tlW === tlH;
+    const ar = state.timeline?.aspectRatio || (tlH > tlW ? (tlW / tlH > 0.7 ? '4:5' : '9:16') : tlW === tlH ? '1:1' : '16:9');
+
+    if (box) {
+      box.classList.toggle('is-portrait', isPortrait);
+      box.classList.toggle('is-square', isSquare);
+      box.classList.toggle('zoom-tall', Boolean(state.stageZoomTall && (isPortrait || isSquare)));
+    }
+    if ($('canvasAspectBadge')) $('canvasAspectBadge').textContent = getAspectKoreanLabel(ar);
+    if ($('btnToggleStageZoom')) $('btnToggleStageZoom').hidden = !(isPortrait || isSquare);
+
+    const availW = Math.max(160, vp.clientWidth - 20);
+    const availH = Math.max(180, vp.clientHeight - 20);
+    let scale = Math.min(availW / tlW, availH / tlH);
+    if (state.stageZoomTall && (isPortrait || isSquare)) {
+      scale = Math.min(0.48, Math.max(scale, (availW * 0.72) / tlW));
+    }
+
     stage.style.width = `${tlW}px`;
     stage.style.height = `${tlH}px`;
     stage.style.setProperty('--canvas-scale', String(scale));
@@ -1397,6 +1599,10 @@
       if (!Array.isArray(scene.outroPhotos)) scene.outroPhotos = [];
       return scene.outroPhotos;
     }
+    if (scene.type === 'custom' && (Array.isArray(scene.customConfig?.slots) || Array.isArray(scene.photos))) {
+      if (!Array.isArray(scene.photos)) scene.photos = [];
+      return scene.photos;
+    }
     if (
       scene.type === 'postcard' ||
       scene.type === 'polaroid-stack' ||
@@ -1415,14 +1621,55 @@
       return scene.media || null;
     }
     if (scene.type === 'custom') {
+      if ((Array.isArray(scene.customConfig?.slots) && scene.customConfig.slots.length > 0) || (Array.isArray(scene.photos) && scene.photos.length > 0)) {
+        if (!Array.isArray(scene.photos)) scene.photos = [];
+        return scene.photos[idx] || scene.photos[0] || scene.media || null;
+      }
       if (scene.media) return scene.media;
-      if (Array.isArray(scene.photos) && scene.photos.length) return scene.photos[idx] || scene.photos[0];
       return null;
     }
     if (scene.type === 'split') return idx === 1 ? scene.rightMedia || null : scene.leftMedia || null;
     if (scene.type === 'cutout-hero') return scene.bgMedia || null;
     const arr = getScenePhotosArray(scene);
     return arr && arr[idx] ? arr[idx] : arr && arr[0] ? arr[0] : (scene.media || null);
+  }
+
+  function assignMediaToSceneSlot(scene, slotIdx, src, kind, fx, fy) {
+    if (!scene || !src) return;
+    const targetKind = kind || 'image';
+    if (scene.type === 'split') {
+      const key = slotIdx === 1 ? 'rightMedia' : 'leftMedia';
+      if (!scene[key]) scene[key] = { src, kind: targetKind, focusX: 0.5, focusY: 0.5 };
+      scene[key].src = src;
+      scene[key].kind = targetKind;
+      if (fx != null && Number.isFinite(fx)) scene[key].focusX = fx;
+      if (fy != null && Number.isFinite(fy)) scene[key].focusY = fy;
+      return;
+    }
+    if (scene.type === 'cutout-hero') {
+      if (!scene.bgMedia) scene.bgMedia = { src, kind: targetKind, focusX: 0.5, focusY: 0.5 };
+      scene.bgMedia.src = src;
+      scene.bgMedia.kind = targetKind;
+      if (fx != null && Number.isFinite(fx)) scene.bgMedia.focusX = fx;
+      if (fy != null && Number.isFinite(fy)) scene.bgMedia.focusY = fy;
+      return;
+    }
+    const arr = getScenePhotosArray(scene);
+    if (arr) {
+      while (arr.length <= slotIdx) {
+        arr.push({ src, kind: targetKind, focusX: 0.5, focusY: 0.5, kenBurns: 'none' });
+      }
+      arr[slotIdx].src = src;
+      arr[slotIdx].kind = targetKind;
+      if (fx != null && Number.isFinite(fx)) arr[slotIdx].focusX = fx;
+      if (fy != null && Number.isFinite(fy)) arr[slotIdx].focusY = fy;
+      return;
+    }
+    if (!scene.media) scene.media = { src, kind: targetKind, focusX: 0.5, focusY: 0.5 };
+    scene.media.src = src;
+    scene.media.kind = targetKind;
+    if (fx != null && Number.isFinite(fx)) scene.media.focusX = fx;
+    if (fy != null && Number.isFinite(fy)) scene.media.focusY = fy;
   }
 
   function renderMediaImgOrVidHtml(item, extraStyle = '', applyOffset = false) {
@@ -1829,28 +2076,83 @@
         </div>
       `;
     } else if (scene.type === 'custom') {
-      const heroMedia = scene.media || (Array.isArray(scene.photos) && scene.photos[0]) || null;
-      const assets = Array.isArray(scene.customAssets) ? scene.customAssets : [];
-      const assetsHtml = assets.length
-        ? `<div style="position:absolute;top:24px;right:24px;display:flex;gap:10px;z-index:26;pointer-events:none;">
-             ${assets
-               .slice(0, 3)
-               .map((a) => `<img src="${escapeHtml(mediaSrcToPreviewUrl(a))}" alt="" style="height:${isPortrait ? 92 : 112}px;width:auto;border-radius:10px;border:2px solid rgba(255,255,255,0.45);background:rgba(0,0,0,0.28);object-fit:contain;padding:4px;" />`)
-               .join('')}
-           </div>`
-        : '';
-      bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;overflow:hidden;">
-            ${heroMedia ? renderMediaImgOrVidHtml(heroMedia, '', true) : `<div style="width:100%;height:100%;background:radial-gradient(circle at 30% 25%, ${palette.primary}, ${palette.navy});"></div>`}
+      const cfg = scene.customConfig || {};
+      const slots = Array.isArray(cfg.slots) ? cfg.slots : [];
+      if (slots.length > 0) {
+        const bgMode = cfg.background || 'navy';
+        const bgStyle =
+          bgMode === 'cream'
+            ? `background:${palette.cream};`
+            : bgMode === 'dark-film'
+              ? 'background:#101217;'
+              : bgMode === 'gradient'
+                ? `background:linear-gradient(135deg, ${palette.navy}, ${palette.primary});`
+                : `background:${palette.navy};`;
+        const mediaPool = Array.isArray(scene.photos) && scene.photos.length ? scene.photos : scene.media ? [scene.media] : [];
+        const padBase = Math.round(Math.min(tlW, tlH) * 0.015);
+        const slotsHtml = slots
+          .map((sl, i) => {
+            const m = mediaPool[i] || null;
+            const ox = Number(m?.offsetX) || 0;
+            const oy = Number(m?.offsetY) || 0;
+            const sc = Number(m?.cardScale ?? 1) || 1;
+            const rot = Number(m?.rotationDeg ?? sl.rot ?? 0);
+            const baseLeft = Math.round((Number(sl.x || 0) / 100) * tlW);
+            const baseTop = Math.round((Number(sl.y || 0) / 100) * tlH);
+            const wPx = Math.round((Number(sl.w || 35) / 100) * tlW);
+            const hPx = Math.round((Number(sl.h || 35) / 100) * tlH);
+            const frameKind = sl.frame || cfg.frameStyle || 'card';
+            let outerStyle = `border-radius:18px;overflow:hidden;border:4px solid rgba(255,255,255,0.88);box-shadow:0 18px 44px rgba(0,0,0,0.38);`;
+            let innerRadius = 'border-radius:14px;';
+            if (frameKind === 'polaroid') {
+              outerStyle = `background:#FFFDF9;padding:${padBase}px ${padBase}px ${Math.round(padBase * 2.8)}px ${padBase}px;border-radius:10px;box-shadow:0 18px 42px rgba(0,0,0,0.34);display:flex;flex-direction:column;`;
+              innerRadius = 'border-radius:4px;flex:1;overflow:hidden;';
+            } else if (frameKind === 'film') {
+              outerStyle = `background:#141416;padding:${Math.round(padBase * 1.1)}px;border-radius:8px;border:3px solid rgba(255,255,255,0.22);box-shadow:0 18px 42px rgba(0,0,0,0.45);display:flex;`;
+              innerRadius = 'border-radius:4px;flex:1;overflow:hidden;';
+            } else if (frameKind === 'circle') {
+              outerStyle = `border-radius:50%;overflow:hidden;border:6px solid #fff;box-shadow:0 16px 38px rgba(0,0,0,0.35);`;
+              innerRadius = 'width:100%;height:100%;overflow:hidden;border-radius:50%;';
+            } else if (frameKind === 'clean') {
+              outerStyle = `border-radius:14px;overflow:hidden;box-shadow:0 14px 32px rgba(0,0,0,0.28);`;
+              innerRadius = 'width:100%;height:100%;overflow:hidden;border-radius:14px;';
+            }
+            return `
+              <div class="canvas-photo-slot ${state.selectedPhotoIdx === i ? 'active-photo' : ''}" data-photo-idx="${i}" data-drag-mode="card" data-base-left="${baseLeft}" data-base-top="${baseTop}" style="position:absolute;left:${baseLeft + ox}px;top:${baseTop + oy}px;width:${wPx}px;height:${hPx}px;transform:scale(${sc}) rotate(${rot}deg);transform-origin:center center;box-sizing:border-box;z-index:${10 + i};${outerStyle}">
+                <div style="width:100%;height:100%;${innerRadius}">${renderMediaImgOrVidHtml(m, '', false)}</div>
+              </div>
+            `;
+          })
+          .join('');
+        bodyHtml = `
+          <div style="position:relative;width:100%;height:100%;${bgStyle}overflow:hidden;">
+            ${slotsHtml}
           </div>
-          <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,24,0.16) 0%,rgba(8,12,24,0.52) 100%);pointer-events:none;"></div>
-          <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;pointer-events:none;">
-            ✨ AI 커스텀 TSX · ${escapeHtml(scene.customComponent || 'default')}
+        `;
+      } else {
+        const heroMedia = scene.media || (Array.isArray(scene.photos) && scene.photos[0]) || null;
+        const assets = Array.isArray(scene.customAssets) ? scene.customAssets : [];
+        const assetsHtml = assets.length
+          ? `<div style="position:absolute;top:24px;right:24px;display:flex;gap:10px;z-index:26;pointer-events:none;">
+               ${assets
+                 .slice(0, 3)
+                 .map((a) => `<img src="${escapeHtml(mediaSrcToPreviewUrl(a))}" alt="" style="height:${isPortrait ? 92 : 112}px;width:auto;border-radius:10px;border:2px solid rgba(255,255,255,0.45);background:rgba(0,0,0,0.28);object-fit:contain;padding:4px;" />`)
+                 .join('')}
+             </div>`
+          : '';
+        bodyHtml = `
+          <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
+            <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;overflow:hidden;">
+              ${heroMedia ? renderMediaImgOrVidHtml(heroMedia, '', true) : `<div style="width:100%;height:100%;background:radial-gradient(circle at 30% 25%, ${palette.primary}, ${palette.navy});"></div>`}
+            </div>
+            <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,24,0.16) 0%,rgba(8,12,24,0.52) 100%);pointer-events:none;"></div>
+            <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;pointer-events:none;">
+              ✨ AI 커스텀 TSX · ${escapeHtml(scene.customComponent || 'default')}
+            </div>
+            ${assetsHtml}
           </div>
-          ${assetsHtml}
-        </div>
-      `;
+        `;
+      }
     } else {
       const m = scene.media || (scene.photos && scene.photos[0]) || null;
       bodyHtml = `
@@ -1920,10 +2222,23 @@
       ? `<div class="canvas-clickable-text" data-edit-field="caption" data-draggable-text="caption" style="position:absolute;${capPosStyle}font-family:${capCss};font-size:${isPortrait ? 38 : 44}px;font-weight:600;z-index:38;max-width:${Math.round(tlW * 0.84)}px;white-space:pre-wrap;${capBg}">${escapeHtml(scene.caption.text)}</div>`
       : '';
 
+    const aiImageOverlaysHtml = (Array.isArray(scene.imageOverlays) ? scene.imageOverlays : [])
+      .map(
+        (ov, ovIdx) => `
+          <div class="canvas-ai-overlay ${state.selectedOverlayIdx === ovIdx ? 'selected' : ''}" data-ai-ov-idx="${ovIdx}" style="left:${Math.round(ov.x || 0)}px;top:${Math.round(ov.y || 0)}px;width:${Math.round(ov.width || 300)}px;height:${Math.round(ov.height || 300)}px;opacity:${ov.opacity ?? 1};">
+            <img src="${escapeHtml(mediaSrcToPreviewUrl(ov.src))}" alt="" draggable="false" />
+            <button type="button" class="ai-ov-del" data-ai-ov-del="${ovIdx}" title="스티커 삭제">×</button>
+            <div class="ai-ov-resize" data-ai-ov-resize="${ovIdx}" title="드래그해 크기 조절"></div>
+          </div>
+        `
+      )
+      .join('');
+
     stage.innerHTML = `
       <div style="position:relative;width:${tlW}px;height:${tlH}px;font-family:${titleCss};${outerPad}">
         <div style="position:relative;width:100%;height:100%;overflow:hidden;border-radius:${frameStyle === 'none' || frameStyle === 'cinema' ? '0' : '8px'};box-shadow:${frameStyle === 'none' ? 'none' : '0 14px 36px rgba(0,0,0,0.35)'};transform:${frameStyle === 'tilted-cream' ? 'rotate(-1.2deg)' : 'none'};">
           ${bodyHtml}
+          ${aiImageOverlaysHtml}
           ${titleHtml}
           ${captionHtml}
         </div>
@@ -2085,6 +2400,111 @@
         el.addEventListener('pointermove', onMove);
         el.addEventListener('pointerup', onEnd);
         el.addEventListener('pointercancel', onEnd);
+      });
+    });
+
+    // AI Image Overlay drag, corner resize, and delete handlers
+    stage.querySelectorAll('.canvas-ai-overlay').forEach((ovEl) => {
+      const ovIdx = Number(ovEl.dataset.aiOvIdx);
+      const ovObj = Array.isArray(scene.imageOverlays) ? scene.imageOverlays[ovIdx] : null;
+      if (!ovObj) return;
+
+      const delBtn = ovEl.querySelector('.ai-ov-del');
+      if (delBtn) {
+        delBtn.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        });
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          scene.imageOverlays.splice(ovIdx, 1);
+          state.selectedOverlayIdx = -1;
+          renderSceneCanvas();
+          renderSceneInspector();
+        });
+      }
+
+      const resizeEl = ovEl.querySelector('.ai-ov-resize');
+      if (resizeEl) {
+        resizeEl.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 || state.canvasTool === 'ai-bbox') return;
+          e.preventDefault();
+          e.stopPropagation();
+          state.selectedOverlayIdx = ovIdx;
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const origW = Number(ovObj.width) || 300;
+          const origH = Number(ovObj.height) || 300;
+
+          const onMove = (ev) => {
+            const sc = getLiveScale();
+            const nw = Math.max(80, Math.min(tlW, Math.round(origW + (ev.clientX - startX) / sc)));
+            const nh = Math.max(80, Math.min(tlH, Math.round(origH + (ev.clientY - startY) / sc)));
+            ovObj.width = nw;
+            ovObj.height = nh;
+            ovEl.style.width = `${nw}px`;
+            ovEl.style.height = `${nh}px`;
+            if (dragHud) {
+              dragHud.hidden = false;
+              dragHud.textContent = `AI 스티커 크기 · ${nw} × ${nh} px`;
+            }
+          };
+
+          const onEnd = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onEnd);
+            window.removeEventListener('pointercancel', onEnd);
+            if (dragHud) dragHud.hidden = true;
+            renderSceneInspector();
+          };
+
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onEnd);
+          window.addEventListener('pointercancel', onEnd);
+        });
+      }
+
+      ovEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || state.canvasTool === 'ai-bbox') return;
+        if (e.target.closest('.ai-ov-del') || e.target.closest('.ai-ov-resize')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        state.selectedOverlayIdx = ovIdx;
+        stage.querySelectorAll('.canvas-ai-overlay').forEach((node) => {
+          node.classList.toggle('selected', Number(node.dataset.aiOvIdx) === ovIdx);
+        });
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origX = Number(ovObj.x) || 0;
+        const origY = Number(ovObj.y) || 0;
+
+        const onMove = (ev) => {
+          const sc = getLiveScale();
+          const nx = Math.max(-200, Math.min(tlW - 40, Math.round(origX + (ev.clientX - startX) / sc)));
+          const ny = Math.max(-200, Math.min(tlH - 40, Math.round(origY + (ev.clientY - startY) / sc)));
+          ovObj.x = nx;
+          ovObj.y = ny;
+          ovEl.style.left = `${nx}px`;
+          ovEl.style.top = `${ny}px`;
+          if (dragHud) {
+            dragHud.hidden = false;
+            dragHud.textContent = `AI 스티커 위치 · X: ${nx}px, Y: ${ny}px`;
+          }
+        };
+
+        const onEnd = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onEnd);
+          window.removeEventListener('pointercancel', onEnd);
+          if (dragHud) dragHud.hidden = true;
+          renderSceneInspector();
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onEnd);
+        window.addEventListener('pointercancel', onEnd);
       });
     });
 
@@ -2254,17 +2674,20 @@
     }
 
     const scene = tl.scenes[state.selectedSceneIdx];
+    const customSlots = scene.type === 'custom' && Array.isArray(scene.customConfig?.slots) ? scene.customConfig.slots : null;
     const multiPhotos = getScenePhotosArray(scene);
     const activeItem = getActiveMediaItem(scene, state.selectedPhotoIdx);
-    const maxPhotosAllowed = scene.type === 'collage-grid' ? 4 : scene.type === 'film-strip' ? 2 : 3;
+    const maxPhotosAllowed = customSlots ? Math.max(4, customSlots.length) : scene.type === 'collage-grid' ? 4 : scene.type === 'film-strip' ? 2 : 3;
     const slotLabels =
-      scene.type === 'split'
-        ? ['왼쪽 사진', '오른쪽 사진']
-        : multiPhotos
-          ? multiPhotos.map((_, i) => `사진 ${i + 1}`)
-          : scene.type === 'cutout-hero'
-            ? ['배경 사진']
-            : ['메인 사진'];
+      customSlots && customSlots.length
+        ? customSlots.map((sl, i) => sl.role || `슬롯 ${i + 1}`)
+        : scene.type === 'split'
+          ? ['왼쪽 사진', '오른쪽 사진']
+          : multiPhotos
+            ? multiPhotos.map((_, i) => `사진 ${i + 1}`)
+            : scene.type === 'cutout-hero'
+              ? ['배경 사진']
+              : ['메인 사진'];
 
     const maxSlots = slotLabels.length;
     if (state.selectedPhotoIdx >= maxSlots) state.selectedPhotoIdx = 0;
@@ -2272,11 +2695,71 @@
     const overlays = Array.isArray(scene.overlays) ? scene.overlays : [];
     const hasOverlay = (t) => overlays.some((o) => o && o.type === t);
 
-    const mediaOptions = state.publicMedia
-      .map((m) => `<option value="${escapeHtml(m.src)}" data-kind="${m.kind}" ${activeItem?.src === m.src ? 'selected' : ''}>${escapeHtml(m.name)} (${m.kind === 'video' ? '영상' : '사진'})</option>`)
-      .join('');
+    const activeSrcMissingFromPool = activeItem?.src && !state.publicMedia.some((m) => m.src === activeItem.src);
+    const mediaOptions = [
+      ...(activeSrcMissingFromPool
+        ? [`<option value="${escapeHtml(activeItem.src)}" data-kind="${escapeHtml(activeItem.kind || 'image')}" selected>현재 적용됨 (${escapeHtml(String(activeItem.src).split('/').pop())})</option>`]
+        : []),
+      ...state.publicMedia.map(
+        (m) => `<option value="${escapeHtml(m.src)}" data-kind="${m.kind}" ${activeItem?.src === m.src ? 'selected' : ''}>${escapeHtml(m.name)} (${m.kind === 'video' ? '영상' : '사진'})</option>`
+      ),
+    ].join('');
 
     const showMetaBlock = ['film-strip', 'magazine-grid', 'kinetic-title', 'collage-grid', 'postcard', 'custom'].includes(scene.type);
+
+    const recsAll = Array.isArray(state.lastSlotRecommendations) ? state.lastSlotRecommendations : [];
+    const activeRecObj = recsAll.find((r) => Number(r.slotIndex) === state.selectedPhotoIdx) || recsAll[0];
+    const recChipsList = activeRecObj
+      ? [
+          { src: activeRecObj.src, kind: activeRecObj.kind || 'image', label: activeRecObj.label || activeRecObj.src, focusX: activeRecObj.focusX, focusY: activeRecObj.focusY, reason: activeRecObj.reason },
+          ...((Array.isArray(activeRecObj.candidates) ? activeRecObj.candidates : []).filter((c) => c.src !== activeRecObj.src)),
+        ]
+      : [];
+    const recChipsHtml = recChipsList.length
+      ? `
+        <div class="slot-rec-block">
+          <div class="slot-rec-header">✨ AI 추천 사진 (클릭하면 현재 슬롯에 적용)</div>
+          <div class="slot-rec-chips">
+            ${recChipsList
+              .slice(0, 5)
+              .map(
+                (c) => `
+              <button type="button" class="slot-rec-chip ${activeItem?.src === c.src ? 'active' : ''}" data-src="${escapeHtml(c.src)}" data-kind="${escapeHtml(c.kind || 'image')}" data-fx="${c.focusX ?? 0.5}" data-fy="${c.focusY ?? 0.5}" title="${escapeHtml(c.reason || c.label || c.src)}">
+                <img src="${escapeHtml(mediaSrcToPreviewUrl(c.src))}" alt="" class="slot-rec-thumb" />
+                <span class="slot-rec-label">${escapeHtml(c.label || String(c.src).split('/').pop())}</span>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+          ${activeRecObj.reason ? `<div class="muted-note" style="font-size:10.5px;">💡 ${escapeHtml(activeRecObj.reason)}</div>` : ''}
+        </div>
+      `
+      : '';
+
+    const activeVideoVol = activeItem
+      ? Number(activeItem.volume ?? (activeItem.duckBgm ? 1 : 0))
+      : 1;
+    const activeDuckLvl = activeItem && activeItem.bgmDuckLevel != null ? Number(activeItem.bgmDuckLevel) : 0.22;
+
+    const aiImageOverlays = Array.isArray(scene.imageOverlays) ? scene.imageOverlays : [];
+    const aiOverlaysHtml = aiImageOverlays.length
+      ? `
+        <div class="insp-section">
+          <div class="insp-title"><span>✨ 화면 위 AI 이미지 스티커 (${aiImageOverlays.length})</span></div>
+          ${aiImageOverlays
+            .map(
+              (ov, idx) => `
+            <div class="ov-list-row">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" title="${escapeHtml(ov.prompt || ov.src)}">#${idx + 1} ${escapeHtml(ov.prompt || String(ov.src).split('/').pop())} (${Math.round(ov.width || 0)}px)</span>
+              <button type="button" class="btn btn-ghost btn-xs btn-del-ai-overlay" data-ov-idx="${idx}">삭제</button>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      `
+      : '';
 
     insp.innerHTML = `
       <div class="insp-section">
@@ -2297,16 +2780,26 @@
             <option value="collage-grid" ${scene.type === 'collage-grid' ? 'selected' : ''}>벤토·테이프 콜라주 (1~4장)</option>
             <option value="cutout-hero" ${scene.type === 'cutout-hero' ? 'selected' : ''}>인물 누끼 주인공 강조</option>
             <option value="notebook-outro" ${scene.type === 'notebook-outro' ? 'selected' : ''}>엔딩 노트북 편지</option>
-            <option value="custom" ${scene.type === 'custom' ? 'selected' : ''}>AI 커스텀 씬 (레벨 3 TSX)</option>
+            <option value="custom" ${scene.type === 'custom' ? 'selected' : ''}>AI 맞춤 레이아웃 / 커스텀 씬</option>
           </select>
+        </div>
+
+        <div class="ai-layout-card">
+          <div style="font-size:11px;font-weight:700;color:var(--accent-amber);">✨ AI 프롬프트 장면 레이아웃</div>
+          <textarea id="inspAiLayoutPrompt" rows="2" placeholder="예: 왼쪽 큰 대표 사진 1장, 오른쪽 작은 폴라로이드 2장 배치">${escapeHtml(scene.customConfig?.layoutPrompt || '')}</textarea>
+          <div class="ai-layout-opts">
+            <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutAutoFill" checked /><span>어울리는 사진 자동 추천</span></label>
+            <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutUseAgent" /><span>AI 에이전트 심화</span></label>
+          </div>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnRunAiSceneLayout">✨ AI로 레이아웃 만들기</button>
         </div>
 
         ${
           scene.type === 'custom'
             ? `
-        <div class="form-group">
-          <label for="inspCustomComp">커스텀 TSX 컴포넌트 슬러그</label>
-          <input type="text" id="inspCustomComp" value="${escapeHtml(scene.customComponent || '')}" placeholder="예: sunset_postcard" />
+        <div class="form-group" style="margin-top:6px;">
+          <label for="inspCustomComp">커스텀 컴포넌트 슬러그 (기본: default)</label>
+          <input type="text" id="inspCustomComp" value="${escapeHtml(scene.customComponent || '')}" placeholder="default 또는 커스텀 슬러그" />
         </div>
         `
             : ''
@@ -2384,7 +2877,7 @@
         </div>
 
         ${
-          multiPhotos
+          multiPhotos && !customSlots
             ? `
           <div class="form-group">
             <label for="inspPhotoLayout">여러 장 배치 방식</label>
@@ -2398,7 +2891,7 @@
         }
 
         <div class="photo-slot-tabs">
-          ${slotLabels.map((lbl, idx) => `<button type="button" class="photo-slot-btn ${idx === state.selectedPhotoIdx ? 'active' : ''}" data-slot="${idx}">${lbl}</button>`).join('')}
+          ${slotLabels.map((lbl, idx) => `<button type="button" class="photo-slot-btn ${idx === state.selectedPhotoIdx ? 'active' : ''}" data-slot="${idx}">${escapeHtml(lbl)}</button>`).join('')}
         </div>
 
         <div class="form-group">
@@ -2408,10 +2901,16 @@
           </select>
         </div>
 
+        <div class="quick-attach-row">
+          <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnAttachSceneMedia">+ 내 PC에서 사진 바로 첨부</button>
+        </div>
+
+        ${recChipsHtml}
+
         ${
-          multiPhotos
+          multiPhotos && !customSlots
             ? `
-          <div class="toolbar-row">
+          <div class="toolbar-row" style="margin-top:6px;">
             <button type="button" class="btn btn-ghost btn-xs flex-1" id="btnAddSlotPhoto" ${multiPhotos.length >= maxPhotosAllowed ? 'disabled' : ''}>+ 사진 추가</button>
             <button type="button" class="btn btn-ghost btn-xs flex-1" id="btnRemSlotPhoto" ${multiPhotos.length <= 1 ? 'disabled' : ''}>- 현재 사진 빼기</button>
           </div>
@@ -2455,17 +2954,69 @@
           ${
             activeItem.kind === 'video'
               ? `
-            <label class="toggle-inline">
-              <input type="checkbox" id="inspDuckBgm" ${activeItem.duckBgm ? 'checked' : ''} />
-              <span>이 클립 현장음 살리고 배경음악 줄이기</span>
-            </label>
+            <div class="video-audio-box">
+              <div class="insp-slider-head">
+                <span style="font-weight:700;color:#a9c6ff;">🎬 영상 현장음 · 음량 조절</span>
+                <span class="insp-slider-val">${Math.round(activeVideoVol * 100)}%</span>
+              </div>
+              <input type="range" id="inspVideoVolume" min="0" max="3.5" step="0.05" value="${activeVideoVol}" />
+              <div class="vol-quick-row">
+                <button type="button" class="vol-chip ${activeVideoVol === 0 ? 'active' : ''}" data-vol="0">0% 음소거</button>
+                <button type="button" class="vol-chip ${Math.abs(activeVideoVol - 1) < 0.05 ? 'active' : ''}" data-vol="1">100%</button>
+                <button type="button" class="vol-chip ${Math.abs(activeVideoVol - 1.8) < 0.05 ? 'active' : ''}" data-vol="1.8">180%</button>
+                <button type="button" class="vol-chip ${Math.abs(activeVideoVol - 2.6) < 0.05 ? 'active' : ''}" data-vol="2.6">260%</button>
+                <button type="button" class="vol-chip ${Math.abs(activeVideoVol - 3.5) < 0.05 ? 'active' : ''}" data-vol="3.5">350%</button>
+              </div>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnPreviewClipAudio">🔊 증폭 음량 미리듣기</button>
+              <label class="toggle-inline">
+                <input type="checkbox" id="inspDuckBgm" ${activeItem.duckBgm ? 'checked' : ''} />
+                <span>영상 나올 때 배경음악 자동으로 줄이기</span>
+              </label>
+              ${
+                activeItem.duckBgm
+                  ? `
+                <div class="form-group">
+                  <label for="inspBgmDuckLevel">영상 재생 중 배경음악 크기</label>
+                  <select id="inspBgmDuckLevel">
+                    <option value="0" ${activeDuckLvl <= 0.02 ? 'selected' : ''}>0% (배경음악 완전 끄기)</option>
+                    <option value="0.1" ${activeDuckLvl > 0.02 && activeDuckLvl <= 0.15 ? 'selected' : ''}>10% (영상 목소리 우선)</option>
+                    <option value="0.22" ${activeDuckLvl > 0.15 && activeDuckLvl <= 0.35 ? 'selected' : ''}>22% (은은하게 · 추천)</option>
+                    <option value="0.45" ${activeDuckLvl > 0.35 && activeDuckLvl <= 0.7 ? 'selected' : ''}>45% (배경음악 절반)</option>
+                    <option value="1" ${activeDuckLvl > 0.7 ? 'selected' : ''}>100% (배경음악 그대로)</option>
+                  </select>
+                </div>
+              `
+                  : ''
+              }
+            </div>
           `
-              : ''
+              : `
+            <div class="style-transfer-box">
+              <div style="font-size:11px;font-weight:700;color:#a9c6ff;">🎨 나노 바나나 · AI 스타일 변환</div>
+              <div class="style-transfer-row">
+                <select id="inspStylePreset">
+                  <option value="Warm Studio Ghibli watercolor film aesthetic, preserve faces and composition">지브리 수채화 감성</option>
+                  <option value="Kodak Portra 400 analog 35mm vintage film photography, warm glow">35mm 아날로그 필름</option>
+                  <option value="Oil painting impressionist sunlit canvas brushwork aesthetic">따뜻한 유화 그림</option>
+                  <option value="3D stylized cute diorama illustration aesthetic">3D 애니메이션 감성</option>
+                  <option value="Classic high-contrast monochrome editorial portrait photography">흑백 클래식 화보</option>
+                  <option value="">직접 입력</option>
+                </select>
+              </div>
+              <input type="text" id="inspStylePrompt" placeholder="추가 스타일 요청 (선택사항)" />
+              <div class="toolbar-row">
+                <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnRunStyleTransfer">✨ 이 사진 AI 스타일 변환</button>
+                ${activeItem._origSrc ? `<button type="button" class="btn btn-ghost btn-xs" id="btnRevertStyleTransfer">↩ 원본 복구</button>` : ''}
+              </div>
+            </div>
+          `
           }
         `
             : ''
         }
       </div>
+
+      ${aiOverlaysHtml}
 
       ${
         scene.titleOverlay
@@ -2668,6 +3219,112 @@
       });
     });
 
+    if ($('btnAttachSceneMedia')) {
+      $('btnAttachSceneMedia').addEventListener('click', () => {
+        $('sceneQuickAttachInput')?.click();
+      });
+    }
+
+    insp.querySelectorAll('.slot-rec-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const src = chip.dataset.src;
+        const kind = chip.dataset.kind || 'image';
+        const fx = chip.dataset.fx != null ? Number(chip.dataset.fx) : undefined;
+        const fy = chip.dataset.fy != null ? Number(chip.dataset.fy) : undefined;
+        if (!src) return;
+        const slotIdx = Math.max(0, state.selectedPhotoIdx || 0);
+        if (typeof assignMediaToSceneSlot === 'function') {
+          assignMediaToSceneSlot(scene, slotIdx, src, kind, fx, fy);
+        } else {
+          const item = getActiveMediaItem(scene, slotIdx);
+          if (item) {
+            item.src = src;
+            item.kind = kind;
+            if (fx != null && Number.isFinite(fx)) item.focusX = fx;
+            if (fy != null && Number.isFinite(fy)) item.focusY = fy;
+          }
+        }
+        renderSceneCanvas();
+        renderSceneInspector();
+        toast(`슬롯 #${slotIdx + 1}에 추천 사진을 넣었습니다!`);
+      });
+    });
+
+    if ($('btnRunAiSceneLayout')) {
+      $('btnRunAiSceneLayout').addEventListener('click', async () => {
+        const prompt = ($('inspAiLayoutPrompt')?.value || '').trim();
+        if (!prompt) {
+          toast('원하는 화면 배치 설명(예: 왼쪽 큰 사진 1장, 오른쪽 폴라로이드 2장)을 적어주세요.', 'err');
+          $('inspAiLayoutPrompt')?.focus();
+          return;
+        }
+        const btn = $('btnRunAiSceneLayout');
+        const origTxt = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '✨ AI 배치 만드는 중...';
+        try {
+          const res = await apiJson('/api/scenes/ai-layout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt,
+              aspectRatio: state.timeline?.aspectRatio || state.aspectRatio || '16:9',
+              agentId: state.selectedAgentId,
+              autoApprove: $('chkAutoApprove')?.checked ?? true,
+              useAgent: $('chkAiLayoutUseAgent')?.checked ?? false,
+            }),
+          });
+          scene.type = 'custom';
+          scene.customConfig = { ...(res.customConfig || {}), layoutPrompt: prompt };
+          if (!scene.customComponent) scene.customComponent = 'default';
+          const slots = Array.isArray(scene.customConfig.slots) ? scene.customConfig.slots : [];
+          const recs = Array.isArray(res.recommendedPhotos) ? res.recommendedPhotos : [];
+          state.lastSlotRecommendations = recs;
+          if (!Array.isArray(scene.photos)) scene.photos = [];
+          const autoFill = $('chkAiLayoutAutoFill')?.checked ?? true;
+          const fallbackPool = state.publicMedia || [];
+          while (scene.photos.length < Math.max(1, slots.length)) {
+            const i = scene.photos.length;
+            const r = recs.find((x) => Number(x.slotIndex) === i) || recs[i];
+            const fb = fallbackPool[i % Math.max(1, fallbackPool.length)];
+            scene.photos.push({
+              src: (autoFill && r?.src) || fb?.src || 'media/P01.jpg',
+              kind: (autoFill && r?.kind) || fb?.kind || 'image',
+              focusX: Number(r?.focusX ?? 0.5),
+              focusY: Number(r?.focusY ?? 0.5),
+              kenBurns: 'none',
+            });
+          }
+          if (scene.photos.length > slots.length && slots.length > 0) {
+            scene.photos = scene.photos.slice(0, slots.length);
+          }
+          if (autoFill && recs.length) {
+            slots.forEach((_, i) => {
+              const r = recs.find((x) => Number(x.slotIndex) === i) || recs[i];
+              if (r?.src && scene.photos[i]) {
+                scene.photos[i].src = r.src;
+                scene.photos[i].kind = r.kind || 'image';
+                scene.photos[i].focusX = Number(r.focusX ?? 0.5);
+                scene.photos[i].focusY = Number(r.focusY ?? 0.5);
+                delete scene.photos[i].offsetX;
+                delete scene.photos[i].offsetY;
+              }
+            });
+          }
+          state.selectedPhotoIdx = 0;
+          renderSceneNavigator();
+          renderSceneCanvas();
+          renderSceneInspector();
+          toast(`✨ ${res.layoutName || '맞춤 레이아웃'} 적용 완료! 추천 사진 칩이나 직접 첨부로 사진을 바꿀 수 있어요.`);
+        } catch (e) {
+          toast(`AI 레이아웃 실패: ${e.message}`, 'err');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origTxt;
+        }
+      });
+    }
+
     if ($('inspMediaSelect')) {
       $('inspMediaSelect').addEventListener('change', (e) => {
         const opt = e.target.selectedOptions[0];
@@ -2680,6 +3337,7 @@
           item.kind = newKind;
         }
         renderSceneCanvas();
+        renderSceneInspector();
       });
     }
 
@@ -2718,7 +3376,7 @@
         cb(item, Number(el.value));
         const valSpan = el.parentElement?.querySelector('.insp-slider-val');
         if (valSpan) {
-          if (id === 'inspFocusX' || id === 'inspFocusY' || id === 'inspCardScale') {
+          if (id === 'inspFocusX' || id === 'inspFocusY' || id === 'inspCardScale' || id === 'inspVideoVolume') {
             valSpan.textContent = `${Math.round(Number(el.value) * 100)}%`;
           } else if (id === 'inspRotDeg') {
             valSpan.textContent = `${el.value}°`;
@@ -2726,7 +3384,7 @@
             valSpan.textContent = `${el.value}px`;
           }
         }
-        renderSceneCanvas();
+        if (id !== 'inspVideoVolume') renderSceneCanvas();
       });
     };
 
@@ -2737,15 +3395,183 @@
     bindSlider('inspCardScale', (item, v) => { item.cardScale = v; });
     bindSlider('inspRotDeg', (item, v) => { item.rotationDeg = v; });
 
+    if ($('inspVideoVolume')) {
+      $('inspVideoVolume').addEventListener('input', (e) => {
+        const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
+        if (!item) return;
+        const v = Number(e.target.value);
+        item.volume = v;
+        if (v > 0 && item.duckBgm === undefined) {
+          item.duckBgm = true;
+          if ($('inspDuckBgm')) $('inspDuckBgm').checked = true;
+        }
+        const valSpan = e.target.parentElement?.querySelector('.insp-slider-val');
+        if (valSpan) valSpan.textContent = `${Math.round(v * 100)}%`;
+        insp.querySelectorAll('.vol-chip').forEach((c) => {
+          c.classList.toggle('active', Math.abs(Number(c.dataset.vol) - v) < 0.05);
+        });
+      });
+    }
+
+    insp.querySelectorAll('.vol-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
+        if (!item) return;
+        const v = Number(btn.dataset.vol);
+        item.volume = v;
+        if (v > 0 && !item.duckBgm) {
+          item.duckBgm = true;
+        } else if (v === 0) {
+          item.duckBgm = false;
+        }
+        renderSceneInspector();
+      });
+    });
+
+    if ($('btnPreviewClipAudio')) {
+      $('btnPreviewClipAudio').addEventListener('click', () => {
+        const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
+        if (!item || item.kind !== 'video') return;
+        if (_clipPreviewVideoEl) {
+          stopClipAudioPreview();
+          $('btnPreviewClipAudio').textContent = '🔊 증폭 음량 미리듣기';
+          return;
+        }
+        try {
+          const url = mediaSrcToPreviewUrl(item.src);
+          const vol = Number(item.volume ?? (item.duckBgm ? 1 : 0));
+          const vid = document.createElement('video');
+          vid.src = url;
+          vid.crossOrigin = 'anonymous';
+          vid.currentTime = 0.2;
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) {
+            if (!_clipPreviewAudioCtx) _clipPreviewAudioCtx = new Ctx();
+            if (_clipPreviewAudioCtx.state === 'suspended') _clipPreviewAudioCtx.resume();
+            const srcNode = _clipPreviewAudioCtx.createMediaElementSource(vid);
+            const gainNode = _clipPreviewAudioCtx.createGain();
+            gainNode.gain.value = Math.max(0, Math.min(4, vol));
+            srcNode.connect(gainNode);
+            gainNode.connect(_clipPreviewAudioCtx.destination);
+          } else {
+            vid.volume = Math.min(1, vol);
+          }
+          _clipPreviewVideoEl = vid;
+          $('btnPreviewClipAudio').textContent = '⏹ 미리듣기 중지';
+          vid.onended = () => {
+            stopClipAudioPreview();
+            if ($('btnPreviewClipAudio')) $('btnPreviewClipAudio').textContent = '🔊 증폭 음량 미리듣기';
+          };
+          vid.play().catch((err) => {
+            stopClipAudioPreview();
+            toast(`오디오 미리듣기 실패: ${err.message}`, 'err');
+          });
+          setTimeout(() => {
+            if (_clipPreviewVideoEl === vid) {
+              stopClipAudioPreview();
+              if ($('btnPreviewClipAudio')) $('btnPreviewClipAudio').textContent = '🔊 증폭 음량 미리듣기';
+            }
+          }, 6000);
+        } catch (err) {
+          stopClipAudioPreview();
+          toast(`미리듣기 오류: ${err.message}`, 'err');
+        }
+      });
+    }
+
     if ($('inspDuckBgm')) {
       $('inspDuckBgm').addEventListener('change', (e) => {
         const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
         if (item) {
           item.duckBgm = e.target.checked;
-          if (e.target.checked && item.volume == null) item.volume = 0.75;
+          if (e.target.checked && (item.volume == null || Number(item.volume) === 0)) item.volume = 1.0;
+          if (e.target.checked && item.bgmDuckLevel == null) item.bgmDuckLevel = 0.22;
+          renderSceneInspector();
         }
       });
     }
+
+    if ($('inspBgmDuckLevel')) {
+      $('inspBgmDuckLevel').addEventListener('change', (e) => {
+        const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
+        if (item) item.bgmDuckLevel = Number(e.target.value);
+      });
+    }
+
+    if ($('btnRunStyleTransfer')) {
+      $('btnRunStyleTransfer').addEventListener('click', async () => {
+        const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
+        if (!item || item.kind !== 'image') {
+          toast('사진 슬롯을 먼저 선택해 주세요.', 'err');
+          return;
+        }
+        const preset = $('inspStylePreset')?.value || '';
+        const customPrompt = ($('inspStylePrompt')?.value || '').trim();
+        const combined = customPrompt ? (preset ? `${preset}, ${customPrompt}` : customPrompt) : preset;
+        if (!combined) {
+          toast('변환할 스타일이나 설명을 선택/입력해 주세요.', 'err');
+          return;
+        }
+        const btn = $('btnRunStyleTransfer');
+        const origTxt = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '🎨 변환 중...';
+        try {
+          const isOpenai = state.nbAuthMode === 'openai';
+          const model = isOpenai ? (state.selectedOpenaiModel || 'gpt-image-2.5-sunburst') : (state.selectedGeminiModel || 'gemini-nano-banana-3');
+          const res = await apiJson('/api/nanobanana/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: combined,
+              stylePreset: preset || undefined,
+              sourceImage: item.src,
+              model,
+              aspectRatio: state.timeline?.aspectRatio || state.aspectRatio || '16:9',
+              imageSize: '1K',
+              target: 'custom_assets',
+              authMode: state.nbAuthMode,
+              provider: isOpenai ? 'openai' : 'gemini',
+            }),
+          });
+          if (!item._origSrc) item._origSrc = item.src;
+          item.src = res.publicSrc;
+          renderSceneCanvas();
+          renderSceneInspector();
+          toast('🎨 AI 스타일 변환 완료! "원본 복구" 버튼으로 언제든 되돌릴 수 있어요.');
+        } catch (err) {
+          toast(`AI 스타일 변환 실패: ${err.message}`, 'err');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origTxt;
+        }
+      });
+    }
+
+    if ($('btnRevertStyleTransfer')) {
+      $('btnRevertStyleTransfer').addEventListener('click', () => {
+        const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
+        if (item && item._origSrc) {
+          item.src = item._origSrc;
+          delete item._origSrc;
+          renderSceneCanvas();
+          renderSceneInspector();
+          toast('원본 사진으로 복구했습니다.');
+        }
+      });
+    }
+
+    insp.querySelectorAll('.btn-del-ai-overlay').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ovIdx = Number(btn.dataset.ovIdx);
+        if (Array.isArray(scene.imageOverlays) && Number.isFinite(ovIdx)) {
+          scene.imageOverlays.splice(ovIdx, 1);
+          state.selectedOverlayIdx = -1;
+          renderSceneCanvas();
+          renderSceneInspector();
+        }
+      });
+    });
 
     const bindOverlayOffsetSlider = (id, getTarget, key) => {
       const el = $(id);
@@ -2952,9 +3778,15 @@
 
   function goToScene(idx) {
     if (!state.timeline?.scenes?.length) return;
+    stopClipAudioPreview();
     state.selectedSceneIdx = Math.max(0, Math.min(idx, state.timeline.scenes.length - 1));
     state.selectedPhotoIdx = 0;
-    $('inlineEditPopover').hidden = true;
+    state.selectedOverlayIdx = -1;
+    state.lastSlotRecommendations = [];
+    state.bboxDraft = null;
+    if ($('inlineEditPopover')) $('inlineEditPopover').hidden = true;
+    if ($('canvasBboxOverlay')) $('canvasBboxOverlay').hidden = true;
+    if ($('aiBboxPopover')) $('aiBboxPopover').hidden = true;
     renderSceneNavigator();
     renderSceneCanvas();
     renderSceneInspector();
@@ -2966,6 +3798,7 @@
       const banner = $('validationBanner');
       if (!res.exists || !res.timeline) {
         state.timeline = null;
+        state.lastTimelineFriendlySummary = null;
         renderSceneNavigator();
         renderSceneCanvas();
         renderSceneInspector();
@@ -2973,13 +3806,16 @@
         return;
       }
       state.timeline = res.timeline;
+      if (res.timeline.aspectRatio) syncAspectUi(res.timeline.aspectRatio);
+      state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, res.timeline);
       renderSceneNavigator();
       renderSceneCanvas();
       renderSceneInspector();
-      if (res.validationOutput) {
+      if (res.validationOutput || state.lastTimelineFriendlySummary) {
         banner.hidden = false;
         banner.className = `validation-banner ${res.valid ? 'ok' : 'err'}`;
-        banner.textContent = res.validationOutput.trim();
+        banner.textContent = formatFriendlyValidationText(res, res.timeline);
+        banner.title = res.validationOutput || '';
       }
     } catch (e) {
       console.error('loadTimeline err', e);
@@ -2997,11 +3833,13 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.timeline),
       });
+      state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, state.timeline);
       const banner = $('validationBanner');
       banner.hidden = false;
       banner.className = `validation-banner ${res.valid ? 'ok' : 'err'}`;
-      banner.textContent = res.validationOutput || (res.valid ? '검증 완료' : '오류 확인');
-      toast(res.valid ? '장면 구성 저장 & 검증 완료!' : '검증 오류가 있습니다.', res.valid ? 'ok' : 'err');
+      banner.textContent = formatFriendlyValidationText(res, state.timeline);
+      banner.title = res.validationOutput || '';
+      toast(res.valid ? '장면 구성이 저장되고 이상 없이 확인되었습니다!' : '확인할 항목이 있습니다. 안내 문구를 확인해 주세요.', res.valid ? 'ok' : 'err');
       loadStatus();
     } catch (e) {
       toast(`저장 실패: ${e.message}`, 'err');
@@ -3014,17 +3852,16 @@
     if (!bar || !btn) return;
     btn.disabled = true;
     const origText = btn.textContent;
-    btn.textContent = '검증 중...';
+    btn.textContent = '점검 중...';
     bar.hidden = false;
     bar.className = 'fast-verify-bar';
-    bar.innerHTML = '<div class="fast-verify-head">⚡ Rust 검증기 실행 중 (TSX 린트 · 증분 TSC · 번들 캐시 · 병렬 스틸 3장)...</div>';
+    bar.innerHTML = '<div class="fast-verify-head">⚡ 영상 제작에 문제가 없는지 화면 3곳을 미리 점검하고 있어요...</div>';
     try {
       const res = await apiJson('/api/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stills: 3, typecheck: true, autoQuarantine: true }),
       });
-      const cacheBadge = res.bundleCacheHit ? '번들 캐시 HIT' : '콜드 번들';
       const stillsHtml = (res.stills || [])
         .map((s) => {
           const fname = s.fileName || s.filename || 'still.png';
@@ -3033,25 +3870,23 @@
           return `
             <div class="fast-verify-still-card" data-url="${escapeHtml(url)}" data-name="${escapeHtml(fname)}">
               <img src="${escapeHtml(url)}" alt="${escapeHtml(fname)}" class="fast-verify-thumb" />
-              <div class="fast-verify-still-meta">${Number(s.sec || 0).toFixed(1)}s · Y${Math.round(s.meanLuma || 0)}</div>
+              <div class="fast-verify-still-meta">${formatDurationKo(Number(s.sec || 0))} 지점</div>
             </div>
           `;
         })
         .join('');
 
+      const totalSecTxt = ((res.totalMs ?? 0) / 1000).toFixed(1);
       bar.className = `fast-verify-bar ${res.ok ? 'ok' : 'err'}`;
       bar.innerHTML = `
         <div class="fast-verify-head">
-          <strong>${res.ok ? '✅ Rust 고속 검증 통과' : '⚠️ 검증 주의/오류 확인'} — ${escapeHtml(res.summaryText || '')}</strong>
+          <strong>${res.ok ? '✅ 영상 구성과 화면이 모두 정상이에요' : '⚠️ 일부 장면을 다시 확인해 주세요'} (${totalSecTxt}초 소요)</strong>
           <button type="button" class="btn btn-ghost btn-xs" id="btnCloseFastVerify">닫기</button>
         </div>
         <div class="fast-verify-meta">
-          <span class="fast-verify-pill">총 ${res.totalMs ?? 0}ms</span>
-          <span class="fast-verify-pill">린트 ${res.lintMs ?? 0}ms</span>
-          <span class="fast-verify-pill">TSC ${res.tscMs ?? 0}ms</span>
-          <span class="fast-verify-pill ${res.bundleCacheHit ? 'hit' : ''}">${cacheBadge} ${res.bundleMs ?? 0}ms</span>
-          <span class="fast-verify-pill">스틸 ${res.stillsMs ?? 0}ms</span>
-          <span class="fast-verify-pill">픽셀검사 ${res.inspectMs ?? 0}ms</span>
+          <span class="fast-verify-pill ${res.lintOk !== false ? 'hit' : ''}">스크립트 이상 없음</span>
+          <span class="fast-verify-pill ${res.tscOk !== false ? 'hit' : ''}">렌더 준비 완료</span>
+          <span class="fast-verify-pill">미리보기 스냅샷 ${(res.stills || []).length}장 확인</span>
         </div>
         ${stillsHtml ? `<div class="fast-verify-stills">${stillsHtml}</div>` : ''}
       `;
@@ -3061,15 +3896,40 @@
       bar.querySelectorAll('.fast-verify-still-card').forEach((card) => {
         card.addEventListener('click', () => openLightbox(card.dataset.name, card.dataset.url));
       });
-      toast(res.ok ? `고속 Rust 검증 완료 (${res.totalMs ?? 0}ms)` : '일부 검증 항목을 확인하세요.', res.ok ? 'ok' : 'err');
+      toast(res.ok ? `화면 3장 사전 점검 완료 (${totalSecTxt}초)` : '일부 점검 항목을 확인해 주세요.', res.ok ? 'ok' : 'err');
     } catch (e) {
       bar.className = 'fast-verify-bar err';
-      bar.innerHTML = `<div class="fast-verify-head"><strong>❌ Rust 검증 실패: ${escapeHtml(e.message)}</strong></div>`;
-      toast(`검증 실패: ${e.message}`, 'err');
+      bar.innerHTML = `<div class="fast-verify-head"><strong>❌ 사전 점검 실패: ${escapeHtml(formatFriendlyErrorLine(e.message) || e.message)}</strong></div>`;
+      toast(`점검 실패: ${e.message}`, 'err');
     } finally {
       btn.disabled = false;
       btn.textContent = origText;
     }
+  }
+
+  function setCanvasTool(tool) {
+    state.canvasTool = tool === 'ai-bbox' ? 'ai-bbox' : 'move';
+    if ($('btnToolMove')) $('btnToolMove').classList.toggle('active', state.canvasTool === 'move');
+    if ($('btnToolAiBbox')) $('btnToolAiBbox').classList.toggle('active', state.canvasTool === 'ai-bbox');
+    if ($('sceneStage1080')) {
+      $('sceneStage1080').classList.toggle('tool-ai-bbox', state.canvasTool === 'ai-bbox');
+    }
+    if (state.canvasTool === 'move') {
+      if ($('canvasBboxOverlay')) $('canvasBboxOverlay').hidden = true;
+      if ($('aiBboxPopover')) $('aiBboxPopover').hidden = true;
+      state.bboxDraft = null;
+    } else {
+      toast('화면 위에서 마우스를 드래그해 이미지를 넣을 영역(네모)을 그려주세요.');
+    }
+  }
+
+  function closestGeneratedAspect(w, h) {
+    const r = w / Math.max(1, h);
+    if (r >= 1.45) return '16:9';
+    if (r >= 1.15) return '4:3';
+    if (r <= 0.68) return '9:16';
+    if (r <= 0.88) return '3:4';
+    return '1:1';
   }
 
   function initStoryboardControls() {
@@ -3088,6 +3948,231 @@
         if (Number.isFinite(num) && num >= 1) goToScene(num - 1);
       }
     });
+
+    if ($('btnToolMove')) $('btnToolMove').addEventListener('click', () => setCanvasTool('move'));
+    if ($('btnToolAiBbox')) $('btnToolAiBbox').addEventListener('click', () => setCanvasTool('ai-bbox'));
+
+    if ($('btnToggleStageZoom')) {
+      $('btnToggleStageZoom').addEventListener('click', () => {
+        state.stageZoomTall = !state.stageZoomTall;
+        $('btnToggleStageZoom').textContent = state.stageZoomTall ? '🔍 화면에 딱 맞추기' : '🔍 세로 크게 보기';
+        updateCanvasScale();
+      });
+    }
+
+    // AI Bounding-Box Drag Handler inside Stage Canvas Box
+    const canvasBox = $('sceneCanvasBox');
+    let bboxDrag = null;
+    if (canvasBox) {
+      canvasBox.addEventListener('pointerdown', (e) => {
+        if (state.canvasTool !== 'ai-bbox') return;
+        if (e.target.closest('.ai-bbox-popover') || e.target.closest('.inline-edit-popover')) return;
+        const stage = $('sceneStage1080');
+        const tl = state.timeline;
+        if (!stage || !tl?.scenes?.[state.selectedSceneIdx]) return;
+
+        const stageRect = stage.getBoundingClientRect();
+        const boxRect = canvasBox.getBoundingClientRect();
+        if (e.clientX < stageRect.left || e.clientX > stageRect.right || e.clientY < stageRect.top || e.clientY > stageRect.bottom) {
+          return;
+        }
+        e.preventDefault();
+        const scale = parseFloat(stage.style.getPropertyValue('--canvas-scale')) || (stageRect.width / (tl.width || 1920));
+        bboxDrag = {
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          stageRect,
+          boxRect,
+          scale,
+          tlW: tl.width || 1920,
+          tlH: tl.height || 1080,
+        };
+        if ($('aiBboxPopover')) $('aiBboxPopover').hidden = true;
+        const ov = $('canvasBboxOverlay');
+        if (ov) {
+          ov.hidden = false;
+          ov.style.left = `${e.clientX - boxRect.left}px`;
+          ov.style.top = `${e.clientY - boxRect.top}px`;
+          ov.style.width = '4px';
+          ov.style.height = '4px';
+        }
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!bboxDrag) return;
+        const { startClientX, startClientY, stageRect, boxRect, scale } = bboxDrag;
+        const curX = Math.max(stageRect.left, Math.min(stageRect.right, e.clientX));
+        const curY = Math.max(stageRect.top, Math.min(stageRect.bottom, e.clientY));
+        const leftClient = Math.min(startClientX, curX);
+        const topClient = Math.min(startClientY, curY);
+        const wClient = Math.max(4, Math.abs(curX - startClientX));
+        const hClient = Math.max(4, Math.abs(curY - startClientY));
+
+        const ov = $('canvasBboxOverlay');
+        if (ov) {
+          ov.style.left = `${leftClient - boxRect.left}px`;
+          ov.style.top = `${topClient - boxRect.top}px`;
+          ov.style.width = `${wClient}px`;
+          ov.style.height = `${hClient}px`;
+        }
+        const hud = $('canvasDragHud');
+        if (hud) {
+          hud.hidden = false;
+          hud.textContent = `AI 생성 영역: ${Math.round(wClient / scale)} × ${Math.round(hClient / scale)} px`;
+        }
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (!bboxDrag) return;
+        const { startClientX, startClientY, stageRect, boxRect, scale, tlW, tlH } = bboxDrag;
+        bboxDrag = null;
+        if ($('canvasDragHud')) $('canvasDragHud').hidden = true;
+
+        const curX = Math.max(stageRect.left, Math.min(stageRect.right, e.clientX));
+        const curY = Math.max(stageRect.top, Math.min(stageRect.bottom, e.clientY));
+        let stX = Math.round((Math.min(startClientX, curX) - stageRect.left) / scale);
+        let stY = Math.round((Math.min(startClientY, curY) - stageRect.top) / scale);
+        let stW = Math.round(Math.abs(curX - startClientX) / scale);
+        let stH = Math.round(Math.abs(curY - startClientY) / scale);
+
+        if (stW < 60 || stH < 60) {
+          const defSize = Math.round(Math.min(tlW, tlH) * 0.32);
+          stW = defSize;
+          stH = defSize;
+          stX = Math.max(20, Math.min(tlW - stW - 20, Math.round((curX - stageRect.left) / scale - stW / 2)));
+          stY = Math.max(20, Math.min(tlH - stH - 20, Math.round((curY - stageRect.top) / scale - stH / 2)));
+          const ov = $('canvasBboxOverlay');
+          if (ov) {
+            ov.style.left = `${stageRect.left - boxRect.left + stX * scale}px`;
+            ov.style.top = `${stageRect.top - boxRect.top + stY * scale}px`;
+            ov.style.width = `${stW * scale}px`;
+            ov.style.height = `${stH * scale}px`;
+          }
+        }
+
+        stX = Math.max(0, Math.min(tlW - 40, stX));
+        stY = Math.max(0, Math.min(tlH - 40, stY));
+        stW = Math.max(80, Math.min(tlW - stX, stW));
+        stH = Math.max(80, Math.min(tlH - stY, stH));
+        state.bboxDraft = { x: stX, y: stY, width: stW, height: stH };
+
+        if ($('aiBboxDimsLabel')) $('aiBboxDimsLabel').textContent = `${stW} × ${stH} px`;
+        if ($('aiBboxModel')) {
+          $('aiBboxModel').value = state.nbAuthMode === 'openai'
+            ? (state.selectedOpenaiModel || 'gpt-image-2.5-sunburst')
+            : (state.selectedGeminiModel || 'gemini-nano-banana-3');
+        }
+        if ($('aiBboxPopover')) $('aiBboxPopover').hidden = false;
+        $('aiBboxPrompt')?.focus();
+      });
+    }
+
+    if ($('btnCancelBbox')) {
+      $('btnCancelBbox').addEventListener('click', () => {
+        if ($('canvasBboxOverlay')) $('canvasBboxOverlay').hidden = true;
+        if ($('aiBboxPopover')) $('aiBboxPopover').hidden = true;
+        state.bboxDraft = null;
+      });
+    }
+
+    if ($('btnRunBboxGenerate')) {
+      $('btnRunBboxGenerate').addEventListener('click', async () => {
+        const scene = state.timeline?.scenes?.[state.selectedSceneIdx];
+        if (!scene || !state.bboxDraft) {
+          toast('먼저 화면에 이미지를 생성할 영역을 드래그해 주세요.', 'err');
+          return;
+        }
+        const prompt = ($('aiBboxPrompt')?.value || '').trim();
+        if (!prompt) {
+          toast('생성할 이미지 내용(프롬프트)을 입력해 주세요.', 'err');
+          $('aiBboxPrompt')?.focus();
+          return;
+        }
+        const btn = $('btnRunBboxGenerate');
+        const origTxt = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '✨ 이미지 생성 중...';
+        try {
+          const model = $('aiBboxModel')?.value || state.selectedGeminiModel || 'gemini-nano-banana-3';
+          const isOpenai = model.startsWith('gpt-') || state.nbAuthMode === 'openai';
+          const transparent = $('aiBboxTransparent')?.checked ?? true;
+          const ar = closestGeneratedAspect(state.bboxDraft.width, state.bboxDraft.height);
+          const res = await apiJson('/api/nanobanana/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt,
+              model,
+              aspectRatio: ar,
+              imageSize: '1K',
+              transparent,
+              target: 'custom_assets',
+              authMode: isOpenai ? 'openai' : state.nbAuthMode,
+              provider: isOpenai ? 'openai' : 'gemini',
+            }),
+          });
+          if (!Array.isArray(scene.imageOverlays)) scene.imageOverlays = [];
+          scene.imageOverlays.push({
+            id: `ov_${Date.now()}_${scene.imageOverlays.length + 1}`,
+            src: res.publicSrc,
+            x: state.bboxDraft.x,
+            y: state.bboxDraft.y,
+            width: state.bboxDraft.width,
+            height: state.bboxDraft.height,
+            fit: 'contain',
+            opacity: 1,
+            prompt,
+          });
+          state.selectedOverlayIdx = scene.imageOverlays.length - 1;
+          setCanvasTool('move');
+          renderSceneCanvas();
+          renderSceneInspector();
+          toast('✨ AI 이미지가 선택한 영역에 바로 배치되었습니다!');
+        } catch (e) {
+          toast(`AI 영역 이미지 생성 실패: ${e.message}`, 'err');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origTxt;
+        }
+      });
+    }
+
+    if ($('sceneQuickAttachInput')) {
+      $('sceneQuickAttachInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const res = await fetch('/api/upload/scene-media', {
+            method: 'POST',
+            headers: { 'X-Filename': encodeURIComponent(file.name) },
+            body: file,
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          await loadPublicMedia();
+          const scene = state.timeline?.scenes?.[state.selectedSceneIdx];
+          if (scene) {
+            const slotIdx = Math.max(0, state.selectedPhotoIdx || 0);
+            if (typeof assignMediaToSceneSlot === 'function') {
+              assignMediaToSceneSlot(scene, slotIdx, data.src, data.kind);
+            } else {
+              const arr = getScenePhotosArray(scene);
+              if (arr[slotIdx]) {
+                arr[slotIdx].src = data.src;
+                arr[slotIdx].kind = data.kind;
+              }
+            }
+            renderSceneCanvas();
+            renderSceneInspector();
+            toast(`사진 첨부 완료: ${data.name}`);
+          }
+        } catch (err) {
+          toast(`사진 첨부 실패: ${err.message}`, 'err');
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
 
     $('btnFitDuration').addEventListener('click', () => {
       const tl = state.timeline;
@@ -3464,12 +4549,15 @@
 
   function appendLogLine(lineObj) {
     const logEl = $('consoleLog');
+    if (!logEl) return;
     const nearBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 60;
     const div = document.createElement('div');
     div.className = `log-line ${lineObj.level || ''}`;
     div.textContent = lineObj.text;
     logEl.appendChild(div);
     while (logEl.children.length > 600) logEl.removeChild(logEl.firstChild);
+    state.totalLogLines = logEl.children.length;
+    if ($('logCountBadge')) $('logCountBadge').textContent = `${state.totalLogLines}줄`;
     if (nearBottom) logEl.scrollTop = logEl.scrollHeight;
   }
 
@@ -3483,16 +4571,12 @@
       const job = res.job;
       if (job) {
         state.isJobRunning = job.status === 'running';
-        $('jobLabel').textContent = job.label || job.status;
-        $('jobDot').className = `job-dot ${job.status || 'idle'}`;
+        renderJobProgressUI(job);
         $('btnStopJob').disabled = !state.isJobRunning;
         $('btnRunAgent').disabled = state.isJobRunning;
-        $('jobElapsed').textContent = job.elapsedMs != null ? `${(job.elapsedMs / 1000).toFixed(1)}초` : '';
       } else {
         state.isJobRunning = false;
-        $('jobDot').className = 'job-dot idle';
-        $('jobLabel').textContent = '준비 완료';
-        $('jobElapsed').textContent = '';
+        renderJobProgressUI({ status: 'idle', progressPct: 0 });
         $('btnStopJob').disabled = true;
         $('btnRunAgent').disabled = false;
       }
@@ -3507,7 +4591,7 @@
               : `완료: ${job.label}`
           );
         } else if (job?.status === 'failed') {
-          toast(`작업 중단됨 (상세 로그 확인)`, 'err');
+          toast(`작업이 중단되었어요. 위 안내 메시지를 확인해 주세요.`, 'err');
         }
       }
     } catch {
@@ -3542,8 +4626,16 @@
       state.isJobRunning = true;
       $('btnStopJob').disabled = false;
       $('btnRunAgent').disabled = true;
-      $('jobDot').className = 'job-dot running';
-      $('jobLabel').textContent = res.label || '진행 중';
+      renderJobProgressUI({
+        status: 'running',
+        label: res.label || '진행 중',
+        stepName: res.label || '작업을 시작하고 있어요...',
+        stepIndex: 1,
+        stepTotal: 1,
+        progressPct: 4,
+        subDetail: '작업을 준비하고 있습니다. 잠시만 기다려 주세요...',
+        elapsedMs: 0,
+      });
       toast(`시작: ${res.label}`);
       clearTimeout(state.pollTimer);
       pollLogs();
@@ -3590,8 +4682,12 @@
     $('btnOpenOutFolder').addEventListener('click', () => openTarget('out'));
     $('btnOpenTerminal').addEventListener('click', () => openTarget('terminal'));
 
-    $('btnClearLogs').addEventListener('click', () => {
-      $('consoleLog').innerHTML = '';
+    $('btnClearLogs').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if ($('consoleLog')) $('consoleLog').innerHTML = '';
+      state.totalLogLines = 0;
+      if ($('logCountBadge')) $('logCountBadge').textContent = '0줄';
     });
 
     document.querySelectorAll('[data-quick]').forEach((btn) => {

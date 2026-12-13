@@ -92,7 +92,8 @@ export const MediaItemSchema = z.object({
   src: z.string().min(1),
   kind: z.enum(['image', 'video']),
   startFromSec: z.number().min(0).optional(),
-  volume: z.number().min(0).max(1).optional(),
+  volume: z.number().min(0).max(4).optional(),
+  bgmDuckLevel: z.number().min(0).max(1).optional(),
   duckBgm: z.boolean().optional(),
   focusX: z.number().min(0).max(1).optional(),
   focusY: z.number().min(0).max(1).optional(),
@@ -106,6 +107,23 @@ export const MediaItemSchema = z.object({
 });
 
 export type MediaItem = z.infer<typeof MediaItemSchema>;
+
+export const ImageOverlaySchema = z.object({
+  id: z.string().min(1),
+  src: z.string().min(1),
+  x: z.number().min(-400).max(3840),
+  y: z.number().min(-400).max(2160),
+  width: z.number().min(20).max(3840),
+  height: z.number().min(20).max(2160),
+  rotationDeg: z.number().min(-45).max(45).optional(),
+  opacity: z.number().min(0.05).max(1).optional(),
+  fit: z.enum(['contain', 'cover']).default('contain').optional(),
+  borderRadius: z.number().min(0).max(200).optional(),
+  shadow: z.boolean().optional(),
+  prompt: z.string().optional(),
+});
+
+export type ImageOverlayConfig = z.infer<typeof ImageOverlaySchema>;
 
 export const CaptionSchema = z.object({
   text: z.string().min(1),
@@ -193,6 +211,7 @@ export const SceneSchema = z.object({
   caption: CaptionSchema.optional(),
   titleOverlay: TitleOverlaySchema.optional(),
   overlays: z.array(OverlaySchema).optional(),
+  imageOverlays: z.array(ImageOverlaySchema).optional(),
 
   // 'single'
   media: MediaItemSchema.optional(),

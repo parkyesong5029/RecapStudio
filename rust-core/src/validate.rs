@@ -11,6 +11,15 @@ use serde::Deserialize;
 pub struct MediaRef {
     pub src: String,
     pub kind: String,
+    pub volume: Option<f64>,
+    pub bgm_duck_level: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageOverlayRef {
+    pub id: String,
+    pub src: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -41,6 +50,7 @@ pub struct SceneValidation {
     pub bg_media: Option<MediaRef>,
     pub custom_component: Option<String>,
     pub custom_assets: Option<Vec<String>>,
+    pub image_overlays: Option<Vec<ImageOverlayRef>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -248,6 +258,16 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
             if m.kind != "image" && m.kind != "video" {
                 bail!("Scene '{}' {}.kind must be 'image' or 'video'", s.id, field);
             }
+            if let Some(v) = m.volume {
+                if !v.is_finite() || !(0.0..=4.0).contains(&v) {
+                    bail!("Scene '{}' {}.volume ({}) must be within [0, 4]", s.id, field, v);
+                }
+            }
+            if let Some(dl) = m.bgm_duck_level {
+                if !dl.is_finite() || !(0.0..=1.0).contains(&dl) {
+                    bail!("Scene '{}' {}.bgmDuckLevel ({}) must be within [0, 1]", s.id, field, dl);
+                }
+            }
             check_asset(&m.src, &format!("{}.{}", s.id, field))
         };
 
@@ -279,6 +299,14 @@ pub fn validate_report(root: &Path, timeline_path: &Path) -> Result<(TimelineSum
         if let Some(assets) = &s.custom_assets {
             for (i, a) in assets.iter().enumerate() {
                 check_asset(a, &format!("{}.customAssets[{}]", s.id, i))?;
+            }
+        }
+        if let Some(ov_list) = &s.image_overlays {
+            for (i, ov) in ov_list.iter().enumerate() {
+                if ov.id.trim().is_empty() {
+                    bail!("Scene '{}' imageOverlays[{}] id must not be empty", s.id, i);
+                }
+                check_asset(&ov.src, &format!("{}.imageOverlays[{}].src", s.id, i))?;
             }
         }
     }
@@ -364,6 +392,59 @@ mod tests {
           ]
         }"#;
         fs::write(&tl_path, traversal_tl).unwrap();
+        assert!(validate_report(&tmp, &tl_path).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_validate_audio_boost_and_image_overlays() {
+        let tmp = std::env::temp_dir().join(format!("recap_val_v26_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("video-engine/public/media")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/bgm")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/custom_assets")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/src/data")).unwrap();
+
+        fs::write(tmp.join("video-engine/public/media/clip.mp4"), b"mp4").unwrap();
+        fs::write(tmp.join("video-engine/public/bgm/bgm.wav"), b"wav").unwrap();
+        fs::write(tmp.join("video-engine/public/custom_assets/sticker.png"), b"png").unwrap();
+
+        let tl_ok = r#"{
+          "theme": "warm-retreat",
+          "fps": 30,
+          "width": 1080,
+          "height": 1920,
+          "bgm": { "src": "bgm/bgm.wav" },
+          "scenes": [
+            {
+              "id": "s1",
+              "durationSec": 4.0,
+              "type": "single",
+              "media": { "src": "media/clip.mp4", "kind": "video", "volume": 2.5, "bgmDuckLevel": 0.1, "duckBgm": true },
+              "imageOverlays": [
+                { "id": "ov1", "src": "custom_assets/sticker.png", "x": 100, "y": 200, "width": 320, "height": 320 }
+              ]
+            }
+          ]
+        }"#;
+        let tl_path = tmp.join("video-engine/src/data/timeline.json");
+        fs::write(&tl_path, tl_ok).unwrap();
+        assert!(validate_report(&tmp, &tl_path).is_ok());
+
+        let tl_bad_vol = r#"{
+          "theme": "warm-retreat",
+          "bgm": { "src": "bgm/bgm.wav" },
+          "scenes": [
+            {
+              "id": "s1",
+              "durationSec": 4.0,
+              "type": "single",
+              "media": { "src": "media/clip.mp4", "kind": "video", "volume": 5.5 }
+            }
+          ]
+        }"#;
+        fs::write(&tl_path, tl_bad_vol).unwrap();
         assert!(validate_report(&tmp, &tl_path).is_err());
 
         let _ = fs::remove_dir_all(&tmp);

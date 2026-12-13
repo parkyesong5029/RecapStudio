@@ -37,6 +37,18 @@ class CustomSceneErrorBoundary extends React.Component<
   }
 }
 
+interface CustomSlotDef {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot?: number;
+  radius?: number;
+  frame?: 'polaroid' | 'card' | 'film' | 'circle' | 'clean' | string;
+  label?: string;
+  role?: string;
+}
+
 export const DefaultCustomScene: React.FC<CustomSceneProps> = ({
   scene,
   sceneDurationFrames,
@@ -63,6 +75,8 @@ export const DefaultCustomScene: React.FC<CustomSceneProps> = ({
   const subline = scene.subHeadline || scene.locationSubtitle;
 
   const primaryMedia = scene.media ?? scene.photos?.[0];
+  const rawSlots = Array.isArray(cfg.slots) ? (cfg.slots as CustomSlotDef[]) : null;
+  const hasParametricSlots = Boolean(rawSlots && rawSlots.length > 0);
   const extraPhotos = scene.photos && scene.photos.length > 1 ? scene.photos.slice(0, 4) : null;
 
   const titleEnter = interpolate(frame, [0, 18], [0, 1], {
@@ -77,9 +91,126 @@ export const DefaultCustomScene: React.FC<CustomSceneProps> = ({
 
   const assets = (scene.customAssets ?? []).filter((a) => typeof a === 'string' && a.trim().length > 0);
 
+  const bgSetting = typeof cfg.background === 'string' ? cfg.background.trim() : '';
+  const resolveBackgroundStyle = (): React.CSSProperties => {
+    if (bgSetting === 'cream') return { backgroundColor: palette.cream };
+    if (bgSetting === 'dark-film') return { backgroundColor: '#111216' };
+    if (bgSetting === 'gradient') {
+      return {
+        background: `linear-gradient(135deg, ${palette.navy} 0%, ${palette.primary} 55%, ${palette.accent} 100%)`,
+      };
+    }
+    if (bgSetting.startsWith('#') || bgSetting.startsWith('linear-gradient')) {
+      return { background: bgSetting };
+    }
+    return { backgroundColor: palette.navy };
+  };
+
+  const renderParametricSlots = () => {
+    if (!rawSlots || !rawSlots.length) return null;
+    const pool = scene.photos && scene.photos.length ? scene.photos : scene.media ? [scene.media] : [];
+    const defaultFrame = typeof cfg.frameStyle === 'string' ? cfg.frameStyle : 'card';
+    return rawSlots.map((slot, idx) => {
+      const item = pool[idx] || pool[idx % Math.max(1, pool.length)];
+      const frameType = (slot.frame || defaultFrame || 'card').toLowerCase();
+      const ox = item?.offsetX ?? 0;
+      const oy = item?.offsetY ?? 0;
+      const userScale = item?.cardScale ?? 1;
+      const rot = (item?.rotationDeg ?? slot.rot ?? 0);
+      const isCircle = frameType === 'circle';
+      const isPolaroid = frameType === 'polaroid';
+      const isFilm = frameType === 'film';
+      const baseRadius = isCircle ? 9999 : isPolaroid ? 4 : (slot.radius ?? 14);
+      const padCss = isPolaroid
+        ? '14px 14px 46px 14px'
+        : isFilm
+          ? '18px 12px'
+          : frameType === 'card'
+            ? '10px'
+            : '0';
+      const frameBg = isPolaroid
+        ? '#FFFFFF'
+        : isFilm
+          ? '#16171C'
+          : frameType === 'card'
+            ? 'rgba(255,255,255,0.94)'
+            : 'transparent';
+      const frameBorderCss = isCircle
+        ? `6px solid ${palette.cream}`
+        : isFilm
+          ? '2px solid rgba(255,255,255,0.2)'
+          : frameType === 'clean'
+            ? `2px solid ${palette.cream}55`
+            : 'none';
+
+      return (
+        <div
+          key={`slot-${idx}`}
+          style={{
+            position: 'absolute',
+            left: `calc(${slot.x}% + ${ox}px)`,
+            top: `calc(${slot.y}% + ${oy}px)`,
+            width: `${slot.w}%`,
+            height: `${slot.h}%`,
+            background: frameBg,
+            padding: padCss,
+            borderRadius: baseRadius,
+            border: frameBorderCss,
+            boxShadow: '0 18px 44px rgba(8, 12, 24, 0.34)',
+            transform: `rotate(${rot}deg) scale(${userScale})`,
+            boxSizing: 'border-box',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            zIndex: 10 + idx,
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              width: '100%',
+              flex: 1,
+              overflow: 'hidden',
+              borderRadius: isCircle ? 9999 : isPolaroid ? 2 : Math.max(4, baseRadius - 4),
+              backgroundColor: '#23262E',
+            }}
+          >
+            {item ? (
+              <MediaView
+                item={item}
+                sceneDurationFrames={sceneDurationFrames}
+                palette={palette}
+                cardPositioned
+              />
+            ) : null}
+          </div>
+          {isPolaroid && (item?.label || slot.label) && (
+            <div
+              style={{
+                height: 34,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: resolveCaptionFont(FONT_SANS),
+                fontSize: isPortrait ? 22 : 24,
+                fontWeight: 600,
+                color: palette.textDark,
+                marginTop: 6,
+              }}
+            >
+              {item?.label || slot.label}
+            </div>
+          )}
+        </div>
+      );
+    });
+  };
+
   return (
-    <AbsoluteFill style={{ backgroundColor: palette.navy, overflow: 'hidden' }}>
-      {extraPhotos ? (
+    <AbsoluteFill style={{ ...resolveBackgroundStyle(), overflow: 'hidden' }}>
+      {hasParametricSlots ? (
+        renderParametricSlots()
+      ) : extraPhotos ? (
         <div
           style={{
             position: 'absolute',
@@ -119,7 +250,7 @@ export const DefaultCustomScene: React.FC<CustomSceneProps> = ({
         />
       )}
 
-      {accentGlow && (
+      {accentGlow && (!hasParametricSlots || bgSetting === 'gradient') && (
         <AbsoluteFill
           style={{
             background: `linear-gradient(180deg, ${palette.navy}${Math.round(overlayOpacity * 255)
