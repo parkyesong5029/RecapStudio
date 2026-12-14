@@ -786,7 +786,7 @@ pub fn run_auto_timeline(
             };
             (tr, if tr == "light-leak" { 0.45 } else { 0.5 })
         } else {
-            ("none", 0.0)
+            ("none", 0.3)
         };
 
         if !used_cutout && !cutouts.is_empty() && alloc.has_safe_slot(cur_idx, false) {

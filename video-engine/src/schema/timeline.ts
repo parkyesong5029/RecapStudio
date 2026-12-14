@@ -203,7 +203,7 @@ export const SceneSchema = z.object({
     'custom',
   ]),
   transitionIn: TransitionTypeSchema.default('fade'),
-  transitionDurationSec: z.number().min(0.1).max(2.5).default(0.7),
+  transitionDurationSec: z.number().min(0).max(2.5).default(0.7),
   outerFrame: OuterFrameSchema.default('none'),
   fontFamily: FontFamilyIdSchema.optional(),
   captionFontFamily: FontFamilyIdSchema.optional(),
