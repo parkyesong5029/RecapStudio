@@ -5461,7 +5461,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.7.1" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.8.0" }))
         }
         (Method::Get, "/api/fonts") => {
             json_resp(200, json!({ "fonts": list_custom_fonts(&ctx.root) }))
@@ -5515,7 +5515,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.7.1",
+                    "version": "2.8.0",
                     "workspaceRoot": if is_help_capture_mode() { "C:\\RecapDemo".into() } else { ctx.root.to_string_lossy().to_string() },
                     "outputDir": if is_help_capture_mode() { "C:\\RecapDemo\\out".into() } else { out_dir.to_string_lossy().to_string() },
                     "outputName": settings.output_name,
@@ -6824,7 +6824,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.7.1 GUI server running at {}", url);
+    println!("[OK] Recap Studio v2.8.0 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {

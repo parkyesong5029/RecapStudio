@@ -3,7 +3,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 set "PATH=%~dp0bin;%PATH%"
 echo ========================================================================
-echo   Recap Studio v2.7.1  ^(Desktop GUI + Rust Engine + Remotion 4^)
+echo   Recap Studio v2.8.0  ^(Desktop GUI + Rust Engine + Remotion 4^)
 echo ========================================================================
 echo.
 echo  [GUI 실행]
