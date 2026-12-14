@@ -300,6 +300,7 @@
     isJobRunning: false,
     pollTimer: null,
     targetDurationSec: null,
+    audioDurationSec: 0,
     activeProjectId: 'default',
     canvasTool: 'move',
     stageZoomTall: false,
@@ -897,6 +898,14 @@
     $('projectModal').addEventListener('click', (e) => {
       if (e.target === $('projectModal')) $('projectModal').hidden = true;
     });
+    if ($('newProjAspect') && $('newProjDur')) {
+      $('newProjAspect').addEventListener('change', () => {
+        const a = $('newProjAspect').value;
+        if ((a === '9:16' || a === '4:5') && !$('newProjDur').value) {
+          $('newProjDur').value = '60';
+        }
+      });
+    }
 
     $('btnCreateProject').addEventListener('click', async () => {
       const name = $('newProjName').value.trim();
@@ -989,6 +998,21 @@
   }
 
   // ---------- Brief Editor (with Target Duration & Plain-Korean Audio Mode) ----------
+  function updateDurationWarnings() {
+    const mode = $('briefDurationMode')?.value || 'auto';
+    const configured = mode === 'custom' ? getConfiguredDurationSec() : null;
+    const effectiveDur = configured || state.audioDurationSec || 0;
+
+    const warnEl = $('briefDurationWarning');
+    if (warnEl) {
+      warnEl.hidden = !(effectiveDur > 180);
+    }
+    const trimEl = $('bgmTrimSuggestion');
+    if (trimEl) {
+      trimEl.hidden = !(mode === 'auto' && state.audioDurationSec > 180);
+    }
+  }
+
   function syncDurationInputs(sec) {
     if (sec && sec >= 5) {
       state.targetDurationSec = sec;
@@ -1001,6 +1025,7 @@
       $('briefDurationMode').value = 'auto';
       $('briefDurationCustomBox').hidden = true;
     }
+    updateDurationWarnings();
   }
 
   function getConfiguredDurationSec() {
@@ -1043,6 +1068,7 @@
   async function saveBrief(silent = false) {
     const td = getConfiguredDurationSec();
     state.targetDurationSec = td;
+    updateDurationWarnings();
     try {
       await apiJson('/api/brief', {
         method: 'POST',
@@ -1082,13 +1108,31 @@
     $('briefDurationMode').addEventListener('change', () => {
       const isCustom = $('briefDurationMode').value === 'custom';
       $('briefDurationCustomBox').hidden = !isCustom;
+      updateDurationWarnings();
+    });
+
+    ['briefTargetMin', 'briefTargetSec'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('input', updateDurationWarnings);
     });
 
     document.querySelectorAll('.dur-preset').forEach((btn) => {
       btn.addEventListener('click', () => {
-        syncDurationInputs(Number(btn.dataset.sec));
+        if (btn.dataset.sec === 'auto') {
+          syncDurationInputs(null);
+        } else {
+          syncDurationInputs(Number(btn.dataset.sec));
+        }
       });
     });
+
+    if ($('btnApplyBgmHighlight')) {
+      $('btnApplyBgmHighlight').addEventListener('click', async () => {
+        syncDurationInputs(60);
+        await saveBrief(true);
+        toast('60초 하이라이트 길이로 맞췄어요');
+      });
+    }
 
     $('btnSaveBrief').addEventListener('click', () => saveBrief(false));
   }
@@ -1572,6 +1616,8 @@
       const res = await apiJson('/api/audio-map');
       const box = $('audioMapBody');
       if (!res.exists || !res.data) {
+        state.audioDurationSec = 0;
+        updateDurationWarnings();
         box.textContent = '음악을 고르고 순서 적용을 눌러요.';
         return;
       }
@@ -1579,6 +1625,8 @@
       const sections = Array.isArray(d.sections) ? d.sections : [];
       const tracks = Array.isArray(d.tracks) ? d.tracks : [];
       const total = d.durationSec || 1;
+      state.audioDurationSec = d.durationSec || 0;
+      updateDurationWarnings();
       const secHtml = sections.length
         ? `<div class="section-bar">${sections
             .map((sec, idx) => {
@@ -5037,6 +5085,7 @@
     document.querySelectorAll('#sbAspectQuickBar .aspect-mini-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.sbAspect === state.aspectRatio);
     });
+    updateDurationWarnings();
   }
 
   function updateBriefTemplateCard() {
@@ -5402,11 +5451,18 @@
         body: JSON.stringify(payload),
       });
 
+      const prevAspect = state.aspectRatio;
       if (clearCardOverrides && aspectRatio !== undefined) {
         state.templateCardAspects = {};
       }
       if (res.templateId) state.templateId = res.templateId;
       if (res.aspectRatio) syncAspectUi(res.aspectRatio);
+      const isNowPortrait = res.aspectRatio === '9:16' || res.aspectRatio === '4:5';
+      const wasPortrait = prevAspect === '9:16' || prevAspect === '4:5';
+      if (isNowPortrait && !wasPortrait && state.targetDurationSec === null) {
+        syncDurationInputs(60);
+        saveBrief(true);
+      }
       if (res.resolvedTemplateId && res.aspectRatio && !clearCardOverrides) {
         state.templateCardAspects[res.resolvedTemplateId] = res.aspectRatio;
       }

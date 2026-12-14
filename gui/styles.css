@@ -1536,6 +1536,36 @@ textarea {
   color: var(--warn);
 }
 
+.inline-warn-banner,
+.inline-info-banner {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-11);
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+}
+
+.inline-warn-banner[hidden],
+.inline-info-banner[hidden] {
+  display: none;
+}
+
+.inline-warn-banner {
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-2));
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+}
+
+.inline-info-banner {
+  background: color-mix(in srgb, var(--info) 12%, var(--bg-2));
+  color: var(--text-2);
+  border-color: color-mix(in srgb, var(--info) 28%, transparent);
+}
+
 .storyboard-editor-wrap {
   flex: 1;
   min-height: 0;

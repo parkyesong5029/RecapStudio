@@ -436,18 +436,46 @@ pub fn run_auto_timeline(
 
     let (bgm_src, bgm_tracks, beats_raw) = resolve_bgm_source(root, audio_map.as_ref())?;
 
+    let raw_audio_dur = audio_map.as_ref().map(|a| a.duration_sec).unwrap_or(0.0);
     let audio_dur = audio_map
         .as_ref()
         .map(|a| a.duration_sec)
-        .filter(|d| *d >= 6.0 && *d <= 180.0);
+        .filter(|d| *d >= 6.0 && (portrait_canvas && *d <= 60.0 || !portrait_canvas && *d <= 180.0));
 
-    let base_dur_per_item = ((spec.min_sec + spec.max_sec) * 0.5).clamp(1.6, 3.8);
+    let base_dur_per_item = ((spec.min_sec + spec.max_sec) * 0.5).clamp(2.0, 3.5);
     let target_total_sec = target_sec_override
         .filter(|v| *v >= 5.0)
         .or(brief.target_duration_sec.filter(|v| *v >= 5.0))
         .or(settings.target_duration_sec.filter(|v| *v >= 5.0))
         .or(audio_dur)
-        .unwrap_or_else(|| (items.len() as f64 * base_dur_per_item).clamp(12.0, 60.0));
+        .unwrap_or_else(|| {
+            if portrait_canvas {
+                if raw_audio_dur >= 6.0 && raw_audio_dur < 60.0 {
+                    raw_audio_dur
+                } else {
+                    60.0
+                }
+            } else {
+                (items.len() as f64 * base_dur_per_item).clamp(12.0, 60.0)
+            }
+        });
+
+    // 음악 길이가 목표 길이보다 10초 이상 길면 에너지가 가장 높은 섹션을 하이라이트 시작점으로 선택
+    let bgm_start_sec = if let Some(ref am) = audio_map {
+        if am.duration_sec > target_total_sec + 10.0 {
+            let max_start = (am.duration_sec - target_total_sec).max(0.0);
+            am.sections
+                .iter()
+                .filter(|s| s.start_sec >= 0.0 && s.start_sec <= max_start)
+                .max_by(|a, b| a.avg_energy.partial_cmp(&b.avg_energy).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|s| (s.start_sec * 10.0).round() / 10.0)
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
 
     // 영문 제목이 비어 있으면 임의 영문을 만들지 않고 생략
     let title = non_empty_or(&brief.title, "우리의 기록");
@@ -481,7 +509,7 @@ pub fn run_auto_timeline(
 
     let mut scenes: Vec<Value> = Vec::new();
     let total_items = items.len();
-    let avg_dur = ((spec.min_sec + spec.max_sec) * 0.5 * 10.0).round() / 10.0;
+    let avg_dur = (((spec.min_sec + spec.max_sec) * 0.5).clamp(2.0, 3.5) * 10.0).round() / 10.0;
     let fast_cut = spec.max_sec <= 2.9;
     let cap_style = if fast_cut || spec.id == "editorial-magazine" || spec.id == "minimal-lookbook" {
         "clean"
@@ -721,18 +749,46 @@ pub fn run_auto_timeline(
     let mut scene_num = 2usize;
     let mut used_cutout = false;
     let max_body_scenes = if target_total_sec >= 25.0 {
-        ((target_total_sec / avg_dur.max(2.0)).round() as usize).clamp(6, 26)
+        ((target_total_sec / avg_dur.clamp(2.0, 3.2)).round() as usize).clamp(6, 36)
     } else {
         10usize
     };
+    // 부드러운 전환은 섹션 경계(오프닝→본문, 중간 경계, 엔딩 진입)에만 제한(전체 30% 이하)
+    let estimated_total_scenes = (max_body_scenes + 1).max(6);
+    let max_soft_total = ((estimated_total_scenes as f64) * 0.30).floor().max(2.0) as usize;
+    let mut soft_used = 1usize; // 엔딩 전환 포함 예산 (오프닝은 transitionIn 있으나 첫 씬)
+    let mut prev_day_idx: Option<usize> = items.first().and_then(|it| it.day_index);
 
     while scenes.len() < max_body_scenes && alloc.has_safe_slot(scenes.len(), false) {
         let cur_idx = scenes.len();
         let remaining_unused = alloc.count_unused_body();
-        // 본문 씬이 목표 수에 다다르거나 남은 미사용 소재가 없으면 반복 규칙 범위에서만 진행
         if cur_idx >= 5 && remaining_unused == 0 && !alloc.has_safe_slot(cur_idx, false) {
             break;
         }
+
+        // 섹션 경계(오프닝 직후 1회 또는 day_index 전환 지점)에서만 부드러운 전환 허용
+        let next_day_hint = items
+            .iter()
+            .enumerate()
+            .find(|(i, _)| alloc.use_counts[*i] == 0)
+            .and_then(|(_, it)| it.day_index);
+        let day_changed = next_day_hint.is_some() && next_day_hint != prev_day_idx;
+        if day_changed {
+            prev_day_idx = next_day_hint;
+        }
+        let is_section_boundary = cur_idx == 1 || day_changed;
+        let (trans, trans_dur): (&str, f64) = if is_section_boundary && soft_used < max_soft_total {
+            soft_used += 1;
+            let tr = if spec.default_transition == "none" {
+                "fade"
+            } else {
+                spec.default_transition
+            };
+            (tr, if tr == "light-leak" { 0.45 } else { 0.5 })
+        } else {
+            ("none", 0.0)
+        };
+
         if !used_cutout && !cutouts.is_empty() && alloc.has_safe_slot(cur_idx, false) {
             used_cutout = true;
             let picks = alloc.pick(1, 1, cur_idx, false);
@@ -742,8 +798,8 @@ pub fn run_auto_timeline(
                     "id": format!("scene_{:02}_cutout", scene_num),
                     "durationSec": avg_dur,
                     "type": "cutout-hero",
-                    "transitionIn": "wave",
-                    "transitionDurationSec": 0.6,
+                    "transitionIn": trans,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": spec.outer_frame,
                     "cutoutSrc": format!("cutouts/{}", cutouts[0]),
                     "bgMedia": bg,
@@ -777,16 +833,9 @@ pub fn run_auto_timeline(
         if last_t.is_some_and(&is_card_type) && is_card_type(pattern) {
             pattern = "single";
         }
-        // 마지막 본문 씬 직후 아웃트로(카드형)가 오므로 가능하면 비카드형 유지
         if cur_idx + 1 >= max_body_scenes && is_card_type(pattern) {
             pattern = "single";
         }
-
-        let trans = if scene_num % 2 == 0 {
-            spec.default_transition
-        } else {
-            "fade"
-        };
 
         let avail_unused = alloc.count_unused_body();
         match pattern {
@@ -801,7 +850,7 @@ pub fn run_auto_timeline(
                         "durationSec": avg_dur,
                         "type": "split",
                         "transitionIn": trans,
-                        "transitionDurationSec": 0.55,
+                        "transitionDurationSec": trans_dur,
                         "outerFrame": spec.outer_frame,
                         "splitDirection": "diagonal",
                         "leftMedia": left,
@@ -823,7 +872,7 @@ pub fn run_auto_timeline(
                         "durationSec": avg_dur,
                         "type": "single",
                         "transitionIn": trans,
-                        "transitionDurationSec": 0.55,
+                        "transitionDurationSec": trans_dur,
                         "outerFrame": spec.outer_frame,
                         "media": m
                     });
@@ -845,10 +894,10 @@ pub fn run_auto_timeline(
                 let loc_title = cap_opt.unwrap_or_else(|| format!("PART {:02}", scene_num));
                 scenes.push(json!({
                     "id": format!("scene_{:02}_postcard", scene_num),
-                    "durationSec": (avg_dur + 0.3).min(4.2),
+                    "durationSec": (avg_dur + 0.2).min(3.5),
                     "type": "postcard",
-                    "transitionIn": "wave",
-                    "transitionDurationSec": 0.65,
+                    "transitionIn": trans,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": "none",
                     "photoLayout": "spread",
                     "locationTitle": loc_title,
@@ -864,10 +913,10 @@ pub fn run_auto_timeline(
                 let photos = make_from_picks(&picks);
                 let mut sc = json!({
                     "id": format!("scene_{:02}_polaroid", scene_num),
-                    "durationSec": avg_dur + 0.2,
+                    "durationSec": (avg_dur + 0.1).min(3.5),
                     "type": "polaroid-stack",
                     "transitionIn": trans,
-                    "transitionDurationSec": 0.6,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": "none",
                     "photoLayout": "spread",
                     "photos": photos,
@@ -891,7 +940,7 @@ pub fn run_auto_timeline(
                     "durationSec": avg_dur,
                     "type": "film-strip",
                     "transitionIn": trans,
-                    "transitionDurationSec": 0.5,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": spec.outer_frame,
                     "media": photos[0],
                     "photos": photos,
@@ -911,10 +960,10 @@ pub fn run_auto_timeline(
                 let headline = take_unique_text(None).unwrap_or_else(|| format!("VOL {:02}", scene_num));
                 scenes.push(json!({
                     "id": format!("scene_{:02}_mag", scene_num),
-                    "durationSec": avg_dur + 0.2,
+                    "durationSec": (avg_dur + 0.1).min(3.5),
                     "type": "magazine-grid",
-                    "transitionIn": "fade",
-                    "transitionDurationSec": 0.6,
+                    "transitionIn": trans,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": spec.outer_frame,
                     "issueLabel": build_day_stamp(&items[picks[0].0], &date_loc),
                     "kickerText": format!("SCENE {:02}", scene_num),
@@ -930,10 +979,10 @@ pub fn run_auto_timeline(
                 let loc = take_unique_text(None).unwrap_or_else(|| format!("REC {:02}", scene_num));
                 scenes.push(json!({
                     "id": format!("scene_{:02}_collage", scene_num),
-                    "durationSec": avg_dur + 0.2,
+                    "durationSec": (avg_dur + 0.1).min(3.5),
                     "type": "collage-grid",
                     "transitionIn": trans,
-                    "transitionDurationSec": 0.55,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": spec.outer_frame,
                     "locationTitle": loc,
                     "dateStamp": build_day_stamp(&items[picks[0].0], &date_loc),
@@ -947,10 +996,10 @@ pub fn run_auto_timeline(
                 let hl = take_unique_text(None).unwrap_or_else(|| format!("PART {:02}", scene_num));
                 scenes.push(json!({
                     "id": format!("scene_{:02}_kinetic", scene_num),
-                    "durationSec": spec.min_sec.max(1.5),
+                    "durationSec": spec.min_sec.max(2.0).min(3.5),
                     "type": "kinetic-title",
                     "transitionIn": trans,
-                    "transitionDurationSec": 0.45,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": spec.outer_frame,
                     "media": m,
                     "kickerText": build_day_stamp(&items[picks[0].0], &date_loc),
@@ -966,7 +1015,7 @@ pub fn run_auto_timeline(
                     "durationSec": avg_dur,
                     "type": "single",
                     "transitionIn": trans,
-                    "transitionDurationSec": 0.55,
+                    "transitionDurationSec": trans_dur,
                     "outerFrame": spec.outer_frame,
                     "media": m
                 });
@@ -1048,16 +1097,58 @@ pub fn run_auto_timeline(
             let base = s.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(2.6);
             let dur = if i < last_idx {
                 let d = ((base * ratio) * 10.0).round() / 10.0;
-                let clamped = d.max(if fast_cut { 0.9 } else { 1.2 });
+                let clamped = d.max(if fast_cut { 1.2 } else { 1.5 });
                 acc += clamped;
                 clamped
             } else {
                 let rem = ((target_total_sec - acc) * 10.0).round() / 10.0;
-                rem.max(1.3)
+                rem.max(1.5)
             };
             if let Some(obj) = s.as_object_mut() {
                 obj.insert("durationSec".into(), json!(dur));
             }
+        }
+    }
+
+    // 비트 정렬: 시작 offset 기준 비트 시각(beats_raw - bgm_start_sec)에 ±1 프레임(30fps 기준) 안으로 스냅
+    let fps_f = 30.0f64;
+    let rel_beats: Vec<f64> = beats_raw
+        .iter()
+        .map(|b| b - bgm_start_sec)
+        .filter(|b| *b > 0.5 && *b <= target_total_sec - 0.8)
+        .collect();
+    if !rel_beats.is_empty() && scenes.len() >= 3 {
+        let last_idx = scenes.len() - 1;
+        let mut cursor_t = 0.0f64;
+        for i in 0..last_idx {
+            let cur_dur = scenes[i]
+                .get("durationSec")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(2.5);
+            let target_end = cursor_t + cur_dur;
+            if let Some(&nearest_beat) = rel_beats.iter().min_by(|&&a, &&b| {
+                (a - target_end)
+                    .abs()
+                    .partial_cmp(&(b - target_end).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }) {
+                if (nearest_beat - target_end).abs() <= 0.35 && (nearest_beat - cursor_t) >= 1.5 {
+                    let snapped_frames = ((nearest_beat - cursor_t) * fps_f).round().max(45.0);
+                    let snapped_dur = (snapped_frames / fps_f * 1000.0).round() / 1000.0;
+                    if let Some(obj) = scenes[i].as_object_mut() {
+                        obj.insert("durationSec".into(), json!(snapped_dur));
+                    }
+                    cursor_t += snapped_dur;
+                    continue;
+                }
+            }
+            cursor_t += cur_dur;
+        }
+        // 마지막 씬 길이를 target_total_sec에 맞춤
+        let tail_dur = ((target_total_sec - cursor_t) * fps_f).round().max(45.0) / fps_f;
+        let tail_clean = (tail_dur * 1000.0).round() / 1000.0;
+        if let Some(obj) = scenes[last_idx].as_object_mut() {
+            obj.insert("durationSec".into(), json!(tail_clean));
         }
     }
 
@@ -1067,7 +1158,9 @@ pub fn run_auto_timeline(
         .sum();
     let beat_times: Vec<f64> = beats_raw
         .into_iter()
+        .map(|b| (b - bgm_start_sec * 1.0).max(-1.0))
         .filter(|b| *b >= 0.0 && *b <= effective_total)
+        .map(|b| (b * 1000.0).round() / 1000.0)
         .collect();
 
     let mut root_obj = serde_json::Map::new();
@@ -1084,7 +1177,7 @@ pub fn run_auto_timeline(
         "bgm".into(),
         json!({
             "src": bgm_src,
-            "startFromSec": 0,
+            "startFromSec": bgm_start_sec,
             "volume": 0.85,
             "fadeInSec": 1.0,
             "fadeOutSec": (effective_total * 0.14).clamp(0.8, 2.5)
@@ -1205,6 +1298,75 @@ mod tests {
                 assert_eq!(raw["height"].as_u64(), Some(exp_h));
             }
         }
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_auto_timeline_portrait_60s_hard_cuts_and_beat_snap() {
+        let tmp = std::env::temp_dir().join(format!("recap_portrait_60s_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("work")).unwrap();
+        fs::create_dir_all(tmp.join("input")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/media")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/bgm")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/src/data")).unwrap();
+
+        for i in 1..=20 {
+            fs::write(tmp.join(format!("video-engine/public/media/P{:02}.jpg", i)), b"img").unwrap();
+        }
+        let manifest = json!({
+            "items": (1..=20).map(|i| json!({
+                "id": format!("P{:02}", i),
+                "kind": "image",
+                "publicSrc": format!("media/P{:02}.jpg", i),
+                "isPortrait": true,
+                "dayIndex": if i > 10 { 2 } else { 1 },
+                "focusX": 0.5,
+                "focusY": 0.5
+            })).collect::<Vec<_>>()
+        });
+        fs::write(tmp.join("work/media_manifest.json"), serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+        fs::write(tmp.join("video-engine/public/bgm/long.wav"), b"wav").unwrap();
+
+        let beats: Vec<f64> = (1..=400).map(|k| (k as f64) * 0.5).collect();
+        let audio_map = json!({
+            "sourceFile": "input/bgm/long.wav",
+            "fileName": "long.wav",
+            "publicSrc": "bgm/long.wav",
+            "engine": "test",
+            "elapsedMs": 10.0,
+            "durationSec": 210.0,
+            "bpm": 120.0,
+            "beatsSec": beats,
+            "downbeatsSec": [0.5, 60.5],
+            "energyCurve": [],
+            "sections": [
+                { "startSec": 0.0, "endSec": 60.0, "avgEnergy": 0.3, "label": "intro" },
+                { "startSec": 60.0, "endSec": 140.0, "avgEnergy": 0.92, "label": "chorus" },
+                { "startSec": 140.0, "endSec": 210.0, "avgEnergy": 0.4, "label": "outro" }
+            ],
+            "lyrics": [],
+            "tracks": []
+        });
+        fs::write(tmp.join("work/audio_map.json"), serde_json::to_string_pretty(&audio_map).unwrap()).unwrap();
+
+        // target_sec_override = None 일 때 세로(9:16)는 기본 60초 + 하이라이트 60.0초 시작
+        let msg = run_auto_timeline(&tmp, true, None, Some("reels-beat-drop"), Some("9:16")).unwrap();
+        assert!(msg.contains("valid"), "msg={}", msg);
+        let raw: Value = serde_json::from_str(
+            &fs::read_to_string(tmp.join("video-engine/src/data/timeline.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(raw["bgm"]["startFromSec"].as_f64(), Some(60.0));
+        let scenes = raw["scenes"].as_array().unwrap();
+        let total: f64 = scenes.iter().map(|s| s["durationSec"].as_f64().unwrap()).sum();
+        assert!((total - 60.0).abs() <= 2.0, "total={}", total);
+        let hard_cuts = scenes
+            .iter()
+            .filter(|s| s["transitionIn"].as_str() == Some("none"))
+            .count();
+        assert!(hard_cuts * 10 >= scenes.len() * 6, "hard_cuts={} total={}", hard_cuts, scenes.len());
 
         let _ = fs::remove_dir_all(&tmp);
     }

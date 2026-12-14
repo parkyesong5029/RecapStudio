@@ -177,11 +177,19 @@
                     <option value="auto">배경음악 길이에 자동 맞춤</option>
                     <option value="custom">길이 직접 설정</option>
                   </select>
+                  <div class="inline-warn-banner" id="briefDurationWarning" hidden>
+                    3분이 넘으면 쇼츠·릴스로 분류되지 않거나 추천에서 빠질 수 있어요
+                  </div>
+                  <div class="inline-info-banner" id="bgmTrimSuggestion" hidden>
+                    <span>배경음악이 3분을 넘어요. 에너지 높은 60초 하이라이트로 줄일까요?</span>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnApplyBgmHighlight">60초 하이라이트로 맞춤</button>
+                  </div>
                   <div class="duration-custom-box" id="briefDurationCustomBox" hidden>
                     <div class="quick-dur-chips">
                       <button type="button" class="chip-btn dur-preset" data-sec="30">30초</button>
                       <button type="button" class="chip-btn dur-preset" data-sec="60">1분</button>
                       <button type="button" class="chip-btn dur-preset" data-sec="90">1분 30초</button>
+                      <button type="button" class="chip-btn dur-preset" id="btnDurPresetAuto" data-sec="auto">음악 전체</button>
                       <button type="button" class="chip-btn dur-preset" data-sec="120">2분</button>
                       <button type="button" class="chip-btn dur-preset" data-sec="180">3분</button>
                     </div>

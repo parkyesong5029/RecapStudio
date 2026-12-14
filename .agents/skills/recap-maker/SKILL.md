@@ -79,6 +79,11 @@ v2.6.0 확장 필드도 적극 활용하세요:
    | 같은 동영상의 다른 구간 | 구간이 겹치지 않으면 1회 추가(총 3회) 허용 | 구간이 겹치면 오류 |
    | 같은 카드 문구 | 제목·카드·자막 텍스트가 같은 장면 **2개 이상 금지** | 오류 |
    | 같은 장면 유형 연속 | 같은 `scene type` 3회 연속 금지, 카드형(`postcard`·`notebook-outro`·`kinetic-title`·`magazine-grid`) 2회 연속 금지 | 경고 |
+8. **길이와 템포 규칙**:
+   - `9:16` / `4:5` 세로 영상의 기본 목표 길이는 **60초** (선택: 30 / 60 / 90초 / 음악 전체)로 두고, 음악이 3분을 넘으면 하이라이트(고에너지 섹션 `startFromSec`)를 우선 사용하세요.
+   - 사진 장면 **2.0~3.5초**, 동영상 클립 **최대 6초**(현장음 강조 `duckBgm: true`만 최대 10초)로 템포를 유지하세요.
+   - **하드 컷(`"transitionIn": "none"`)을 기본 전환으로** 사용하고, `beatsSec` 비트에 ±1프레임 안으로 맞추세요.
+   - 부드러운 전환(`fade`, `wave`, `diagonal`, `light-leak`)은 섹션 경계(오프닝→본문, 장소 변경, 엔딩 진입)에만 전체 전환의 **30% 이하**로 쓰세요.
 레벨 3 맞춤 템플릿 요청 시 `video-engine/src/components/custom/<slug>.tsx` 작성 및 `./bin/recap-core generate-image --provider auto --transparent ...` 아트워크 생성을 함께 수행할 수 있습니다.
 
 ```bash

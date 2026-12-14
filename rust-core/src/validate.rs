@@ -1079,6 +1079,80 @@ pub fn validate_detailed(root: &Path, timeline_path: &Path) -> Result<Validation
         prev_type = Some(cur);
     }
 
+    // 4. 템포(사진 2~3.5초, 동영상 <=6초/10초) 및 부드러운 전환 비율(<=30%) 권장 점검 (WARN)
+    let mut soft_count = 0usize;
+    for (idx, s) in tl.scenes.iter().enumerate() {
+        let tr = s.transition_in.as_deref().unwrap_or("none");
+        if tr != "none" {
+            soft_count += 1;
+        }
+        let mut refs: Vec<&MediaRef> = Vec::new();
+        for m in [
+            s.media.as_ref(),
+            s.left_media.as_ref(),
+            s.right_media.as_ref(),
+            s.bg_media.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            refs.push(m);
+        }
+        for list in [&s.photos, &s.outro_photos].into_iter().flatten() {
+            for m in list {
+                refs.push(m);
+            }
+        }
+        let has_video = refs.iter().any(|m| m.kind == "video");
+        let has_duck_audio = refs.iter().any(|m| m.kind == "video" && m.duck_bgm == Some(true));
+        if has_video {
+            let max_v = if has_duck_audio { 10.5 } else { 6.5 };
+            if s.duration_sec > max_v {
+                warnings.push(ValidationIssue {
+                    code: "tempo_video_duration".into(),
+                    severity: "warn".into(),
+                    message: format!(
+                        "장면 {} ({}) 동영상 길이가 {:.1}초예요 (권장 최대 {:.0}초)",
+                        idx + 1,
+                        s.id,
+                        s.duration_sec,
+                        if has_duck_audio { 10.0 } else { 6.0 }
+                    ),
+                    scene_id: Some(s.id.clone()),
+                    asset: None,
+                });
+            }
+        } else if s.scene_type != "notebook-outro" && (s.duration_sec < 1.5 || s.duration_sec > 5.0) {
+            warnings.push(ValidationIssue {
+                code: "tempo_photo_duration".into(),
+                severity: "warn".into(),
+                message: format!(
+                    "장면 {} ({}) 사진 길이가 {:.1}초예요 (권장 2.0~3.5초)",
+                    idx + 1,
+                    s.id,
+                    s.duration_sec
+                ),
+                scene_id: Some(s.id.clone()),
+                asset: None,
+            });
+        }
+    }
+    if tl.scenes.len() >= 5 {
+        let ratio = (soft_count as f64) / (tl.scenes.len() as f64);
+        if ratio > 0.35 {
+            warnings.push(ValidationIssue {
+                code: "soft_transition_ratio".into(),
+                severity: "warn".into(),
+                message: format!(
+                    "부드러운 전환 비율이 {:.0}%예요 (전체 전환의 30% 이하, 하드 컷 \"none\" 기본 권장)",
+                    ratio * 100.0
+                ),
+                scene_id: None,
+                asset: None,
+            });
+        }
+    }
+
     let total_frames = (total_sec * fps as f64).round().max(1.0) as u64;
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let mut formatted = format!(
