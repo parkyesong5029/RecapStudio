@@ -19,7 +19,15 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
   const { width, height, fps } = useVideoConfig();
   const { resolveCaptionFont } = useSceneFonts();
   const isPortrait = height > width;
-  const scaleFactor = width < 1250 ? 0.88 : 1;
+
+  // 짧은 변 1080px 기준 단위 계산, 세로 영상은 1.3배 확대
+  const unit = Math.min(width, height) / 1080;
+  const boost = isPortrait ? 1.3 : 1.0;
+  const SIZE = {
+    script: Math.round(56 * unit * boost),
+    clean: Math.round(44 * unit * boost),
+    noteTag: Math.round(38 * unit * boost),
+  };
 
   const pickCaptionFont = (fallback: string) =>
     caption.fontFamily
@@ -45,10 +53,11 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
     [1, 0],
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
+  const combinedOpacity = enter * exitOpacity;
 
-  // Character-by-character typing reveal for handwritten / note-tag style
+  // 타이핑 효과는 최대 0.6초 이내로 완료
   const chars = Array.from(caption.text);
-  const typingFrames = Math.min(Math.round(1.1 * fps), Math.max(12, chars.length * 2));
+  const typingFrames = Math.min(Math.round(0.6 * fps), Math.max(8, Math.round(chars.length * 1.2)));
   const visibleCount =
     caption.style === 'clean'
       ? chars.length
@@ -58,11 +67,15 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
   const ox = caption.offsetX ?? 0;
   const oy = caption.offsetY ?? 0;
 
+  // 세로 화면은 쇼츠/릴스 앱 버튼 영역(하단 24%·우측 14%)을 피하는 안전 영역 적용, 가로는 기존 위치 유지
+  const centerLeft = isPortrait ? '48%' : '50%';
+  const maxWidthVal = isPortrait ? '76%' : '82%';
+
   const positionStyle: React.CSSProperties = (() => {
     switch (caption.position) {
       case 'top-left':
         return {
-          top: isPortrait ? '9%' : '12%',
+          top: '12%',
           left: '8%',
           transform: ox || oy ? `translate(${ox}px, ${oy}px)` : undefined,
           textAlign: 'left',
@@ -70,29 +83,29 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
       case 'mid-left':
         return {
           top: '44%',
-          left: '10%',
+          left: isPortrait ? '8%' : '10%',
           transform: ox || oy ? `translate(${ox}px, ${oy}px)` : undefined,
           textAlign: 'left',
         };
       case 'center':
         return {
           top: '48%',
-          left: '50%',
+          left: centerLeft,
           transform: `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`,
           textAlign: 'center',
         };
       case 'lower-third':
         return {
-          bottom: isPortrait ? '15%' : '18%',
-          left: '50%',
+          bottom: isPortrait ? '27%' : '18%',
+          left: centerLeft,
           transform: `translate(calc(-50% + ${ox}px), ${oy}px)`,
           textAlign: 'center',
         };
       case 'bottom-center':
       default:
         return {
-          bottom: isPortrait ? '12%' : '11%',
-          left: '50%',
+          bottom: isPortrait ? '24%' : '11%',
+          left: centerLeft,
           transform: `translate(calc(-50% + ${ox}px), ${oy}px)`,
           textAlign: 'center',
         };
@@ -105,9 +118,9 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
         style={{
           position: 'absolute',
           ...positionStyle,
-          opacity: enter * exitOpacity,
+          opacity: combinedOpacity,
           zIndex: 55,
-          maxWidth: isPortrait ? '84%' : '82%',
+          maxWidth: maxWidthVal,
           pointerEvents: 'none',
         }}
       >
@@ -116,8 +129,8 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
             backgroundColor: palette.cream,
             color: palette.textDark,
             fontFamily: pickCaptionFont(FONT_SCRIPT),
-            fontSize: Math.round(36 * scaleFactor),
-            padding: isPortrait ? '8px 20px' : '10px 26px',
+            fontSize: SIZE.noteTag,
+            padding: isPortrait ? '10px 22px' : '10px 26px',
             borderRadius: 4,
             boxShadow: '0 8px 22px rgba(15, 22, 42, 0.25)',
             borderLeft: `5px solid ${palette.primary}`,
@@ -133,32 +146,50 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
 
   const isClean = caption.style === 'clean';
   return (
-    <div
-      style={{
-        position: 'absolute',
-        ...positionStyle,
-        opacity: enter * exitOpacity,
-        zIndex: 55,
-        maxWidth: isPortrait ? '86%' : '82%',
-        pointerEvents: 'none',
-      }}
-    >
+    <>
+      {/* 손글씨체·clean 자막 가독성 확보용 하단 30% 그라데이션 스크림 */}
       <div
         style={{
-          fontFamily: pickCaptionFont(isClean ? FONT_SANS : FONT_SCRIPT),
-          fontSize: Math.round((isClean ? 34 : 52) * scaleFactor),
-          fontWeight: isClean ? 500 : 400,
-          lineHeight: 1.38,
-          color: '#FFFFFF',
-          letterSpacing: isClean ? 1.2 : 1.5,
-          textShadow:
-            '0 2px 14px rgba(10, 16, 36, 0.85), 0 1px 4px rgba(0, 0, 0, 0.7)',
-          transform: `translateY(${(1 - enter) * 14}px)`,
-          whiteSpace: 'pre-wrap',
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: '30%',
+          background: 'linear-gradient(to top, rgba(0,0,0,0.45), transparent)',
+          opacity: combinedOpacity,
+          zIndex: 54,
+          pointerEvents: 'none',
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          ...positionStyle,
+          opacity: combinedOpacity,
+          zIndex: 55,
+          maxWidth: maxWidthVal,
+          pointerEvents: 'none',
         }}
       >
-        {shownText}
+        <div
+          style={{
+            fontFamily: pickCaptionFont(isClean ? FONT_SANS : FONT_SCRIPT),
+            fontSize: isClean ? SIZE.clean : SIZE.script,
+            fontWeight: isClean ? 500 : 400,
+            lineHeight: 1.38,
+            color: '#FFFFFF',
+            letterSpacing: isClean ? 0 : 0.5,
+            WebkitTextStroke: '1px rgba(0,0,0,0.35)',
+            paintOrder: 'stroke fill',
+            textShadow:
+              '0 2px 14px rgba(10, 16, 36, 0.85), 0 1px 4px rgba(0, 0, 0, 0.7)',
+            transform: `translateY(${(1 - enter) * 14}px)`,
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          {shownText}
+        </div>
       </div>
-    </div>
+    </>
   );
 };

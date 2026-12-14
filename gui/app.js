@@ -2305,22 +2305,27 @@
     const capOx = Number(scene.caption?.offsetX) || 0;
     const capOy = Number(scene.caption?.offsetY) || 0;
     const pos = scene.caption?.position || 'bottom-center';
+    const capCenterLeft = isPortrait ? '48%' : '50%';
     const buildCaptionTransformCss = (p, ox, oy) => {
       if (p === 'top-left' || p === 'mid-left') return `translate(${ox}px, ${oy}px)`;
       if (p === 'center') return `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
       return `translate(calc(-50% + ${ox}px), ${oy}px)`;
     };
-    let capPosStyle = `left:50%;bottom:${isPortrait ? '12%' : '11%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
-    if (pos === 'top-left') capPosStyle = `left:8%;top:${isPortrait ? '9%' : '12%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:left;`;
-    else if (pos === 'center') capPosStyle = `left:50%;top:48%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
-    else if (pos === 'lower-third') capPosStyle = `left:50%;bottom:${isPortrait ? '15%' : '18%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
-    else if (pos === 'mid-left') capPosStyle = `left:10%;top:44%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:left;`;
+    let capPosStyle = `left:${capCenterLeft};bottom:${isPortrait ? '24%' : '11%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
+    if (pos === 'top-left') capPosStyle = `left:8%;top:12%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:left;`;
+    else if (pos === 'center') capPosStyle = `left:${capCenterLeft};top:48%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
+    else if (pos === 'lower-third') capPosStyle = `left:${capCenterLeft};bottom:${isPortrait ? '27%' : '18%'};transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:center;`;
+    else if (pos === 'mid-left') capPosStyle = `left:${isPortrait ? '8%' : '10%'};top:44%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:left;`;
 
     const capStyle = scene.caption?.style || 'handwritten';
     const capCls = capStyle === 'note-tag' ? 'st-caption-note' : 'st-caption-dark';
 
     const captionHtml = scene.caption?.text
-      ? `<div class="canvas-clickable-text st-caption-box ${capCls}" data-edit-field="caption" data-draggable-text="caption" style="${capPosStyle}max-width:${Math.round(tlW * 0.84)}px;">${escapeHtml(scene.caption.text)}</div>`
+      ? `<div class="canvas-clickable-text st-caption-box ${capCls}" data-edit-field="caption" data-draggable-text="caption" style="${capPosStyle}max-width:${Math.round(tlW * (isPortrait ? 0.76 : 0.82))}px;">${escapeHtml(scene.caption.text)}</div>`
+      : '';
+
+    const portraitSafeGuideHtml = isPortrait
+      ? `<div class="sb-safe-zone-guide" aria-hidden="true"><span class="sb-safe-zone-label">세로 안전 영역</span></div>`
       : '';
 
     const aiImageOverlaysHtml = (Array.isArray(scene.imageOverlays) ? scene.imageOverlays : [])
@@ -2342,6 +2347,7 @@
           ${aiImageOverlaysHtml}
           ${titleHtml}
           ${captionHtml}
+          ${portraitSafeGuideHtml}
         </div>
       </div>
     `;

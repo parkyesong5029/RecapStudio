@@ -4883,7 +4883,31 @@ textarea {
 }
 
 .st-portrait .st-caption-box {
-  font-size: calc(var(--fs-12) * 3.16);
+  font-size: calc(var(--fs-12) * 5.2);
+}
+
+.sb-safe-zone-guide {
+  position: absolute;
+  top: 10%;
+  bottom: 22%;
+  left: 6%;
+  right: 14%;
+  border: 3px dashed var(--warn);
+  border-radius: var(--r-md);
+  pointer-events: none;
+  z-index: 60;
+}
+
+.sb-safe-zone-label {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  padding: 4px 12px;
+  background: var(--scrim-strong);
+  color: var(--warn);
+  border-radius: var(--r-sm);
+  font-size: calc(var(--fs-12) * 2.1);
+  font-weight: var(--fw-semibold);
 }
 
 .st-caption-note {
