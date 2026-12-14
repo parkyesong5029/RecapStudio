@@ -44,25 +44,19 @@
     <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
   </svg>
   <div class="app-shell">
-    <!-- Top Command Bar -->
+    <!-- 상단 바: 로고+프로젝트 / 에이전트 드롭다운 / 주요 실행+더보기 -->
     <header class="topbar">
       <div class="topbar-left">
         <div class="topbar-brand">
           <img src="/assets/logo.png" alt="Recap Studio Logo" class="brand-logo" />
-          <div class="brand-meta">
-            <div class="brand-title-row">
-              <span class="brand-title">Recap Studio</span>
-              <span class="brand-ver">v2.6</span>
-            </div>
-            <span class="brand-path" id="workspacePath" title="작업 폴더 경로">로딩 중...</span>
-          </div>
+          <span class="brand-title">Recap Studio</span>
         </div>
 
         <button
           type="button"
           class="project-pill-btn"
           id="btnOpenProjectModal"
-          title="프로젝트 전환 · 새 프로젝트 만들기 · 일괄 관리"
+          title="프로젝트 전환 및 관리"
         >
           <span class="project-dot"></span>
           <span class="project-name-text" id="activeProjectName">기본 회고 프로젝트</span>
@@ -70,20 +64,48 @@
         </button>
       </div>
 
-      <!-- Installed Agent Selector -->
-      <div class="agent-bar" role="group" aria-label="에이전트 선택">
-        <span class="agent-bar-label">에이전트</span>
-        <div class="agent-pills" id="agentPills"></div>
+      <!-- 에이전트 드롭다운 -->
+      <div class="agent-dropdown-wrap" role="group" aria-label="에이전트 선택">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm agent-menu-btn"
+          id="btnAgentMenuToggle"
+          aria-expanded="false"
+          aria-haspopup="true"
+          title="사용할 에이전트를 선택해요"
+        >
+          <span class="agent-dot" id="agentMenuDot"></span>
+          <span class="btn-label" id="agentMenuLabel">에이전트</span>
+          <svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </button>
+        <div class="dropdown-menu agent-dropdown-menu" id="agentDropdownMenu" hidden>
+          <div class="agent-pills" id="agentPills"></div>
+        </div>
       </div>
 
-      <!-- Plain-Korean Quick Actions -->
+      <!-- 오른쪽 핵심 동작 + 더보기 메뉴 -->
       <div class="topbar-actions">
-        <button class="btn btn-ghost btn-sm" id="btnLoadDemo" title="샘플 사진과 음악으로 체험해요">데모 체험</button>
         <button class="btn btn-secondary btn-sm" id="btnAnalyzeAll" title="사진·영상과 음악을 정리해요">소재 정리</button>
         <button class="btn btn-secondary btn-sm" id="btnRenderDraft" title="720p로 빠르게 확인">미리보기</button>
         <button class="btn btn-primary btn-sm" id="btnRenderFinal" title="1080p 60fps">내보내기</button>
-        <button class="btn btn-ghost btn-sm" id="btnOpenStudio" title="고급 편집기 열기">고급 편집</button>
-        <button class="btn btn-ghost btn-sm btn-danger-subtle" id="btnShutdownApp" title="로컬 서버 종료">종료</button>
+        <div class="more-menu-wrap">
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm icon-only-btn"
+            id="btnTopbarMore"
+            title="더보기"
+            aria-label="더보기"
+            aria-expanded="false"
+            aria-haspopup="true"
+          >
+            <svg class="ic ic-sm" aria-hidden="true"><use href="#i-more-horizontal"></use></svg>
+          </button>
+          <div class="dropdown-menu topbar-more-menu" id="topbarMoreMenu" hidden>
+            <button type="button" class="dropdown-item" id="btnLoadDemo" title="샘플 사진과 음악으로 체험해요">데모 체험</button>
+            <button type="button" class="dropdown-item" id="btnOpenStudio" title="고급 편집기 열기">고급 편집</button>
+            <button type="button" class="dropdown-item dropdown-item-danger" id="btnShutdownApp" title="로컬 서버 종료">종료</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -104,85 +126,108 @@
         <!-- Tab 1: Basic Info / Brief -->
         <section class="left-section active" id="leftTab-brief">
           <div class="panel-scroll">
-            <div class="form-group">
-              <label for="briefTitle">제목</label>
-              <input type="text" id="briefTitle" placeholder="예: 2026 여름 제주 수련회 & 여행 회고" />
-            </div>
-
-            <div class="form-row-2">
-              <div class="form-group">
-                <label for="briefMainTitle">영문 제목</label>
-                <input type="text" id="briefMainTitle" placeholder="blue / summer memories" />
-              </div>
-              <div class="form-group">
-                <label for="briefDateLocation">날짜·장소</label>
-                <input type="text" id="briefDateLocation" placeholder="2026.07.15 - 07.18 · 제주도" />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="briefSubTitle">부제목</label>
-              <input type="text" id="briefSubTitle" placeholder="우리가 함께 걸었던 여름의 기록" />
-            </div>
-
-            <!-- Video Target Duration (Works even shorter than BGM) -->
-            <div class="form-group">
-              <label for="briefDurationMode">길이</label>
-              <select id="briefDurationMode">
-                <option value="auto">배경음악 길이에 자동 맞춤</option>
-                <option value="custom">길이 직접 설정</option>
-              </select>
-              <div class="duration-custom-box" id="briefDurationCustomBox" hidden>
-                <div class="quick-dur-chips">
-                  <button type="button" class="chip-btn dur-preset" data-sec="30">30초</button>
-                  <button type="button" class="chip-btn dur-preset" data-sec="60">1분</button>
-                  <button type="button" class="chip-btn dur-preset" data-sec="90">1분 30초</button>
-                  <button type="button" class="chip-btn dur-preset" data-sec="120">2분</button>
-                  <button type="button" class="chip-btn dur-preset" data-sec="180">3분</button>
+            <details class="form-section" open>
+              <summary class="form-section-head">
+                <span>제목·문구</span>
+                <svg class="ic ic-sm form-section-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+              </summary>
+              <div class="form-section-body">
+                <div class="form-group">
+                  <label for="briefTitle">제목</label>
+                  <input type="text" id="briefTitle" placeholder="예: 2026 여름 제주 수련회 & 여행 회고" />
                 </div>
+
                 <div class="form-row-2">
                   <div class="form-group">
-                    <label for="briefTargetMin">분</label>
-                    <input type="number" id="briefTargetMin" min="0" max="30" value="1" />
+                    <label for="briefMainTitle">영문 제목</label>
+                    <input type="text" id="briefMainTitle" placeholder="blue / summer memories" />
                   </div>
                   <div class="form-group">
-                    <label for="briefTargetSec">초</label>
-                    <input type="number" id="briefTargetSec" min="0" max="59" value="0" />
+                    <label for="briefDateLocation">날짜·장소</label>
+                    <input type="text" id="briefDateLocation" placeholder="2026.07.15 - 07.18 · 제주도" />
                   </div>
                 </div>
+
+                <div class="form-group">
+                  <label for="briefSubTitle">부제목</label>
+                  <input type="text" id="briefSubTitle" placeholder="우리가 함께 걸었던 여름의 기록" />
+                </div>
+
+                <div class="form-group">
+                  <label for="briefOpening">오프닝 문구</label>
+                  <input type="text" id="briefOpening" placeholder="기억나? 우리가 함께 웃던 그 여름." />
+                </div>
+
+                <div class="form-group">
+                  <label for="briefEnding">엔딩 문구</label>
+                  <input type="text" id="briefEnding" placeholder="내년에도, 같은 마음으로 함께 걷자." />
+                </div>
               </div>
-            </div>
+            </details>
 
-            <!-- Plain Korean Video Audio Mode -->
-            <div class="form-group">
-              <label for="briefAudioMode">현장음</label>
-              <select id="briefAudioMode">
-                <option value="duck">현장음 우선 (추천)</option>
-                <option value="mute">배경음악만 재생</option>
-                <option value="keep">현장음 크게 유지</option>
-              </select>
-            </div>
+            <details class="form-section">
+              <summary class="form-section-head">
+                <span>길이·소리</span>
+                <svg class="ic ic-sm form-section-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+              </summary>
+              <div class="form-section-body">
+                <div class="form-group">
+                  <label for="briefDurationMode">길이</label>
+                  <select id="briefDurationMode">
+                    <option value="auto">배경음악 길이에 자동 맞춤</option>
+                    <option value="custom">길이 직접 설정</option>
+                  </select>
+                  <div class="duration-custom-box" id="briefDurationCustomBox" hidden>
+                    <div class="quick-dur-chips">
+                      <button type="button" class="chip-btn dur-preset" data-sec="30">30초</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="60">1분</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="90">1분 30초</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="120">2분</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="180">3분</button>
+                    </div>
+                    <div class="form-row-2">
+                      <div class="form-group">
+                        <label for="briefTargetMin">분</label>
+                        <input type="number" id="briefTargetMin" min="0" max="30" value="1" />
+                      </div>
+                      <div class="form-group">
+                        <label for="briefTargetSec">초</label>
+                        <input type="number" id="briefTargetSec" min="0" max="59" value="0" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
-            <div class="form-group">
-              <label for="briefOpening">오프닝 문구</label>
-              <input type="text" id="briefOpening" placeholder="기억나? 우리가 함께 웃던 그 여름." />
-            </div>
+                <div class="form-group">
+                  <label for="briefAudioMode">현장음</label>
+                  <select id="briefAudioMode">
+                    <option value="duck">현장음 우선 (추천)</option>
+                    <option value="mute">배경음악만 재생</option>
+                    <option value="keep">현장음 크게 유지</option>
+                  </select>
+                </div>
+              </div>
+            </details>
 
-            <div class="form-group">
-              <label for="briefEnding">엔딩 문구</label>
-              <input type="text" id="briefEnding" placeholder="내년에도, 같은 마음으로 함께 걷자." />
-            </div>
+            <details class="form-section">
+              <summary class="form-section-head">
+                <span>분위기·필수 장면</span>
+                <svg class="ic ic-sm form-section-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+              </summary>
+              <div class="form-section-body">
+                <div class="form-group">
+                  <label for="briefTone">분위기</label>
+                  <textarea id="briefTone" rows="2" placeholder="따뜻하고 서정적이며..."></textarea>
+                </div>
 
-            <div class="form-group">
-              <label for="briefTone">분위기</label>
-              <textarea id="briefTone" rows="2" placeholder="따뜻하고 서정적이며..."></textarea>
-            </div>
+                <div class="form-group">
+                  <label for="briefKeyScenes">필수 장면</label>
+                  <textarea id="briefKeyScenes" rows="2" placeholder="- 1일차 출발 및 해변&#10;- 저녁 찬양 및 단체 사진"></textarea>
+                </div>
+              </div>
+            </details>
 
-            <div class="form-group">
-              <label for="briefKeyScenes">필수 장면</label>
-              <textarea id="briefKeyScenes" rows="2" placeholder="- 1일차 출발 및 해변&#10;- 저녁 찬양 및 단체 사진"></textarea>
-            </div>
-            <div class="form-group brief-aspect-group">
+            <div class="form-group brief-aspect-group" hidden>
               <label>화면 비율</label>
               <div class="aspect-grid-4" id="briefAspectGrid">
                 <button type="button" class="aspect-card active" data-aspect="16:9">
@@ -325,7 +370,12 @@
             <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false">이미지 생성</button>
           </div>
           <div class="center-meta">
-            <span class="hw-badge" id="hwBadge">환경 확인 중</span>
+            <div class="sb-aspect-pills" id="sbAspectQuickBar" title="화면 비율 전환">
+              <button type="button" class="aspect-mini-btn active" data-sb-aspect="16:9">16:9</button>
+              <button type="button" class="aspect-mini-btn" data-sb-aspect="9:16">9:16</button>
+              <button type="button" class="aspect-mini-btn" data-sb-aspect="4:5">4:5</button>
+              <button type="button" class="aspect-mini-btn" data-sb-aspect="1:1">1:1</button>
+            </div>
           </div>
         </div>
 
@@ -381,7 +431,7 @@
                 <button type="button" class="chip-btn" data-tpl-cat="minimal">매거진·미니멀</button>
                 <button type="button" class="chip-btn" data-tpl-cat="worship">수련회·은혜</button>
               </div>
-              <div class="tpl-aspect-inline" id="tplAspectQuickBar">
+              <div class="tpl-aspect-inline" id="tplAspectQuickBar" hidden>
                 <span class="muted-note note-inline">비율:</span>
                 <button type="button" class="aspect-mini-btn active" data-aspect-val="16:9">16:9 가로</button>
                 <button type="button" class="aspect-mini-btn" data-aspect-val="9:16">9:16 릴스</button>
@@ -430,20 +480,12 @@
           </div>
 
           <div class="preview-stage" id="previewStage">
-            <div class="hero-empty" id="previewEmptyState">
-              <img src="/assets/studio_hero.jpg" alt="Recap Studio Workspace" class="hero-empty-img" />
-              <div class="hero-empty-overlay">
-                <h2>소재를 추가하면 여기에 미리보기가 표시돼요</h2>
-                <p>사진·영상과 배경음악을 준비하고 제작 도우미에서 요청을 보내요.</p>
-                <div class="hero-steps">
-                  <span>1. 사진·배경음악 선택</span>
-                  <span>2. 원하는 길이·옵션 체크</span>
-                  <span>3. 장면 화면 확인 & 고화질 저장</span>
-                </div>
-                <div class="hero-empty-cta">
-                  <button class="btn btn-secondary" id="btnHeroDemo">데모로 체험</button>
-                  <button class="btn btn-secondary" id="btnHeroFullAuto">현재 프로젝트 제작</button>
-                </div>
+            <div class="hero-empty hero-empty-clean" id="previewEmptyState">
+              <svg class="ic ic-lg hero-empty-icon" aria-hidden="true"><use href="#i-film"></use></svg>
+              <p class="hero-empty-msg">소재를 추가하면 여기에 미리보기가 표시돼요</p>
+              <div class="hero-empty-cta">
+                <button class="btn btn-secondary" id="btnHeroDemo">데모로 체험</button>
+                <button class="btn btn-secondary" id="btnHeroFullAuto" hidden>현재 프로젝트 제작</button>
               </div>
             </div>
 
@@ -463,12 +505,6 @@
             </div>
 
             <div class="scene-nav-controls" id="sceneNavControls">
-              <div class="sb-aspect-pills" id="sbAspectQuickBar" title="화면 비율 전환">
-                <button type="button" class="aspect-mini-btn active" data-sb-aspect="16:9">16:9</button>
-                <button type="button" class="aspect-mini-btn" data-sb-aspect="9:16">9:16</button>
-                <button type="button" class="aspect-mini-btn" data-sb-aspect="4:5">4:5</button>
-                <button type="button" class="aspect-mini-btn" data-sb-aspect="1:1">1:1</button>
-              </div>
               <button type="button" class="btn btn-ghost btn-xs" id="btnPrevScene" title="이전 장면" aria-label="이전 장면"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
               <div class="scene-jump-wrap">
                 <span>장면</span>
@@ -660,6 +696,7 @@
                 <div class="form-group">
                   <label for="nbAspect">화면 비율</label>
                   <select id="nbAspect">
+                    <option value="project" selected>프로젝트 비율</option>
                     <option value="16:9">16:9 (영상 풀화면)</option>
                     <option value="1:1">1:1 (정사각형 스티커)</option>
                     <option value="3:4">3:4 (폴라로이드 세로)</option>
@@ -705,7 +742,6 @@
         <div class="workbench-head">
           <div class="wb-title-block">
             <span class="wb-title">제작 도우미</span>
-            <span class="wb-agent-active" id="wbAgentSummary">에이전트 확인 중</span>
           </div>
           <div class="wb-head-actions">
             <label class="toggle-inline" title="질문 없이 구성을 적용해요">
@@ -726,12 +762,12 @@
           />
         </div>
 
-        <!-- 4-Step Pipeline Readiness -->
+        <!-- 4단계 준비 상태 한 줄 체크리스트 (클릭 시 해당 탭 이동) -->
         <div class="readiness-strip" id="readinessStrip">
-          <div class="ready-pill" id="pillBrief"><span class="dot"></span>기본 정보</div>
-          <div class="ready-pill" id="pillMedia"><span class="dot"></span>사진·영상</div>
-          <div class="ready-pill" id="pillAudio"><span class="dot"></span>배경음악</div>
-          <div class="ready-pill" id="pillTimeline"><span class="dot"></span>영상 구성</div>
+          <button type="button" class="ready-pill" id="pillBrief" title="기본 정보 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>기본 정보</span></button>
+          <button type="button" class="ready-pill" id="pillMedia" title="사진·영상 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>사진·영상</span></button>
+          <button type="button" class="ready-pill" id="pillAudio" title="배경음악 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>배경음악</span></button>
+          <button type="button" class="ready-pill" id="pillTimeline" title="장면 편집 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>영상 구성</span></button>
         </div>
 
         <!-- Friendly Visual Progress Card (Spinning Ring + Moving Wave Bar + ETA) -->
@@ -812,6 +848,18 @@
         </div>
       </aside>
     </main>
+
+    <!-- 하단 상태 표시줄 (24px) -->
+    <footer class="statusbar" id="studioStatusbar">
+      <span class="statusbar-path" id="workspacePath" title="작업 폴더 경로">로딩 중</span>
+      <div class="statusbar-right">
+        <span class="hw-badge statusbar-item" id="hwBadge">환경 확인 중</span>
+        <span class="statusbar-sep" aria-hidden="true">·</span>
+        <span class="wb-agent-active statusbar-item" id="wbAgentSummary">에이전트 확인 중</span>
+        <span class="statusbar-sep" aria-hidden="true">·</span>
+        <span class="statusbar-ver">v2.6</span>
+      </div>
+    </footer>
   </div>
 
   <!-- Project Manager Modal (Premiere Pro Style) -->

@@ -691,6 +691,50 @@
         else requestAnimationFrame(updateCanvasScale);
       });
     });
+
+    // 준비 상태 한 줄 체크리스트 클릭 시 해당 입력/편집 탭으로 이동
+    const jumpLeftTab = (tabName) => document.querySelector(`[data-left-tab="${tabName}"]`)?.click();
+    const jumpCenterTab = (tabName) => document.querySelector(`[data-center-tab="${tabName}"]`)?.click();
+    $('pillBrief')?.addEventListener('click', () => jumpLeftTab('brief'));
+    $('pillMedia')?.addEventListener('click', () => jumpLeftTab('media'));
+    $('pillAudio')?.addEventListener('click', () => jumpLeftTab('bgm'));
+    $('pillTimeline')?.addEventListener('click', () => jumpCenterTab('storyboard'));
+
+    // 상단 에이전트 드롭다운 및 더보기(…) 메뉴 토글
+    const closeMenus = () => {
+      if ($('agentDropdownMenu')) $('agentDropdownMenu').hidden = true;
+      if ($('btnAgentMenuToggle')) $('btnAgentMenuToggle').setAttribute('aria-expanded', 'false');
+      if ($('topbarMoreMenu')) $('topbarMoreMenu').hidden = true;
+      if ($('btnTopbarMore')) $('btnTopbarMore').setAttribute('aria-expanded', 'false');
+    };
+    $('btnAgentMenuToggle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = $('agentDropdownMenu');
+      const willOpen = Boolean(menu?.hidden);
+      closeMenus();
+      if (menu && willOpen) {
+        menu.hidden = false;
+        $('btnAgentMenuToggle')?.setAttribute('aria-expanded', 'true');
+      }
+    });
+    $('btnTopbarMore')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = $('topbarMoreMenu');
+      const willOpen = Boolean(menu?.hidden);
+      closeMenus();
+      if (menu && willOpen) {
+        menu.hidden = false;
+        $('btnTopbarMore')?.setAttribute('aria-expanded', 'true');
+      }
+    });
+    $('topbarMoreMenu')?.querySelectorAll('.dropdown-item').forEach((item) => {
+      item.addEventListener('click', () => closeMenus());
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.agent-dropdown-wrap') && !e.target.closest('.more-menu-wrap')) {
+        closeMenus();
+      }
+    });
   }
 
   // ---------- Status, Settings & Projects ----------
@@ -894,6 +938,8 @@
       btn.addEventListener('click', () => {
         state.selectedAgentId = agent.id;
         renderAgents();
+        if ($('agentDropdownMenu')) $('agentDropdownMenu').hidden = true;
+        if ($('btnAgentMenuToggle')) $('btnAgentMenuToggle').setAttribute('aria-expanded', 'false');
         apiJson('/api/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -907,6 +953,10 @@
     if (cur) {
       const stTxt = cur.id === 'custom' ? '사용자 지정' : cur.installed ? '연결됨' : '미설치';
       $('wbAgentSummary').textContent = `${cur.name} (${stTxt})`;
+      if ($('agentMenuLabel')) $('agentMenuLabel').textContent = cur.name;
+      if ($('agentMenuDot')) {
+        $('agentMenuDot').className = `agent-dot ${cur.id === 'custom' ? 'custom' : cur.installed ? 'installed' : ''}`;
+      }
     }
   }
 
@@ -4553,7 +4603,7 @@
             provider: state.nbAuthMode,
             authMode: state.nbAuthMode,
             model: $('nbModel').value,
-            aspectRatio: $('nbAspect').value,
+            aspectRatio: $('nbAspect').value === 'project' ? (state.aspectRatio || '16:9') : $('nbAspect').value,
             imageSize: $('nbSize').value,
             transparent: $('chkNbTransparent').checked,
             target: $('nbTarget').value,
@@ -4808,6 +4858,10 @@
         $('projectModal').hidden = true;
         $('ytModal').hidden = true;
         $('inlineEditPopover').hidden = true;
+        if ($('agentDropdownMenu')) $('agentDropdownMenu').hidden = true;
+        if ($('btnAgentMenuToggle')) $('btnAgentMenuToggle').setAttribute('aria-expanded', 'false');
+        if ($('topbarMoreMenu')) $('topbarMoreMenu').hidden = true;
+        if ($('btnTopbarMore')) $('btnTopbarMore').setAttribute('aria-expanded', 'false');
       }
     });
   }
