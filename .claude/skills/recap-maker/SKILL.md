@@ -71,6 +71,14 @@ v2.6.0 확장 필드도 적극 활용하세요:
    - `input/brief.md`의 **메인 타이틀(영문)**이 비어 있으면 임의의 영문 문구로 채우지 말고 영문 제목 줄을 생략하세요.
    - GUI 입력창 placeholder 예시 문구(`blue / summer memories` 등)를 절대 타임라인에 넣지 마세요.
    - `work/media_manifest.json`의 EXIF 촬영 월(`captureTime`) 계절(겨울 12~2월, 봄 3~5월, 여름 6~8월, 가을 9~11월)과 어긋나는 계절 단어(`summer`, `여름` 등)를 쓰지 마세요.
+7. **사진·카드 반복 제한 규칙**:
+   | 규칙 | 기준 | 위반 시 |
+   |---|---|---|
+   | 같은 원본 파일 사용 횟수 | 콜라주·폴라로이드·단일 장면 합쳐 **최대 2회** | 오류 (소재 수가 필요한 슬롯/2 미만일 때만 3회까지 경고 허용) |
+   | 같은 원본 파일 재등장 간격 | 최소 **4장면** 떨어뜨리기 | 오류 |
+   | 같은 동영상의 다른 구간 | 구간이 겹치지 않으면 1회 추가(총 3회) 허용 | 구간이 겹치면 오류 |
+   | 같은 카드 문구 | 제목·카드·자막 텍스트가 같은 장면 **2개 이상 금지** | 오류 |
+   | 같은 장면 유형 연속 | 같은 `scene type` 3회 연속 금지, 카드형(`postcard`·`notebook-outro`·`kinetic-title`·`magazine-grid`) 2회 연속 금지 | 경고 |
 레벨 3 맞춤 템플릿 요청 시 `video-engine/src/components/custom/<slug>.tsx` 작성 및 `./bin/recap-core generate-image --provider auto --transparent ...` 아트워크 생성을 함께 수행할 수 있습니다.
 
 ```bash

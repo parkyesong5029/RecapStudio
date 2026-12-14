@@ -15,7 +15,7 @@ use crate::render::{
     configure_no_window, detect_browser, ensure_remotion_bundle, invalidate_remotion_bundle,
     resolve_remotion_cmd, run_fast_typecheck,
 };
-use crate::validate::validate_report;
+use crate::validate::{validate_detailed, RepetitionReport, ValidationIssue};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +56,9 @@ pub struct VerifyReport {
     pub summary_text: String,
     pub quarantined: Vec<String>,
     pub lint_issues: Vec<LintIssue>,
+    pub validation_errors: Vec<ValidationIssue>,
+    pub validation_warnings: Vec<ValidationIssue>,
+    pub repetition: RepetitionReport,
     pub stills: Vec<StillQualityReport>,
 }
 
@@ -182,6 +185,86 @@ fn extract_broken_custom_slugs(err_text: &str) -> Vec<String> {
     slugs
 }
 
+fn write_verify_reports(root: &Path, report: &VerifyReport) {
+    let dir = root.join("work/verify");
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    if let Ok(json_txt) = serde_json::to_string_pretty(report) {
+        let _ = fs::write(dir.join("report.json"), json_txt);
+    }
+
+    let mut md = String::new();
+    md.push_str("# Recap Studio 검증 보고서\n\n");
+    md.push_str(&format!("- 판정: {}\n", if report.ok { "통과" } else { "실패" }));
+    md.push_str(&format!("- 요약: {}\n", report.summary_text));
+    md.push_str(&format!(
+        "- 해상도/길이: {}x{} · {:.2}초 ({} 프레임)\n\n",
+        report.timeline_width, report.timeline_height, report.duration_sec, report.total_frames
+    ));
+
+    md.push_str("## 반복\n\n");
+    md.push_str(&format!(
+        "- 전체 슬롯 수: {} / 보유 소재 수: {} / 최다 반복 횟수: {}\n",
+        report.repetition.total_media_slots,
+        report.repetition.media_pool_count,
+        report.repetition.max_asset_uses
+    ));
+    md.push_str(&format!(
+        "- 연속 같은 유형 경고: {}건 / 연속 카드형 경고: {}건\n",
+        report.repetition.consecutive_type_warnings,
+        report.repetition.consecutive_card_warnings
+    ));
+    if report.repetition.repeated_assets.is_empty() {
+        md.push_str("- 2회 이상 쓰인 소재: 없음\n");
+    } else {
+        md.push_str("\n| 소재 파일 | 종류 | 사용 횟수 | 등장 장면 |\n|---|---|---|---|\n");
+        for a in &report.repetition.repeated_assets {
+            let scenes = a
+                .scene_indices
+                .iter()
+                .map(|n| format!("장면 {}", n))
+                .collect::<Vec<_>>()
+                .join(", ");
+            md.push_str(&format!("| `{}` | {} | {}회 | {} |\n", a.src, a.kind, a.count, scenes));
+        }
+    }
+    if !report.repetition.duplicate_captions.is_empty() {
+        md.push_str("\n- 중복된 카드·자막 문구:\n");
+        for c in &report.repetition.duplicate_captions {
+            md.push_str(&format!("  - \"{}\"\n", c));
+        }
+    }
+
+    if !report.validation_errors.is_empty() {
+        md.push_str("\n## 검증 오류\n\n");
+        for e in &report.validation_errors {
+            md.push_str(&format!("- [{}] {}\n", e.code, e.message));
+        }
+    }
+    if !report.validation_warnings.is_empty() {
+        md.push_str("\n## 검증 경고\n\n");
+        for w in &report.validation_warnings {
+            md.push_str(&format!("- [{}] {}\n", w.code, w.message));
+        }
+    }
+    if !report.stills.is_empty() {
+        md.push_str("\n## 스틸 품질\n\n");
+        for s in &report.stills {
+            md.push_str(&format!(
+                "- `{}` ({:.2}s): meanLuma={:.1}, brightRatio={:.2}%, ok={}\n",
+                s.file_name,
+                s.sec,
+                s.mean_luma,
+                s.bright_ratio * 100.0,
+                s.ok
+            ));
+        }
+    }
+
+    let _ = fs::write(dir.join("report.md"), md);
+}
+
 pub fn run_verify(
     root: &Path,
     timeline_opt: Option<&Path>,
@@ -205,16 +288,51 @@ pub fn run_verify(
     }
     let lint_ms = lint_t0.elapsed().as_millis() as u64;
 
-    // 2. Native <2ms Schema & Asset Validation
+    // 2. Native <2ms Schema & Asset Validation (반복·placeholder·계절 포함)
     let val_t0 = Instant::now();
-    let (summary, val_msg) = validate_report(root, &timeline_abs)?;
+    let val_rep = validate_detailed(root, &timeline_abs)?;
     let validate_ms = val_t0.elapsed().as_millis() as u64;
+    let summary = val_rep.summary.clone();
+    let val_msg = val_rep.formatted.clone();
 
     let fps = summary.fps.unwrap_or(30) as f64;
     let total_sec: f64 = summary.scenes.iter().map(|s| s.duration_sec).sum();
     let total_frames = (total_sec * fps).round().max(1.0) as u64;
     let exp_w = summary.width.unwrap_or(1920);
     let exp_h = summary.height.unwrap_or(1080);
+
+    if !val_rep.errors.is_empty() {
+        let joined = val_rep
+            .errors
+            .iter()
+            .map(|e| e.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let err_report = VerifyReport {
+            ok: false,
+            lint_ms,
+            validate_ms,
+            tsc_ms: None,
+            bundle_ms: 0,
+            bundle_cache_hit: false,
+            stills_ms: 0,
+            inspect_ms: 0,
+            total_ms: total_t0.elapsed().as_millis() as u64,
+            timeline_width: exp_w,
+            timeline_height: exp_h,
+            total_frames,
+            duration_sec: total_sec,
+            summary_text: format!("[FAIL] {}", joined),
+            quarantined,
+            lint_issues: sync_rep.lint.issues,
+            validation_errors: val_rep.errors,
+            validation_warnings: val_rep.warnings,
+            repetition: val_rep.repetition,
+            stills: Vec::new(),
+        };
+        write_verify_reports(root, &err_report);
+        bail!("{}", joined);
+    }
 
     // 3. Optional incremental direct TypeScript compiler check (with auto-quarantine retry)
     let tsc_ms = if run_typecheck {
@@ -372,7 +490,7 @@ pub fn run_verify(
         total_ms
     );
 
-    Ok(VerifyReport {
+    let report = VerifyReport {
         ok,
         lint_ms,
         validate_ms,
@@ -389,8 +507,13 @@ pub fn run_verify(
         summary_text,
         quarantined,
         lint_issues: sync_rep.lint.issues,
+        validation_errors: val_rep.errors,
+        validation_warnings: val_rep.warnings,
+        repetition: val_rep.repetition,
         stills,
-    })
+    };
+    write_verify_reports(root, &report);
+    Ok(report)
 }
 
 #[cfg(test)]

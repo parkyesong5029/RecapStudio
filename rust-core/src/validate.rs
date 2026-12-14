@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
@@ -123,10 +123,35 @@ pub struct TimelineSummary {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RepetitionAssetUsage {
+    pub src: String,
+    pub kind: String,
+    pub count: usize,
+    pub scene_indices: Vec<usize>,
+    pub scene_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RepetitionReport {
+    pub total_media_slots: usize,
+    pub media_pool_count: usize,
+    pub max_asset_uses: usize,
+    pub repeated_assets: Vec<RepetitionAssetUsage>,
+    pub duplicate_captions: Vec<String>,
+    pub consecutive_type_warnings: usize,
+    pub consecutive_card_warnings: usize,
+    pub error_count: usize,
+    pub warning_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ValidationReport {
     pub summary: TimelineSummary,
     pub errors: Vec<ValidationIssue>,
     pub warnings: Vec<ValidationIssue>,
+    pub repetition: RepetitionReport,
     pub formatted: String,
 }
 
@@ -729,6 +754,331 @@ pub fn validate_detailed(root: &Path, timeline_path: &Path) -> Result<Validation
         }
     }
 
+    // 3. 사진·동영상 반복, 재등장 간격, 문구 중복 및 장면 유형 연속 점검
+    let manifest_pool_count = fs::read_to_string(root.join("work/media_manifest.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ManifestSeasonDoc>(&raw).ok())
+        .map(|doc| doc.items.len())
+        .unwrap_or(0);
+    let media_pool_count = if manifest_pool_count > 0 {
+        manifest_pool_count
+    } else {
+        fs::read_dir(root.join("video-engine/public/media"))
+            .map(|rd| rd.flatten().filter(|e| e.path().is_file()).count())
+            .unwrap_or(0)
+    };
+
+    #[derive(Clone)]
+    struct MediaOcc {
+        scene_idx: usize,
+        scene_id: String,
+        kind: String,
+        start_sec: f64,
+        end_sec: f64,
+    }
+
+    let mut total_media_slots = 0usize;
+    let mut usages_by_src: HashMap<String, Vec<MediaOcc>> = HashMap::new();
+
+    for (idx, s) in tl.scenes.iter().enumerate() {
+        let mut scene_refs: Vec<&MediaRef> = Vec::new();
+        if let Some(m) = &s.left_media {
+            scene_refs.push(m);
+        }
+        if let Some(m) = &s.right_media {
+            scene_refs.push(m);
+        }
+        if let Some(m) = &s.bg_media {
+            scene_refs.push(m);
+        }
+        if let Some(list) = &s.photos {
+            for m in list {
+                scene_refs.push(m);
+            }
+        }
+        if let Some(list) = &s.outro_photos {
+            for m in list {
+                scene_refs.push(m);
+            }
+        }
+        if let Some(m) = &s.media {
+            // postcard / film-strip 등에서 하위 호환용 media가 photos[0]의 별칭인 경우 이중 집계 방지
+            let mirrors_first_photo = s
+                .photos
+                .as_ref()
+                .and_then(|p| p.first())
+                .map(|p0| p0.src == m.src)
+                .unwrap_or(false)
+                || s.outro_photos
+                    .as_ref()
+                    .and_then(|p| p.first())
+                    .map(|p0| p0.src == m.src)
+                    .unwrap_or(false);
+            if !mirrors_first_photo {
+                scene_refs.push(m);
+            }
+        }
+
+        for m in scene_refs {
+            total_media_slots += 1;
+            let start = m.start_from_sec.unwrap_or(0.0).max(0.0);
+            let end = start + s.duration_sec.max(0.1);
+            usages_by_src.entry(m.src.clone()).or_default().push(MediaOcc {
+                scene_idx: idx,
+                scene_id: s.id.clone(),
+                kind: m.kind.clone(),
+                start_sec: start,
+                end_sec: end,
+            });
+        }
+    }
+
+    let mut rep_report = RepetitionReport {
+        total_media_slots,
+        media_pool_count,
+        ..Default::default()
+    };
+    let small_pool = media_pool_count > 0 && media_pool_count < (total_media_slots + 1) / 2;
+
+    let mut sorted_srcs: Vec<String> = usages_by_src.keys().cloned().collect();
+    sorted_srcs.sort();
+
+    for src in sorted_srcs {
+        let occs = &usages_by_src[&src];
+        let count = occs.len();
+        if count > rep_report.max_asset_uses {
+            rep_report.max_asset_uses = count;
+        }
+        let kind = occs.first().map(|o| o.kind.as_str()).unwrap_or("image");
+        if count >= 2 {
+            rep_report.repeated_assets.push(RepetitionAssetUsage {
+                src: src.clone(),
+                kind: kind.to_string(),
+                count,
+                scene_indices: occs.iter().map(|o| o.scene_idx + 1).collect(),
+                scene_ids: occs.iter().map(|o| o.scene_id.clone()).collect(),
+            });
+        }
+
+        // 동영상 겹침 구간 판정 + 횟수 판정
+        if kind == "video" {
+            let mut has_overlap = false;
+            for i in 0..occs.len() {
+                for j in (i + 1)..occs.len() {
+                    let a = &occs[i];
+                    let b = &occs[j];
+                    let overlap = a.start_sec < b.end_sec - 0.05 && b.start_sec < a.end_sec - 0.05;
+                    if overlap {
+                        has_overlap = true;
+                        errors.push(ValidationIssue {
+                            code: "video_segment_overlap".into(),
+                            severity: "error".into(),
+                            message: format!(
+                                "같은 동영상의 겹치는 구간이 여러 장면에 쓰였어요 ({}: {} ~ {})",
+                                src, a.scene_id, b.scene_id
+                            ),
+                            scene_id: Some(b.scene_id.clone()),
+                            asset: Some(src.clone()),
+                        });
+                        rep_report.error_count += 1;
+                    }
+                }
+            }
+            let max_allowed = if has_overlap { 2 } else { 3 };
+            if count > max_allowed {
+                errors.push(ValidationIssue {
+                    code: "media_repetition".into(),
+                    severity: "error".into(),
+                    message: format!(
+                        "같은 동영상이 {}번 이상 쓰였어요 ({}회, {} — 겹치지 않는 구간 1회 추가까지만 허용)",
+                        max_allowed + 1,
+                        count,
+                        src
+                    ),
+                    scene_id: occs.last().map(|o| o.scene_id.clone()),
+                    asset: Some(src.clone()),
+                });
+                rep_report.error_count += 1;
+            }
+        } else if count >= 3 {
+            if small_pool && count == 3 {
+                warnings.push(ValidationIssue {
+                    code: "media_repetition".into(),
+                    severity: "warn".into(),
+                    message: format!(
+                        "같은 사진이 3번 쓰였어요 ({} — 소재 수가 적어 경고로 허용됨)",
+                        src
+                    ),
+                    scene_id: occs.last().map(|o| o.scene_id.clone()),
+                    asset: Some(src.clone()),
+                });
+                rep_report.warning_count += 1;
+            } else {
+                errors.push(ValidationIssue {
+                    code: "media_repetition".into(),
+                    severity: "error".into(),
+                    message: format!("같은 사진이 {}번 쓰였어요 ({} — 최대 2회)", count, src),
+                    scene_id: occs.last().map(|o| o.scene_id.clone()),
+                    asset: Some(src.clone()),
+                });
+                rep_report.error_count += 1;
+            }
+        }
+
+        // 재등장 최소 4장면 간격 검사 (한 씬 내 중복 포함)
+        for pair in occs.windows(2) {
+            let prev = &pair[0];
+            let curr = &pair[1];
+            let gap = curr.scene_idx.saturating_sub(prev.scene_idx);
+            if gap < 4 {
+                errors.push(ValidationIssue {
+                    code: "media_gap_too_short".into(),
+                    severity: "error".into(),
+                    message: format!(
+                        "같은 소재가 4장면 이내에 다시 나왔어요 ({}: 장면 {} → 장면 {})",
+                        src,
+                        prev.scene_idx + 1,
+                        curr.scene_idx + 1
+                    ),
+                    scene_id: Some(curr.scene_id.clone()),
+                    asset: Some(src.clone()),
+                });
+                rep_report.error_count += 1;
+            }
+        }
+    }
+
+    // 같은 카드·자막·제목 문구가 2개 이상 장면에서 반복되는지 검사 (ERROR)
+    let mut text_scenes: HashMap<String, (String, Vec<String>)> = HashMap::new();
+    for (idx, s) in tl.scenes.iter().enumerate() {
+        let mut scene_unique: HashSet<String> = HashSet::new();
+        let mut add_scene_txt = |raw: Option<&str>| {
+            if let Some(t) = raw {
+                let norm = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                if norm.chars().count() < 4 {
+                    return;
+                }
+                let key = norm.to_ascii_lowercase();
+                if scene_unique.insert(key.clone()) {
+                    let entry = text_scenes
+                        .entry(key)
+                        .or_insert_with(|| (norm, Vec::new()));
+                    entry.1.push(format!("장면 {} ({})", idx + 1, s.id));
+                }
+            }
+        };
+        if let Some(c) = &s.caption {
+            add_scene_txt(c.text.as_deref());
+        }
+        if let Some(to) = &s.title_overlay {
+            add_scene_txt(to.title.as_deref());
+            add_scene_txt(to.subtitle.as_deref());
+        }
+        add_scene_txt(s.location_title.as_deref());
+        add_scene_txt(s.location_subtitle.as_deref());
+        add_scene_txt(s.big_headline.as_deref());
+        add_scene_txt(s.sub_headline.as_deref());
+        add_scene_txt(s.stack_caption.as_deref());
+        add_scene_txt(s.hero_word.as_deref());
+        if let Some(lines) = &s.closing_lines {
+            let joined = lines
+                .iter()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            add_scene_txt(Some(joined.as_str()));
+        }
+    }
+    let mut dup_texts: Vec<(String, Vec<String>)> = text_scenes
+        .into_values()
+        .filter(|(_, sids)| sids.len() >= 2)
+        .collect();
+    dup_texts.sort_by(|a, b| a.0.cmp(&b.0));
+    for (sample_txt, sids) in dup_texts {
+        rep_report.duplicate_captions.push(sample_txt.clone());
+        errors.push(ValidationIssue {
+            code: "duplicate_card_text".into(),
+            severity: "error".into(),
+            message: format!(
+                "같은 문구가 {}개 장면에 반복됐어요: \"{}\" ({})",
+                sids.len(),
+                sample_txt,
+                sids.join(", ")
+            ),
+            scene_id: None,
+            asset: None,
+        });
+        rep_report.error_count += 1;
+    }
+
+    // 같은 scene type 3회 연속(WARN) 및 카드형(postcard, notebook-outro, kinetic-title, magazine-grid) 2회 연속(WARN)
+    let is_card_type = |t: &str| {
+        matches!(
+            t,
+            "postcard" | "notebook-outro" | "kinetic-title" | "magazine-grid"
+        )
+    };
+    let mut same_run = 0usize;
+    let mut prev_type: Option<&str> = None;
+    for (idx, s) in tl.scenes.iter().enumerate() {
+        let cur = s.scene_type.as_str();
+        if prev_type == Some(cur) {
+            same_run += 1;
+            if is_card_type(cur) && same_run == 2 {
+                rep_report.consecutive_card_warnings += 1;
+                rep_report.warning_count += 1;
+                warnings.push(ValidationIssue {
+                    code: "consecutive_card_type".into(),
+                    severity: "warn".into(),
+                    message: format!(
+                        "카드형 장면('{}')이 2회 연속 배치됐어요 (장면 {})",
+                        cur,
+                        idx + 1
+                    ),
+                    scene_id: Some(s.id.clone()),
+                    asset: None,
+                });
+            }
+            if same_run == 3 {
+                rep_report.consecutive_type_warnings += 1;
+                rep_report.warning_count += 1;
+                warnings.push(ValidationIssue {
+                    code: "consecutive_scene_type".into(),
+                    severity: "warn".into(),
+                    message: format!(
+                        "같은 장면 유형('{}')이 3회 연속 배치됐어요 (장면 {})",
+                        cur,
+                        idx + 1
+                    ),
+                    scene_id: Some(s.id.clone()),
+                    asset: None,
+                });
+            }
+        } else {
+            same_run = 1;
+            if let Some(prev) = prev_type {
+                if is_card_type(prev) && is_card_type(cur) {
+                    rep_report.consecutive_card_warnings += 1;
+                    rep_report.warning_count += 1;
+                    warnings.push(ValidationIssue {
+                        code: "consecutive_card_type".into(),
+                        severity: "warn".into(),
+                        message: format!(
+                            "카드형 장면({} → {})이 2회 연속 배치됐어요 (장면 {})",
+                            prev,
+                            cur,
+                            idx + 1
+                        ),
+                        scene_id: Some(s.id.clone()),
+                        asset: None,
+                    });
+                }
+            }
+        }
+        prev_type = Some(cur);
+    }
+
     let total_frames = (total_sec * fps as f64).round().max(1.0) as u64;
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let mut formatted = format!(
@@ -748,6 +1098,7 @@ pub fn validate_detailed(root: &Path, timeline_path: &Path) -> Result<Validation
         summary: tl,
         errors,
         warnings,
+        repetition: rep_report,
         formatted,
     })
 }
@@ -975,6 +1326,130 @@ mod tests {
             "warnings: {:?}",
             rep2.warnings
         );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_validate_repetition_limits_and_video_segments() {
+        let tmp = std::env::temp_dir().join(format!("recap_val_rep_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("work")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/media")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/bgm")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/src/data")).unwrap();
+
+        for i in 1..=8 {
+            fs::write(tmp.join(format!("video-engine/public/media/P{:02}.jpg", i)), b"img").unwrap();
+        }
+        fs::write(tmp.join("video-engine/public/media/V01.mp4"), b"mp4").unwrap();
+        fs::write(tmp.join("video-engine/public/bgm/bgm.wav"), b"wav").unwrap();
+
+        // 1) 이미지 3회 사용 + 4장면 미만 간격 + 중복 문구 + 3연속 single + 2연속 카드
+        let tl_path = tmp.join("video-engine/src/data/timeline.json");
+        fs::write(
+            &tl_path,
+            r#"{
+              "theme": "blue-letter",
+              "bgm": { "src": "bgm/bgm.wav" },
+              "scenes": [
+                { "id": "s1", "durationSec": 2.5, "type": "postcard", "photos": [{ "src": "media/P01.jpg", "kind": "image" }], "locationTitle": "우리의 하루 기록" },
+                { "id": "s2", "durationSec": 2.5, "type": "magazine-grid", "photos": [{ "src": "media/P01.jpg", "kind": "image" }], "bigHeadline": "우리의 하루 기록" },
+                { "id": "s3", "durationSec": 2.5, "type": "single", "media": { "src": "media/P02.jpg", "kind": "image" } },
+                { "id": "s4", "durationSec": 2.5, "type": "single", "media": { "src": "media/P03.jpg", "kind": "image" } },
+                { "id": "s5", "durationSec": 2.5, "type": "single", "media": { "src": "media/P04.jpg", "kind": "image" } },
+                { "id": "s6", "durationSec": 2.5, "type": "single", "media": { "src": "media/P01.jpg", "kind": "image" } }
+              ]
+            }"#,
+        )
+        .unwrap();
+        let rep1 = validate_detailed(&tmp, &tl_path).unwrap();
+        assert!(rep1.errors.iter().any(|e| e.code == "media_repetition"));
+        assert!(rep1.errors.iter().any(|e| e.code == "media_gap_too_short"));
+        assert!(rep1.errors.iter().any(|e| e.code == "duplicate_card_text"));
+        assert!(rep1.warnings.iter().any(|w| w.code == "consecutive_card_type"));
+        assert!(rep1.warnings.iter().any(|w| w.code == "consecutive_scene_type"));
+
+        // 2) 소규모 풀(4장 < 9슬롯/2=5) → 이미지 3회는 경고로 허용 (간격은 >=4 유지)
+        let small_tmp = std::env::temp_dir().join(format!("recap_val_small_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&small_tmp);
+        fs::create_dir_all(small_tmp.join("video-engine/public/media")).unwrap();
+        fs::create_dir_all(small_tmp.join("video-engine/public/bgm")).unwrap();
+        fs::create_dir_all(small_tmp.join("video-engine/src/data")).unwrap();
+        for name in ["A.jpg", "B.jpg", "C.jpg", "D.jpg"] {
+            fs::write(small_tmp.join("video-engine/public/media").join(name), b"img").unwrap();
+        }
+        fs::write(small_tmp.join("video-engine/public/bgm/bgm.wav"), b"w").unwrap();
+        let small_tl = small_tmp.join("video-engine/src/data/timeline.json");
+        fs::write(
+            &small_tl,
+            r#"{
+              "theme": "blue-letter",
+              "bgm": { "src": "bgm/bgm.wav" },
+              "scenes": [
+                { "id": "s1", "durationSec": 2.0, "type": "single", "media": { "src": "media/A.jpg", "kind": "image" } },
+                { "id": "s2", "durationSec": 2.0, "type": "split", "leftMedia": { "src": "media/B.jpg", "kind": "image" }, "rightMedia": { "src": "media/C.jpg", "kind": "image" } },
+                { "id": "s3", "durationSec": 2.0, "type": "single", "media": { "src": "media/D.jpg", "kind": "image" } },
+                { "id": "s4", "durationSec": 2.0, "type": "single", "media": { "src": "media/B.jpg", "kind": "image" } },
+                { "id": "s5", "durationSec": 2.0, "type": "split", "leftMedia": { "src": "media/A.jpg", "kind": "image" }, "rightMedia": { "src": "media/C.jpg", "kind": "image" } },
+                { "id": "s6", "durationSec": 2.0, "type": "single", "media": { "src": "media/D.jpg", "kind": "image" } },
+                { "id": "s7", "durationSec": 2.0, "type": "single", "media": { "src": "media/B.jpg", "kind": "image" } },
+                { "id": "s8", "durationSec": 2.0, "type": "split", "leftMedia": { "src": "media/C.jpg", "kind": "image" }, "rightMedia": { "src": "media/D.jpg", "kind": "image" } },
+                { "id": "s9", "durationSec": 2.0, "type": "single", "media": { "src": "media/A.jpg", "kind": "image" } }
+              ]
+            }"#,
+        )
+        .unwrap();
+        // 슬롯 12개(single 6 + split 3*2), 풀 4장 < 6 → B는 s2(idx1)->s4(idx3) 간격 2이므로 s4에 B 말고 D? 아니 idx1->idx5(s6)로 배치하면 간격>=4. 여기선 A(0,4,8)이 3회인데 idx4->idx8 간격4, idx0->idx4 간격4
+        let rep_small = validate_detailed(&small_tmp, &small_tl).unwrap();
+        assert!(
+            rep_small.warnings.iter().any(|w| w.code == "media_repetition" && w.asset.as_deref() == Some("media/A.jpg")),
+            "small pool 3-use should warn cleanly: warnings={:?}",
+            rep_small.warnings
+        );
+        let _ = fs::remove_dir_all(&small_tmp);
+
+        // 3) 동영상 비겹침 구간 3회 허용 vs 겹침 구간 ERROR
+        fs::write(
+            &tl_path,
+            r#"{
+              "theme": "blue-letter",
+              "bgm": { "src": "bgm/bgm.wav" },
+              "scenes": [
+                { "id": "v1", "durationSec": 3.0, "type": "single", "media": { "src": "media/V01.mp4", "kind": "video", "startFromSec": 0.0 } },
+                { "id": "p2", "durationSec": 2.5, "type": "split", "leftMedia": { "src": "media/P01.jpg", "kind": "image" }, "rightMedia": { "src": "media/P02.jpg", "kind": "image" } },
+                { "id": "p3", "durationSec": 2.5, "type": "single", "media": { "src": "media/P03.jpg", "kind": "image" } },
+                { "id": "p4", "durationSec": 2.5, "type": "single", "media": { "src": "media/P04.jpg", "kind": "image" } },
+                { "id": "v2", "durationSec": 3.0, "type": "single", "media": { "src": "media/V01.mp4", "kind": "video", "startFromSec": 5.0 } },
+                { "id": "p5", "durationSec": 2.5, "type": "single", "media": { "src": "media/P05.jpg", "kind": "image" } },
+                { "id": "p6", "durationSec": 2.5, "type": "single", "media": { "src": "media/P06.jpg", "kind": "image" } },
+                { "id": "p7", "durationSec": 2.5, "type": "single", "media": { "src": "media/P07.jpg", "kind": "image" } },
+                { "id": "v3", "durationSec": 3.0, "type": "single", "media": { "src": "media/V01.mp4", "kind": "video", "startFromSec": 10.0 } }
+              ]
+            }"#,
+        )
+        .unwrap();
+        let rep_vid_ok = validate_detailed(&tmp, &tl_path).unwrap();
+        assert!(rep_vid_ok.errors.is_empty(), "non-overlapping 3x video should pass: {:?}", rep_vid_ok.errors);
+
+        // 겹치는 구간 테스트
+        fs::write(
+            &tl_path,
+            r#"{
+              "theme": "blue-letter",
+              "bgm": { "src": "bgm/bgm.wav" },
+              "scenes": [
+                { "id": "v1", "durationSec": 4.0, "type": "single", "media": { "src": "media/V01.mp4", "kind": "video", "startFromSec": 1.0 } },
+                { "id": "p2", "durationSec": 2.5, "type": "single", "media": { "src": "media/P01.jpg", "kind": "image" } },
+                { "id": "p3", "durationSec": 2.5, "type": "single", "media": { "src": "media/P02.jpg", "kind": "image" } },
+                { "id": "p4", "durationSec": 2.5, "type": "single", "media": { "src": "media/P03.jpg", "kind": "image" } },
+                { "id": "v2", "durationSec": 3.0, "type": "single", "media": { "src": "media/V01.mp4", "kind": "video", "startFromSec": 2.5 } }
+              ]
+            }"#,
+        )
+        .unwrap();
+        let rep_vid_ov = validate_detailed(&tmp, &tl_path).unwrap();
+        assert!(rep_vid_ov.errors.iter().any(|e| e.code == "video_segment_overlap"));
 
         let _ = fs::remove_dir_all(&tmp);
     }

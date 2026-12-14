@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -41,6 +42,160 @@ struct ManifestInput {
     items: Vec<ManifestItemInput>,
 }
 
+// 소재 사용 횟수(최대 2회) 및 최소 4장면 재등장 간격 추적기
+struct MediaAllocator<'a> {
+    items: &'a [ManifestItemInput],
+    use_counts: Vec<usize>,
+    last_scene: Vec<Option<usize>>,
+    reserved_last: Option<usize>,
+}
+
+impl<'a> MediaAllocator<'a> {
+    fn new(items: &'a [ManifestItemInput]) -> Self {
+        let reserved_last = if items.len() >= 4 {
+            Some(items.len() - 1)
+        } else {
+            None
+        };
+        Self {
+            items,
+            use_counts: vec![0; items.len()],
+            last_scene: vec![None; items.len()],
+            reserved_last,
+        }
+    }
+
+    fn video_offset_for(&self, idx: usize) -> f64 {
+        if self.items[idx].kind == "video" {
+            (self.use_counts[idx] as f64) * 5.0
+        } else {
+            0.0
+        }
+    }
+
+    fn mark(&mut self, idx: usize, scene_idx: usize) {
+        if idx < self.use_counts.len() {
+            self.use_counts[idx] += 1;
+            self.last_scene[idx] = Some(scene_idx);
+        }
+    }
+
+    fn count_unused_body(&self) -> usize {
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| Some(*i) != self.reserved_last && self.use_counts[*i] == 0)
+            .count()
+    }
+
+    // 본문 씬에서 규칙을 어기지 않고 추가할 수 있는 안전한 슬롯 존재 여부
+    fn has_safe_slot(&self, scene_idx: usize, include_reserved: bool) -> bool {
+        self.items.iter().enumerate().any(|(i, it)| {
+            if !include_reserved && Some(i) == self.reserved_last {
+                return false;
+            }
+            let max_use = if it.kind == "video" { 3 } else { 2 };
+            let gap_ok = self.last_scene[i]
+                .map(|p| scene_idx.saturating_sub(p) >= 4)
+                .unwrap_or(true);
+            self.use_counts[i] < max_use && gap_ok
+        })
+    }
+
+    // 규칙 우선(미사용 → 간격>=4 & <2회 → 불가피시 완화)으로 인덱스 선택
+    fn pick(&mut self, want: usize, min_need: usize, scene_idx: usize, include_reserved: bool) -> Vec<(usize, f64)> {
+        let mut chosen: Vec<(usize, f64)> = Vec::new();
+        let mut used_here: HashSet<usize> = HashSet::new();
+
+        // 1순위: 아예 미사용 소재 (아웃트로 예약본 제외 우선, include_reserved면 예약본 우선)
+        if include_reserved {
+            if let Some(ri) = self.reserved_last {
+                if self.use_counts[ri] == 0 && chosen.len() < want {
+                    let off = self.video_offset_for(ri);
+                    chosen.push((ri, off));
+                    used_here.insert(ri);
+                    self.mark(ri, scene_idx);
+                }
+            }
+        }
+        for i in 0..self.items.len() {
+            if chosen.len() >= want {
+                break;
+            }
+            if (!include_reserved && Some(i) == self.reserved_last) || used_here.contains(&i) {
+                continue;
+            }
+            if self.use_counts[i] == 0 {
+                let off = self.video_offset_for(i);
+                chosen.push((i, off));
+                used_here.insert(i);
+                self.mark(i, scene_idx);
+            }
+        }
+
+        // 2순위: 재사용 가능 소재 (이미지 최대 2회, 동영상 최대 3회, 최소 4장면 간격 엄수)
+        while chosen.len() < want {
+            let mut best: Option<(usize, usize)> = None;
+            for i in 0..self.items.len() {
+                if (!include_reserved && Some(i) == self.reserved_last) || used_here.contains(&i) {
+                    continue;
+                }
+                let max_use = if self.items[i].kind == "video" { 3 } else { 2 };
+                if self.use_counts[i] >= max_use {
+                    continue;
+                }
+                let gap = self.last_scene[i]
+                    .map(|p| scene_idx.saturating_sub(p))
+                    .unwrap_or(999);
+                if gap < 4 {
+                    continue;
+                }
+                let score = (10usize.saturating_sub(self.use_counts[i])) * 1000 + gap;
+                if best.map(|(_, bs)| score > bs).unwrap_or(true) {
+                    best = Some((i, score));
+                }
+            }
+            if let Some((bi, _)) = best {
+                let off = self.video_offset_for(bi);
+                chosen.push((bi, off));
+                used_here.insert(bi);
+                self.mark(bi, scene_idx);
+            } else {
+                break;
+            }
+        }
+
+        // 3순위: 최소 필요 개수(보통 1)가 아직 안 찼을 때(극소 풀 1~3장) 간격 최대 후보 보충
+        while chosen.len() < min_need && !self.items.is_empty() {
+            let mut best: Option<(usize, usize)> = None;
+            for i in 0..self.items.len() {
+                if used_here.contains(&i) {
+                    continue;
+                }
+                let gap = self.last_scene[i]
+                    .map(|p| scene_idx.saturating_sub(p))
+                    .unwrap_or(999);
+                let score = gap * 100 + 50usize.saturating_sub(self.use_counts[i]);
+                if best.map(|(_, bs)| score > bs).unwrap_or(true) {
+                    best = Some((i, score));
+                }
+            }
+            if let Some((bi, _)) = best {
+                let off = self.video_offset_for(bi);
+                chosen.push((bi, off));
+                used_here.insert(bi);
+                self.mark(bi, scene_idx);
+            } else {
+                let off = self.video_offset_for(0);
+                chosen.push((0, off));
+                self.mark(0, scene_idx);
+            }
+        }
+
+        chosen
+    }
+}
+
 fn write_silent_wav(path: &Path) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -74,11 +229,12 @@ fn write_silent_wav(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn make_media_item(
+fn make_media_item_with_offset(
     item: &ManifestItemInput,
     audio_mode: &str,
     idx: usize,
     portrait_canvas: bool,
+    start_from_sec: f64,
 ) -> Value {
     let kb_modes = ["zoom-in", "pan-right", "zoom-out", "pan-left"];
     let kb = kb_modes[idx % kb_modes.len()];
@@ -96,7 +252,7 @@ fn make_media_item(
         map.insert("portraitMode".into(), json!("blur-fill"));
     }
     if kind == "video" {
-        map.insert("startFromSec".into(), json!(0));
+        map.insert("startFromSec".into(), json!((start_from_sec * 10.0).round() / 10.0));
         let (vol, duck) = match audio_mode {
             "mute" => (0.0, false),
             "keep" => (0.85, false),
@@ -333,8 +489,8 @@ pub fn run_auto_timeline(
         "handwritten"
     };
 
-    // Scene 1: Template Hero Opening
-    let mut cursor: usize;
+    // Scene 1: Template Hero Opening (장면 0)
+    let mut alloc = MediaAllocator::new(&items);
     let opt_sub = if sub_title.is_empty() && !date_loc.is_empty() {
         Some(date_loc.clone())
     } else if !sub_title.is_empty() {
@@ -342,8 +498,25 @@ pub fn run_auto_timeline(
     } else {
         None
     };
+    let mut used_texts: HashSet<String> = HashSet::new();
+    for t in [Some(main_title.as_str()), opt_sub.as_deref(), Some(opening_caption.as_str())].into_iter().flatten() {
+        let norm = t.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+        if norm.chars().count() >= 4 {
+            used_texts.insert(norm);
+        }
+    }
+
+    let make_from_picks = |picks: &[(usize, f64)]| -> Vec<Value> {
+        picks
+            .iter()
+            .map(|&(idx, off)| make_media_item_with_offset(&items[idx], audio_mode, idx, portrait_canvas, off))
+            .collect()
+    };
+
     match spec.hero_scene_type {
         "kinetic-title" => {
+            let picks = alloc.pick(1, 1, 0, false);
+            let m = make_from_picks(&picks).into_iter().next().unwrap();
             let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": (avg_dur + 0.4).min(4.0),
@@ -351,7 +524,7 @@ pub fn run_auto_timeline(
                 "transitionIn": "fade",
                 "transitionDurationSec": 0.5,
                 "outerFrame": spec.outer_frame,
-                "media": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
+                "media": m,
                 "bigHeadline": main_title,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": "clean" }
             });
@@ -362,14 +535,11 @@ pub fn run_auto_timeline(
                 sc.as_object_mut().unwrap().insert("subHeadline".into(), json!(s));
             }
             scenes.push(sc);
-            cursor = if total_items > 1 { 1 } else { 0 };
         }
         "film-strip" => {
-            let take_n = total_items.min(2);
-            let photos: Vec<Value> = (0..take_n)
-                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
-                .collect();
-            let stamp = build_day_stamp(&items[0], &date_loc);
+            let picks = alloc.pick(total_items.min(2), 1, 0, false);
+            let photos = make_from_picks(&picks);
+            let stamp = build_day_stamp(&items[picks[0].0], &date_loc);
             let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.4,
@@ -387,13 +557,10 @@ pub fn run_auto_timeline(
                 sc.as_object_mut().unwrap().insert("locationSubtitle".into(), json!(s));
             }
             scenes.push(sc);
-            cursor = if total_items > take_n { take_n } else { 0 };
         }
         "magazine-grid" => {
-            let take_n = total_items.min(2);
-            let photos: Vec<Value> = (0..take_n)
-                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
-                .collect();
+            let picks = alloc.pick(total_items.min(2), 1, 0, false);
+            let photos = make_from_picks(&picks);
             let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.5,
@@ -414,13 +581,10 @@ pub fn run_auto_timeline(
                 sc.as_object_mut().unwrap().insert("subHeadline".into(), json!(s));
             }
             scenes.push(sc);
-            cursor = if total_items > take_n { take_n } else { 0 };
         }
         "postcard" => {
-            let take_n = total_items.min(2);
-            let photos: Vec<Value> = (0..take_n)
-                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
-                .collect();
+            let picks = alloc.pick(total_items.min(2), 1, 0, false);
+            let photos = make_from_picks(&picks);
             let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.5,
@@ -438,13 +602,10 @@ pub fn run_auto_timeline(
                 sc.as_object_mut().unwrap().insert("locationSubtitle".into(), json!(s));
             }
             scenes.push(sc);
-            cursor = if total_items > take_n { take_n } else { 0 };
         }
         "polaroid-stack" => {
-            let take_n = total_items.min(2);
-            let photos: Vec<Value> = (0..take_n)
-                .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
-                .collect();
+            let picks = alloc.pick(total_items.min(2), 1, 0, false);
+            let photos = make_from_picks(&picks);
             scenes.push(json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.4,
@@ -457,9 +618,12 @@ pub fn run_auto_timeline(
                 "photos": photos,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": "handwritten" }
             }));
-            cursor = if total_items > take_n { take_n } else { 0 };
         }
         "split" if total_items >= 2 => {
+            let picks = alloc.pick(2, 2, 0, false);
+            let mut media_vals = make_from_picks(&picks);
+            let right = media_vals.pop().unwrap();
+            let left = media_vals.pop().unwrap();
             let mut to = json!({
                 "title": main_title,
                 "style": if has_eng_title { "italic-serif" } else { "clean" },
@@ -476,16 +640,17 @@ pub fn run_auto_timeline(
                 "transitionDurationSec": 0.6,
                 "outerFrame": spec.outer_frame,
                 "splitDirection": "diagonal",
-                "leftMedia": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
-                "rightMedia": make_media_item(&items[1], audio_mode, 1, portrait_canvas),
+                "leftMedia": left,
+                "rightMedia": right,
                 "leftLabel": main_title,
                 "rightLabel": if date_loc.is_empty() { "DAY 01".to_string() } else { date_loc.clone() },
                 "titleOverlay": to,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": cap_style }
             }));
-            cursor = if total_items > 2 { 2 } else { 0 };
         }
         _ => {
+            let picks = alloc.pick(1, 1, 0, false);
+            let m = make_from_picks(&picks).into_iter().next().unwrap();
             let mut to = json!({
                 "title": main_title,
                 "style": if has_eng_title { "italic-serif" } else { "clean" },
@@ -501,12 +666,11 @@ pub fn run_auto_timeline(
                 "transitionIn": "fade",
                 "transitionDurationSec": 0.6,
                 "outerFrame": spec.outer_frame,
-                "media": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
+                "media": m,
                 "titleOverlay": to,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": cap_style },
                 "overlays": [{ "type": "paper-airplane", "preset": "arc-up" }]
             }));
-            cursor = if total_items > 1 { 1 } else { 0 };
         }
     }
 
@@ -516,74 +680,169 @@ pub fn run_auto_timeline(
         "햇살보다 따뜻했던 우리의 순간",
         "오래도록 간직하고 싶은 장면",
         "같은 마음으로 바라본 풍경",
+        "잠시 멈춰 담아둔 계절의 빛",
+        "발걸음마다 쌓이던 반가운 대화",
+        "서로의 온기가 전해지던 시간",
+        "눈부셨던 그날의 공기 그대로",
+        "마음속에 천천히 새겨진 하루",
+        "나란히 서서 웃던 따뜻한 기억",
+        "다시 꺼내 봐도 설레는 한 컷",
+        "골목 끝에서 마주친 작은 설렘",
+        "함께여서 가벼웠던 긴 여정",
+        "잊고 싶지 않은 반짝이던 순간들",
+        "조용한 쉼표가 되어준 풍경",
     ];
-    let mut scene_num = 2usize;
-    let mut used_cutout = false;
-    let end_limit = if total_items >= 4 {
-        total_items.saturating_sub(1)
-    } else {
-        total_items
+    let mut cap_cursor = 0usize;
+    let mut take_unique_text = |preferred: Option<&str>| -> Option<String> {
+        if let Some(cand) = preferred {
+            let norm = cand.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+            if norm.chars().count() < 4 || used_texts.insert(norm) {
+                return Some(cand.to_string());
+            }
+        }
+        while cap_cursor < mid_captions.len() {
+            let cand = mid_captions[cap_cursor];
+            cap_cursor += 1;
+            let norm = cand.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+            if used_texts.insert(norm) {
+                return Some(cand.to_string());
+            }
+        }
+        None
     };
 
-    while cursor < end_limit && scenes.len() < 11 {
-        let cap_text = mid_captions[(scene_num - 2) % mid_captions.len()];
-        let remaining = end_limit - cursor;
+    let is_card_type = |t: &str| {
+        matches!(
+            t,
+            "postcard" | "notebook-outro" | "kinetic-title" | "magazine-grid"
+        )
+    };
+    let mut recent_types: Vec<String> = vec![spec.hero_scene_type.to_string()];
+    let mut scene_num = 2usize;
+    let mut used_cutout = false;
+    let max_body_scenes = if target_total_sec >= 25.0 {
+        ((target_total_sec / avg_dur.max(2.0)).round() as usize).clamp(6, 26)
+    } else {
+        10usize
+    };
 
-        if !used_cutout && !cutouts.is_empty() && remaining >= 1 {
+    while scenes.len() < max_body_scenes && alloc.has_safe_slot(scenes.len(), false) {
+        let cur_idx = scenes.len();
+        let remaining_unused = alloc.count_unused_body();
+        // 본문 씬이 목표 수에 다다르거나 남은 미사용 소재가 없으면 반복 규칙 범위에서만 진행
+        if cur_idx >= 5 && remaining_unused == 0 && !alloc.has_safe_slot(cur_idx, false) {
+            break;
+        }
+        if !used_cutout && !cutouts.is_empty() && alloc.has_safe_slot(cur_idx, false) {
             used_cutout = true;
-            let bg = &items[cursor % total_items];
-            scenes.push(json!({
-                "id": format!("scene_{:02}_cutout", scene_num),
-                "durationSec": avg_dur,
-                "type": "cutout-hero",
-                "transitionIn": "wave",
-                "transitionDurationSec": 0.6,
-                "outerFrame": spec.outer_frame,
-                "cutoutSrc": format!("cutouts/{}", cutouts[0]),
-                "bgMedia": make_media_item(bg, audio_mode, cursor, portrait_canvas),
-                "heroWord": main_title,
-                "accentShape": "circle",
-                "caption": {
-                    "text": cap_text,
-                    "position": "bottom-center",
-                    "style": "note-tag"
+            let picks = alloc.pick(1, 1, cur_idx, false);
+            if !picks.is_empty() {
+                let bg = make_from_picks(&picks).into_iter().next().unwrap();
+                let mut sc = json!({
+                    "id": format!("scene_{:02}_cutout", scene_num),
+                    "durationSec": avg_dur,
+                    "type": "cutout-hero",
+                    "transitionIn": "wave",
+                    "transitionDurationSec": 0.6,
+                    "outerFrame": spec.outer_frame,
+                    "cutoutSrc": format!("cutouts/{}", cutouts[0]),
+                    "bgMedia": bg,
+                    "heroWord": format!("S{:02}", scene_num),
+                    "accentShape": "circle",
+                });
+                if let Some(cap) = take_unique_text(None) {
+                    sc.as_object_mut().unwrap().insert(
+                        "caption".into(),
+                        json!({
+                            "text": cap,
+                            "position": "bottom-center",
+                            "style": "note-tag"
+                        }),
+                    );
                 }
-            }));
-            cursor += 1;
-            scene_num += 1;
-            continue;
+                scenes.push(sc);
+                recent_types.push("cutout-hero".to_string());
+                scene_num += 1;
+                continue;
+            }
         }
 
-        let pattern = spec.body_sequence[(scene_num - 2) % spec.body_sequence.len()];
+        let mut pattern = spec.body_sequence[(scene_num - 2) % spec.body_sequence.len()];
+        // 3연속 같은 유형 및 카드형 2연속 회피
+        let last_t = recent_types.last().map(|s| s.as_str());
+        let prev_t = recent_types.iter().rev().nth(1).map(|s| s.as_str());
+        if last_t == Some(pattern) && prev_t == Some(pattern) {
+            pattern = if pattern == "single" { "split" } else { "single" };
+        }
+        if last_t.is_some_and(&is_card_type) && is_card_type(pattern) {
+            pattern = "single";
+        }
+        // 마지막 본문 씬 직후 아웃트로(카드형)가 오므로 가능하면 비카드형 유지
+        if cur_idx + 1 >= max_body_scenes && is_card_type(pattern) {
+            pattern = "single";
+        }
+
         let trans = if scene_num % 2 == 0 {
             spec.default_transition
         } else {
             "fade"
         };
 
+        let avail_unused = alloc.count_unused_body();
         match pattern {
-            "split" if remaining >= 2 => {
-                let left = make_media_item(&items[cursor], audio_mode, cursor, portrait_canvas);
-                let right = make_media_item(&items[cursor + 1], audio_mode, cursor + 1, portrait_canvas);
-                scenes.push(json!({
-                    "id": format!("scene_{:02}_split", scene_num),
-                    "durationSec": avg_dur,
-                    "type": "split",
-                    "transitionIn": trans,
-                    "transitionDurationSec": 0.55,
-                    "outerFrame": spec.outer_frame,
-                    "splitDirection": "diagonal",
-                    "leftMedia": left,
-                    "rightMedia": right,
-                    "caption": { "text": cap_text, "position": "lower-third", "style": cap_style }
-                }));
-                cursor += 2;
+            "split" if avail_unused >= 2 || (avail_unused == 0 && alloc.has_safe_slot(cur_idx, false)) => {
+                let picks = alloc.pick(2, 2, cur_idx, false);
+                if picks.len() >= 2 && picks[0].0 != picks[1].0 {
+                    let mut mvals = make_from_picks(&picks);
+                    let right = mvals.pop().unwrap();
+                    let left = mvals.pop().unwrap();
+                    let mut sc = json!({
+                        "id": format!("scene_{:02}_split", scene_num),
+                        "durationSec": avg_dur,
+                        "type": "split",
+                        "transitionIn": trans,
+                        "transitionDurationSec": 0.55,
+                        "outerFrame": spec.outer_frame,
+                        "splitDirection": "diagonal",
+                        "leftMedia": left,
+                        "rightMedia": right
+                    });
+                    if let Some(cap) = take_unique_text(None) {
+                        sc.as_object_mut().unwrap().insert(
+                            "caption".into(),
+                            json!({ "text": cap, "position": "lower-third", "style": cap_style }),
+                        );
+                    }
+                    scenes.push(sc);
+                    recent_types.push("split".to_string());
+                } else {
+                    let p1 = picks.into_iter().take(1).collect::<Vec<_>>();
+                    let m = make_from_picks(&p1).into_iter().next().unwrap();
+                    let mut sc = json!({
+                        "id": format!("scene_{:02}_single", scene_num),
+                        "durationSec": avg_dur,
+                        "type": "single",
+                        "transitionIn": trans,
+                        "transitionDurationSec": 0.55,
+                        "outerFrame": spec.outer_frame,
+                        "media": m
+                    });
+                    if let Some(cap) = take_unique_text(None) {
+                        sc.as_object_mut().unwrap().insert(
+                            "caption".into(),
+                            json!({ "text": cap, "position": "bottom-center", "style": cap_style }),
+                        );
+                    }
+                    scenes.push(sc);
+                    recent_types.push("single".to_string());
+                }
             }
-            "postcard" if remaining >= 1 => {
-                let take_n = remaining.min(3);
-                let photos: Vec<Value> = (0..take_n)
-                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
-                    .collect();
+            "postcard" => {
+                let want = if avail_unused >= 3 { 3 } else { avail_unused.max(1).min(2) };
+                let picks = alloc.pick(want, 1, cur_idx, false);
+                let photos = make_from_picks(&picks);
+                let cap_opt = take_unique_text(None);
+                let loc_title = cap_opt.unwrap_or_else(|| format!("PART {:02}", scene_num));
                 scenes.push(json!({
                     "id": format!("scene_{:02}_postcard", scene_num),
                     "durationSec": (avg_dur + 0.3).min(4.2),
@@ -592,19 +851,18 @@ pub fn run_auto_timeline(
                     "transitionDurationSec": 0.65,
                     "outerFrame": "none",
                     "photoLayout": "spread",
-                    "locationTitle": date_loc,
-                    "locationSubtitle": sub_title,
+                    "locationTitle": loc_title,
+                    "locationSubtitle": format!("SCENE {:02}", scene_num),
                     "photos": photos,
                     "overlays": [{ "type": "floating-particles", "variant": "bokeh", "count": 8 }]
                 }));
-                cursor += take_n;
+                recent_types.push("postcard".to_string());
             }
-            "polaroid-stack" if remaining >= 1 => {
-                let take_n = remaining.min(3);
-                let photos: Vec<Value> = (0..take_n)
-                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
-                    .collect();
-                scenes.push(json!({
+            "polaroid-stack" => {
+                let want = if avail_unused >= 3 { 3 } else { avail_unused.max(1).min(2) };
+                let picks = alloc.pick(want, 1, cur_idx, false);
+                let photos = make_from_picks(&picks);
+                let mut sc = json!({
                     "id": format!("scene_{:02}_polaroid", scene_num),
                     "durationSec": avg_dur + 0.2,
                     "type": "polaroid-stack",
@@ -613,17 +871,22 @@ pub fn run_auto_timeline(
                     "outerFrame": "none",
                     "photoLayout": "spread",
                     "photos": photos,
-                    "overlays": [{ "type": "sparkles", "count": 8 }],
-                    "caption": { "text": cap_text, "position": "bottom-center", "style": cap_style }
-                }));
-                cursor += take_n;
+                    "overlays": [{ "type": "sparkles", "count": 8 }]
+                });
+                if let Some(cap) = take_unique_text(None) {
+                    sc.as_object_mut().unwrap().insert(
+                        "caption".into(),
+                        json!({ "text": cap, "position": "bottom-center", "style": cap_style }),
+                    );
+                }
+                scenes.push(sc);
+                recent_types.push("polaroid-stack".to_string());
             }
             "film-strip" => {
-                let take_n = remaining.min(2);
-                let photos: Vec<Value> = (0..take_n)
-                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
-                    .collect();
-                scenes.push(json!({
+                let want = if avail_unused >= 2 { 2 } else { 1 };
+                let picks = alloc.pick(want, 1, cur_idx, false);
+                let photos = make_from_picks(&picks);
+                let mut sc = json!({
                     "id": format!("scene_{:02}_film", scene_num),
                     "durationSec": avg_dur,
                     "type": "film-strip",
@@ -632,17 +895,20 @@ pub fn run_auto_timeline(
                     "outerFrame": spec.outer_frame,
                     "media": photos[0],
                     "photos": photos,
-                    "dateStamp": build_day_stamp(&items[cursor], &date_loc),
-                    "locationTitle": title,
-                    "locationSubtitle": cap_text
-                }));
-                cursor += take_n;
+                    "dateStamp": build_day_stamp(&items[picks[0].0], &date_loc),
+                    "locationTitle": format!("CUT {:02}", scene_num),
+                });
+                if let Some(cap) = take_unique_text(None) {
+                    sc.as_object_mut().unwrap().insert("locationSubtitle".into(), json!(cap));
+                }
+                scenes.push(sc);
+                recent_types.push("film-strip".to_string());
             }
             "magazine-grid" => {
-                let take_n = remaining.min(3);
-                let photos: Vec<Value> = (0..take_n)
-                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
-                    .collect();
+                let want = if avail_unused >= 3 { 3 } else { avail_unused.max(1).min(2) };
+                let picks = alloc.pick(want, 1, cur_idx, false);
+                let photos = make_from_picks(&picks);
+                let headline = take_unique_text(None).unwrap_or_else(|| format!("VOL {:02}", scene_num));
                 scenes.push(json!({
                     "id": format!("scene_{:02}_mag", scene_num),
                     "durationSec": avg_dur + 0.2,
@@ -650,19 +916,18 @@ pub fn run_auto_timeline(
                     "transitionIn": "fade",
                     "transitionDurationSec": 0.6,
                     "outerFrame": spec.outer_frame,
-                    "issueLabel": build_day_stamp(&items[cursor], &date_loc),
+                    "issueLabel": build_day_stamp(&items[picks[0].0], &date_loc),
                     "kickerText": format!("SCENE {:02}", scene_num),
-                    "bigHeadline": main_title,
-                    "subHeadline": cap_text,
+                    "bigHeadline": headline,
                     "photos": photos
                 }));
-                cursor += take_n;
+                recent_types.push("magazine-grid".to_string());
             }
             "collage-grid" => {
-                let take_n = remaining.min(4);
-                let photos: Vec<Value> = (0..take_n)
-                    .map(|k| make_media_item(&items[cursor + k], audio_mode, cursor + k, portrait_canvas))
-                    .collect();
+                let want = if avail_unused >= 4 { 4 } else { avail_unused.max(1).min(2) };
+                let picks = alloc.pick(want, 1, cur_idx, false);
+                let photos = make_from_picks(&picks);
+                let loc = take_unique_text(None).unwrap_or_else(|| format!("REC {:02}", scene_num));
                 scenes.push(json!({
                     "id": format!("scene_{:02}_collage", scene_num),
                     "durationSec": avg_dur + 0.2,
@@ -670,15 +935,17 @@ pub fn run_auto_timeline(
                     "transitionIn": trans,
                     "transitionDurationSec": 0.55,
                     "outerFrame": spec.outer_frame,
-                    "locationTitle": title,
-                    "dateStamp": build_day_stamp(&items[cursor], &date_loc),
+                    "locationTitle": loc,
+                    "dateStamp": build_day_stamp(&items[picks[0].0], &date_loc),
                     "photos": photos
                 }));
-                cursor += take_n;
+                recent_types.push("collage-grid".to_string());
             }
             "kinetic-title" => {
-                let m = make_media_item(&items[cursor], audio_mode, cursor, portrait_canvas);
-                let mut sc = json!({
+                let picks = alloc.pick(1, 1, cur_idx, false);
+                let m = make_from_picks(&picks).into_iter().next().unwrap();
+                let hl = take_unique_text(None).unwrap_or_else(|| format!("PART {:02}", scene_num));
+                scenes.push(json!({
                     "id": format!("scene_{:02}_kinetic", scene_num),
                     "durationSec": spec.min_sec.max(1.5),
                     "type": "kinetic-title",
@@ -686,36 +953,45 @@ pub fn run_auto_timeline(
                     "transitionDurationSec": 0.45,
                     "outerFrame": spec.outer_frame,
                     "media": m,
-                    "kickerText": build_day_stamp(&items[cursor], &date_loc),
-                    "bigHeadline": cap_text
-                });
-                if !sub_title.is_empty() {
-                    sc.as_object_mut().unwrap().insert("subHeadline".into(), json!(sub_title));
-                }
-                scenes.push(sc);
-                cursor += 1;
+                    "kickerText": build_day_stamp(&items[picks[0].0], &date_loc),
+                    "bigHeadline": hl
+                }));
+                recent_types.push("kinetic-title".to_string());
             }
             _ => {
-                let m = make_media_item(&items[cursor], audio_mode, cursor, portrait_canvas);
-                scenes.push(json!({
+                let picks = alloc.pick(1, 1, cur_idx, false);
+                let m = make_from_picks(&picks).into_iter().next().unwrap();
+                let mut sc = json!({
                     "id": format!("scene_{:02}_single", scene_num),
                     "durationSec": avg_dur,
                     "type": "single",
                     "transitionIn": trans,
                     "transitionDurationSec": 0.55,
                     "outerFrame": spec.outer_frame,
-                    "media": m,
-                    "caption": { "text": cap_text, "position": "bottom-center", "style": cap_style }
-                }));
-                cursor += 1;
+                    "media": m
+                });
+                if let Some(cap) = take_unique_text(None) {
+                    sc.as_object_mut().unwrap().insert(
+                        "caption".into(),
+                        json!({ "text": cap, "position": "bottom-center", "style": cap_style }),
+                    );
+                }
+                scenes.push(sc);
+                recent_types.push("single".to_string());
             }
         }
         scene_num += 1;
+        if alloc.count_unused_body() == 0 && !alloc.has_safe_slot(scenes.len(), false) {
+            break;
+        }
     }
 
-    // Closing Scene matching spec.outro_scene_type
+    // 마지막 씬이 카드형이면 아웃트로(카드형) 직전 완충 씬 삽입 가능 시 삽입
+    let outro_idx = scenes.len();
     if spec.outro_scene_type == "kinetic-title" {
-        let last_item = &items[total_items - 1];
+        let picks = alloc.pick(1, 1, outro_idx, true);
+        let m = make_from_picks(&picks).into_iter().next().unwrap();
+        let h1 = take_unique_text(Some(ending_lines[0].as_str())).unwrap_or_else(|| "FIN".into());
         let mut sc = json!({
             "id": format!("scene_{:02}_outro", scene_num),
             "durationSec": 2.4,
@@ -723,19 +999,24 @@ pub fn run_auto_timeline(
             "transitionIn": "fade",
             "transitionDurationSec": 0.55,
             "outerFrame": spec.outer_frame,
-            "media": make_media_item(last_item, audio_mode, total_items - 1, portrait_canvas),
-            "bigHeadline": ending_lines[0],
-            "subHeadline": ending_lines.get(1).cloned().unwrap_or_default()
+            "media": m,
+            "bigHeadline": h1,
+            "subHeadline": take_unique_text(ending_lines.get(1).map(|s| s.as_str())).unwrap_or_default()
         });
         if !date_loc.is_empty() {
-            sc.as_object_mut().unwrap().insert("kickerText".into(), json!(date_loc));
+            sc.as_object_mut().unwrap().insert("kickerText".into(), json!("FIN."));
         }
         scenes.push(sc);
     } else {
-        let outro_start = total_items.saturating_sub(3);
-        let outro_photos: Vec<Value> = (outro_start..total_items)
-            .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
-            .collect();
+        // 최소 1장, 안전 후보 있으면 최대 3장 (4장면 간격 + 최대 2회 준수)
+        let picks = alloc.pick(3, 1, outro_idx, true);
+        let outro_photos = make_from_picks(&picks);
+        let closing_joined = ending_lines.join(" ");
+        let final_lines = if used_texts.insert(closing_joined.to_ascii_lowercase()) {
+            ending_lines.clone()
+        } else {
+            vec!["끝.".into()]
+        };
         let mut sc = json!({
             "id": format!("scene_{:02}_outro", scene_num),
             "durationSec": 3.4,
@@ -745,11 +1026,11 @@ pub fn run_auto_timeline(
             "outerFrame": "none",
             "photoLayout": "spread",
             "outroPhotos": outro_photos,
-            "closingLines": ending_lines,
+            "closingLines": final_lines,
             "overlays": [{ "type": "paper-airplane", "preset": "outro-loop" }]
         });
         if !date_loc.is_empty() {
-            sc.as_object_mut().unwrap().insert("signature".into(), json!(date_loc));
+            sc.as_object_mut().unwrap().insert("signature".into(), json!("FIN."));
         }
         scenes.push(sc);
     }

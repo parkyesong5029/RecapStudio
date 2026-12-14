@@ -23,7 +23,7 @@ use crate::custom_templates::{
 use crate::templates::{
     aspect_dimensions, find_template, recommend_templates, TEMPLATE_CATALOG,
 };
-use crate::validate::{validate_detailed, validate_report};
+use crate::validate::validate_detailed;
 
 // Embedded Studio GUI assets (compiled directly into binary)
 const INDEX_HTML: &str = include_str!("../../gui/index.html");
@@ -2037,6 +2037,7 @@ fn compose_agent_prompt(
         ),
         "다중 사진 씬(`postcard`, `polaroid-stack`, `notebook-outro`)에는 반드시 `\"photoLayout\": \"spread\"` 를 사용하여 사진이 서로 겹치지 않게 배치하세요.".to_string(),
         "제목·문구 규칙: `input/brief.md`의 메인 타이틀(영문)이 비어 있으면 억지 영문 문구(예: `blue / summer memories`)를 만들지 말고 영문 제목 줄을 생략하세요. GUI 예시 placeholder 문구나 사진 EXIF 계절과 어긋나는 계절 단어도 절대 넣지 마세요.".to_string(),
+        "반복 제한 규칙(필수): 같은 원본 사진은 전체 최대 2회(가능하면 1회), 재등장 간격 최소 4장면 이상 유지하세요. 동영상은 겹치지 않는 구간에 한해 1회 추가 허용. 같은 제목·자막·카드 문구를 2개 이상 장면에 반복 금지, 같은 scene type 3연속 및 카드형(postcard/notebook-outro/kinetic-title/magazine-grid) 2연속 금지.".to_string(),
         "허용 스키마 요약 -> `type`: `single|split|postcard|polaroid-stack|cutout-hero|notebook-outro|film-strip|magazine-grid|kinetic-title|collage-grid` (주의: `full-bleed`가 아니라 `single`을 사용!), `transitionIn`: `none|fade|wave|diagonal|color-bars|light-leak`, `outerFrame`: `none|cream|navy|tilted-cream|cinema|filmstrip|minimal-white`, `lookPreset`: `clean|cinema-grade|vintage-35mm|bright-airy|moody-night|pastel-film`, 첫 씬 `titleOverlay`: `{title, subtitle, style: \"italic-serif\", position: \"center\", offsetX?, offsetY?}`, 자막 `caption`: `{text, position, style, offsetX?, offsetY?}`, 마지막 씬 `notebook-outro`: `{outroPhotos, closingLines, signature}` 또는 `kinetic-title`, 루트 `bgm`: `{src, startFromSec, volume, fadeInSec, fadeOutSec}` 및 다중곡 `bgmTracks`.".to_string(),
     ];
 
@@ -2308,6 +2309,9 @@ enum StepKind {
         fallback_auto_timeline: bool,
         require_change_on_prep: bool,
         display_cmd: String,
+        agent_id: String,
+        custom_tpl: String,
+        auto_approve: bool,
     },
 }
 
@@ -2537,6 +2541,9 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                             fallback_auto_timeline: false,
                             require_change_on_prep: false,
                             display_cmd,
+                            agent_id: agent_id.clone(),
+                            custom_tpl: custom_tpl.clone(),
+                            auto_approve,
                         },
                     });
                     push_normal(
@@ -2587,6 +2594,9 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                             fallback_auto_timeline: true,
                             require_change_on_prep: prep_ran,
                             display_cmd,
+                            agent_id: agent_id.clone(),
+                            custom_tpl: custom_tpl.clone(),
+                            auto_approve,
                         },
                     });
                     push_normal(&mut steps, "4/5 영상 구성 검증", self_step(vec!["validate".into()]));
@@ -2636,6 +2646,9 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         fallback_auto_timeline: true,
                         require_change_on_prep: true,
                         display_cmd,
+                        agent_id: agent_id.clone(),
+                        custom_tpl: custom_tpl.clone(),
+                        auto_approve,
                     },
                 });
                 push_normal(&mut steps, "4/5 영상 구성 검증", self_step(vec!["validate".into()]));
@@ -2729,14 +2742,83 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                 break;
                             }
                         }
-                        StepKind::AgentDirecting { fallback_auto_timeline, require_change_on_prep, .. } => {
+                        StepKind::AgentDirecting {
+                            fallback_auto_timeline,
+                            require_change_on_prep,
+                            agent_id: ref step_agent_id,
+                            custom_tpl: ref step_custom_tpl,
+                            auto_approve: step_auto_approve,
+                            ..
+                        } => {
                             let _ = sync_custom_registry(&ctx.root);
                             preflight_timeline_bgm_sync(&ctx.root);
-                            let val_res = validate_report(&ctx.root, &tl_path);
+                            let mut detailed_res = validate_detailed(&ctx.root, &tl_path);
                             let after_mtime = fs::metadata(&tl_path).and_then(|m| m.modified()).ok();
                             let changed = after_mtime != before_mtime && after_mtime.is_some();
                             let stale_after_prep = require_change_on_prep && before_mtime.is_some() && !changed;
-                            if code == 0 && val_res.is_ok() && !stale_after_prep {
+
+                            // 1회 자동 재기획: 에이전트 종료가 정상(code == 0)이지만 반복·문구 규칙 위반이 있는 경우
+                            let mut rule_errors_remain = false;
+                            if code == 0 && !stale_after_prep {
+                                if let Ok(ref rep) = detailed_res {
+                                    for w in &rep.warnings {
+                                        ctx.jobs.lock().unwrap().push_log("info", &format!("[경고] {}", w.message));
+                                    }
+                                    if !rep.errors.is_empty() {
+                                        let err_list: Vec<String> = rep
+                                            .errors
+                                            .iter()
+                                            .map(|e| format!("- [{}] {}", e.code, e.message))
+                                            .collect();
+                                        let replan_prompt_path = ctx.root.join("work/.agent_replan_prompt.md");
+                                        let replan_body = format!(
+                                            "방금 생성한 `video-engine/src/data/timeline.json` 에 다음 반복·문구 규칙 위반이 발견되었습니다.\n\n{}\n\n위 위반 항목만 정확히 해소하도록 `video-engine/src/data/timeline.json` 을 1회 수정 저장하세요.\n- 같은 원본 사진 최대 2회, 재등장 간격 최소 4장면\n- 동영상은 겹치지 않는 구간에 한해 +1회 허용\n- 같은 카드·자막·제목 문구 2개 이상 장면 반복 금지, placeholder 문구 금지\n- 같은 scene type 3연속 및 카드형 2연속 회피",
+                                            err_list.join("\n")
+                                        );
+                                        let _ = fs::create_dir_all(ctx.root.join("work"));
+                                        let _ = fs::write(&replan_prompt_path, &replan_body);
+                                        ctx.jobs.lock().unwrap().push_log(
+                                            "info",
+                                            &format!(
+                                                "[안내] 반복·문구 규칙 위반 {}건이 발견되어 에이전트에게 1회 자동 재기획을 요청합니다.",
+                                                rep.errors.len()
+                                            ),
+                                        );
+                                        if let Ok((replan_cmd, _)) = make_agent_command(
+                                            &ctx.root,
+                                            step_agent_id,
+                                            &replan_body,
+                                            step_custom_tpl,
+                                            step_auto_approve,
+                                        ) {
+                                            if let Ok(re_code) = spawn_and_stream_command(replan_cmd, &ctx) {
+                                                if re_code == 0 {
+                                                    preflight_timeline_bgm_sync(&ctx.root);
+                                                    detailed_res = validate_detailed(&ctx.root, &tl_path);
+                                                }
+                                            }
+                                        }
+                                        if let Ok(ref rep2) = detailed_res {
+                                            if !rep2.errors.is_empty() {
+                                                rule_errors_remain = true;
+                                                for e in &rep2.errors {
+                                                    ctx.jobs.lock().unwrap().push_log(
+                                                        "info",
+                                                        &format!("[경고] 재기획 후 잔여 규칙 위반 (사용자 확인 필요): {}", e.message),
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            let schema_ok_and_valid = detailed_res
+                                .as_ref()
+                                .map(|r| r.errors.is_empty())
+                                .unwrap_or(false);
+
+                            if code == 0 && schema_ok_and_valid && !stale_after_prep {
                                 final_code = Some(0);
                                 let note = if changed {
                                     "[OK] AI 에이전트가 video-engine/src/data/timeline.json 을 정상 작성했습니다."
@@ -2744,11 +2826,23 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                     "[OK] 유효한 video-engine/src/data/timeline.json 을 확인했습니다."
                                 };
                                 ctx.jobs.lock().unwrap().push_log("ok", note);
+                            } else if code == 0 && !stale_after_prep && rule_errors_remain {
+                                // 1회 재기획 후에도 반복/문구 위반이 남으면 사용자에게 맡기고 경고를 남긴 채 진행/완료
+                                final_code = Some(0);
+                                ctx.jobs.lock().unwrap().push_log(
+                                    "info",
+                                    "[경고] 1회 자동 재기획 후에도 일부 반복·문구 경고가 남아 있습니다. 장면 편집 상단 배너를 확인해 주세요.",
+                                );
                             } else if fallback_auto_timeline {
                                 let reason = if stale_after_prep {
                                     "새로운 소재 정리 후 AI 에이전트가 timeline.json 을 갱신하지 않음".to_string()
                                 } else {
-                                    match &val_res {
+                                    match &detailed_res {
+                                        Ok(rep) if !rep.errors.is_empty() => format!(
+                                            "종료 코드: {}, 규칙 오류: {}",
+                                            code,
+                                            rep.errors[0].message
+                                        ),
                                         Ok(_) => format!("에이전트 종료 코드 {}", code),
                                         Err(e) => format!("종료 코드: {}, 검증: {}", code, e),
                                     }
@@ -2828,7 +2922,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                             step.name, code
                                         ),
                                     );
-                                } else if let Err(e) = val_res {
+                                } else if let Err(e) = detailed_res {
                                     ctx.jobs.lock().unwrap().push_log(
                                         "err",
                                         &format!(
