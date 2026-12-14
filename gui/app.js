@@ -1144,7 +1144,7 @@
       const list = $('mediaList');
       if (!state.mediaFiles.length) {
         list.innerHTML =
-          '<div class="muted-note" style="grid-column: 1 / -1; padding: 12px 4px;">사진·영상이 없어요. 파일을 끌어다 놓거나 데모 체험을 열어봐요.</div>';
+          '<div class="muted-note media-empty-note">사진·영상이 없어요. 파일을 끌어다 놓거나 데모 체험을 열어봐요.</div>';
         updateMediaBulkBarUI();
         return;
       }
@@ -2833,7 +2833,7 @@
             .map(
               (ov, idx) => `
             <div class="ov-list-row">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" title="${escapeHtml(ov.prompt || ov.src)}">#${idx + 1} ${escapeHtml(ov.prompt || String(ov.src).split('/').pop())} (${Math.round(ov.width || 0)}px)</span>
+              <span class="ov-row-label" title="${escapeHtml(ov.prompt || ov.src)}">#${idx + 1} ${escapeHtml(ov.prompt || String(ov.src).split('/').pop())} (${Math.round(ov.width || 0)}px)</span>
               <button type="button" class="btn btn-ghost btn-xs btn-del-ai-overlay" data-ov-idx="${idx}">삭제</button>
             </div>
           `
@@ -2879,7 +2879,7 @@
         ${
           scene.type === 'custom'
             ? `
-        <div class="form-group" style="margin-top:6px;">
+        <div class="form-group insp-slug-group">
           <label for="inspCustomComp">커스텀 컴포넌트 슬러그 (기본: default)</label>
           <input type="text" id="inspCustomComp" value="${escapeHtml(scene.customComponent || '')}" placeholder="default 또는 커스텀 슬러그" />
         </div>
@@ -2992,7 +2992,7 @@
         ${
           multiPhotos && !customSlots
             ? `
-          <div class="toolbar-row" style="margin-top:6px;">
+          <div class="toolbar-row slot-actions-row">
             <button type="button" class="btn btn-ghost btn-xs flex-1" id="btnAddSlotPhoto" ${multiPhotos.length >= maxPhotosAllowed ? 'disabled' : ''}>+ 사진 추가</button>
             <button type="button" class="btn btn-ghost btn-xs flex-1" id="btnRemSlotPhoto" ${multiPhotos.length <= 1 ? 'disabled' : ''}>- 현재 사진 빼기</button>
           </div>
@@ -3124,7 +3124,7 @@
       <div class="insp-section">
         <div class="insp-title">
           <span>자막 스타일 & 위치 (드래그 가능)</span>
-          <div style="display:flex;gap:4px;">
+          <div class="insp-cap-actions">
             ${scene.caption?.text ? '<button type="button" class="btn btn-ghost btn-xs" id="btnResetCapOffset">위치 초기화</button>' : ''}
             ${scene.caption?.text ? '<button type="button" class="btn btn-ghost btn-xs" id="btnRemoveCap">자막 제거</button>' : ''}
           </div>
@@ -4392,12 +4392,17 @@
       state.agyLoggedIn = Boolean(s.loggedIn);
       const dot = $('agyAuthDot');
       dot.className = `agent-dot ${s.loggedIn ? 'installed' : s.installed ? 'custom' : ''}`;
-      $('agyAuthTitle').textContent = s.loggedIn
+      const titleText = s.loggedIn
         ? 'Antigravity Google 계정 연결됨'
         : s.installed
           ? 'Antigravity Google 계정 로그인 필요'
           : 'Antigravity 도구 미설치';
-      $('agyAuthSub').textContent = s.statusText || '';
+      $('agyAuthTitle').textContent = titleText;
+      const cleanSub = String(s.statusText || '')
+        .replace(/\s*CLI\s*\(agy\)/gi, ' 도구')
+        .replace(/\s+/g, ' ')
+        .trim();
+      $('agyAuthSub').textContent = cleanSub && cleanSub !== titleText ? cleanSub : '';
     } catch {
       $('agyAuthTitle').textContent = 'Antigravity 상태 확인 실패';
     }
@@ -4959,7 +4964,7 @@
 
     if (!customList.length) {
       cGrid.innerHTML =
-        '<div class="muted-note" style="padding:10px 4px;">저장된 내 템플릿이 없어요. 위에서 새 템플릿을 만들거나 현재 구성을 보관해요.</div>';
+        '<div class="muted-note tpl-empty-note">저장된 내 템플릿이 없어요. 위에서 새 템플릿을 만들거나 현재 구성을 보관해요.</div>';
       return;
     }
 
@@ -4979,7 +4984,7 @@
         const compCount = Array.isArray(compArr) ? compArr.length : 0;
         return `
           <div class="tpl-card ${isSelected ? 'selected' : ''}">
-            <div style="position:relative;">
+            <div class="tpl-thumb-wrap">
               <div class="tpl-preview-box">
                 <img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(ct.nameKo || ct.slug)}" class="tpl-preview-img" loading="lazy" />
                 <div class="tpl-preview-scrim"></div>
@@ -5076,7 +5081,7 @@
             <div class="tpl-rec-chip ${i === 0 ? 'top-1' : ''}">
               <div class="tpl-rec-top">
                 ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(rec.name_ko)}" class="tpl-rec-thumb" loading="lazy" />` : ''}
-                <div style="flex:1;min-width:0;">
+                <div class="tpl-rec-info">
                   <div class="tpl-rec-head">
                     <span>${i === 0 ? '<span class="rec-badge">추천</span> ' : `#${i + 1} `}${escapeHtml(rec.name_ko)}</span>
                     <span class="tpl-score-pill">매칭 ${rec.score}점</span>
@@ -5084,7 +5089,7 @@
                   <div class="tpl-rec-reason">${escapeHtml(reason)}</div>
                 </div>
               </div>
-              <div style="display:flex;justify-content:flex-end;margin-top:auto;">
+              <div class="tpl-rec-actions">
                 <button type="button" class="btn btn-secondary btn-xs tpl-quick-apply" data-tpl-id="${escapeHtml(rec.template_id)}">
                   ${isCurrent ? '선택됨 · 재생성' : '이 템플릿 적용'}
                 </button>
@@ -5132,7 +5137,7 @@
           .join('');
         return `
           <div class="tpl-card ${isSelected ? 'selected' : ''}" data-card-tpl="${escapeHtml(t.id)}">
-            <div style="position:relative;">
+            <div class="tpl-thumb-wrap">
               ${buildTemplateMiniPreviewHtml(t)}
               <span class="tpl-mini-badge">${escapeHtml(badgeText)}</span>
             </div>
