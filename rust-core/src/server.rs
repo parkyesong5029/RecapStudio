@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, BufWriter, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
@@ -527,6 +527,11 @@ struct AgentInfo {
     command: String,
     installed: bool,
     resolved_path: String,
+    version: String,
+    auth_status: String,
+    status_label: String,
+    install_cmd: String,
+    guide_anchor: String,
 }
 
 struct SharedCtx {
@@ -986,26 +991,287 @@ fn build_claude_direct_command(loc: &CliLocation, args: &[String], cwd: &Path) -
     (c, display)
 }
 
-fn list_agents() -> Vec<AgentInfo> {
+static AGENT_STATUS_CACHE: OnceLock<Mutex<Option<(Instant, Vec<AgentInfo>)>>> = OnceLock::new();
+
+fn extract_semver_token(raw: &str) -> String {
+    for tok in raw.split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')') {
+        let trimmed = tok.trim().trim_start_matches('v').trim_matches('.');
+        let parts: Vec<&str> = trimmed.split('.').collect();
+        if parts.len() >= 2
+            && parts.len() <= 4
+            && parts.iter().all(|p| !p.is_empty() && p.chars().all(|ch| ch.is_ascii_digit()))
+        {
+            return trimmed.to_string();
+        }
+    }
+    String::new()
+}
+
+fn detect_cli_version(loc: &CliLocation) -> String {
+    let mut cmd = build_cli_command(loc, &["--version".to_string()], Path::new("."));
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    let Ok(mut child) = cmd.spawn() else {
+        return String::new();
+    };
+    let deadline = Instant::now() + Duration::from_millis(2500);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return String::new();
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            Err(_) => return String::new(),
+        }
+    }
+    if let Ok(out) = child.wait_with_output() {
+        let mut combined = String::from_utf8_lossy(&out.stdout).to_string();
+        combined.push(' ');
+        combined.push_str(&String::from_utf8_lossy(&out.stderr));
+        return extract_semver_token(&combined);
+    }
+    String::new()
+}
+
+fn has_nonempty_file(path: &Path, min_bytes: u64) -> bool {
+    path.is_file() && fs::metadata(path).map(|m| m.len() > min_bytes).unwrap_or(false)
+}
+
+fn non_empty_env(key: &str) -> bool {
+    std::env::var(key)
+        .ok()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+}
+
+fn detect_agent_auth(id: &str, root: Option<&Path>) -> (&'static str, &'static str) {
+    let homes = find_home_dirs();
+    let settings = root.map(load_settings);
+    match id {
+        "claude" => {
+            if non_empty_env("ANTHROPIC_API_KEY")
+                || homes.iter().any(|h| {
+                    has_nonempty_file(&h.join(".claude/.credentials.json"), 10)
+                        || has_nonempty_file(&h.join(".claude/credentials.json"), 10)
+                        || has_nonempty_file(&h.join(".claude.json"), 20)
+                })
+            {
+                ("ready", "설치됨")
+            } else {
+                ("login_needed", "로그인 필요")
+            }
+        }
+        "agy" => {
+            let has_key = non_empty_env("GEMINI_API_KEY")
+                || settings
+                    .as_ref()
+                    .map(|s| !s.gemini_api_key.trim().is_empty())
+                    .unwrap_or(false);
+            let has_creds = homes.iter().any(|h| {
+                if let Ok(raw) = fs::read_to_string(h.join(".gemini/google_accounts.json")) {
+                    if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                        if v.get("active")
+                            .and_then(|x| x.as_str())
+                            .map(|s| !s.trim().is_empty())
+                            .unwrap_or(false)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                has_nonempty_file(&h.join(".gemini/oauth_creds.json"), 20)
+                    || has_nonempty_file(&h.join(".gemini/antigravity-cli/oauth_creds.json"), 20)
+            });
+            if has_key || has_creds {
+                ("ready", "설치됨")
+            } else {
+                ("login_needed", "로그인 필요")
+            }
+        }
+        "codex" => {
+            let has_key = non_empty_env("OPENAI_API_KEY")
+                || settings
+                    .as_ref()
+                    .map(|s| !s.openai_api_key.trim().is_empty())
+                    .unwrap_or(false);
+            let has_auth = homes
+                .iter()
+                .any(|h| has_nonempty_file(&h.join(".codex/auth.json"), 10));
+            if has_key || has_auth {
+                ("ready", "설치됨")
+            } else {
+                ("login_needed", "로그인 필요")
+            }
+        }
+        "gemini" => {
+            // 2026-06-18 이후 개인 Google 계정 대신 GEMINI_API_KEY 사용 권장
+            let has_key = non_empty_env("GEMINI_API_KEY")
+                || settings
+                    .as_ref()
+                    .map(|s| !s.gemini_api_key.trim().is_empty())
+                    .unwrap_or(false);
+            let has_oauth = homes
+                .iter()
+                .any(|h| has_nonempty_file(&h.join(".gemini/oauth_creds.json"), 20));
+            if has_key || has_oauth {
+                ("ready", "설치됨")
+            } else {
+                ("api_key_needed", "API 키 필요")
+            }
+        }
+        _ => ("custom", "사용자 지정"),
+    }
+}
+
+fn demo_mock_agents() -> Vec<AgentInfo> {
+    vec![
+        AgentInfo {
+            id: "claude".into(),
+            name: "Claude Code".into(),
+            command: "claude".into(),
+            installed: true,
+            resolved_path: "C:\\Users\\Demo\\.local\\bin\\claude.exe".into(),
+            version: "2.1.12".into(),
+            auth_status: "ready".into(),
+            status_label: "설치됨 · v2.1.12".into(),
+            install_cmd: "irm https://claude.ai/install.ps1 | iex".into(),
+            guide_anchor: "11-agents#claude".into(),
+        },
+        AgentInfo {
+            id: "agy".into(),
+            name: "Antigravity".into(),
+            command: "agy".into(),
+            installed: true,
+            resolved_path: "C:\\Users\\Demo\\AppData\\Local\\agy\\bin\\agy.cmd".into(),
+            version: "0.8.4".into(),
+            auth_status: "login_needed".into(),
+            status_label: "로그인 필요".into(),
+            install_cmd: "irm https://antigravity.google/cli/install.ps1 | iex".into(),
+            guide_anchor: "11-agents#antigravity".into(),
+        },
+        AgentInfo {
+            id: "codex".into(),
+            name: "Codex CLI".into(),
+            command: "codex".into(),
+            installed: false,
+            resolved_path: String::new(),
+            version: String::new(),
+            auth_status: "not_installed".into(),
+            status_label: "설치 안 됨".into(),
+            install_cmd: "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"".into(),
+            guide_anchor: "11-agents#codex".into(),
+        },
+        AgentInfo {
+            id: "gemini".into(),
+            name: "Gemini CLI".into(),
+            command: "gemini".into(),
+            installed: true,
+            resolved_path: "C:\\Users\\Demo\\AppData\\Roaming\\npm\\gemini.cmd".into(),
+            version: "0.18.0".into(),
+            auth_status: "api_key_needed".into(),
+            status_label: "API 키 필요".into(),
+            install_cmd: "npm install -g @google/gemini-cli".into(),
+            guide_anchor: "11-agents#gemini".into(),
+        },
+        AgentInfo {
+            id: "custom".into(),
+            name: "Custom CLI".into(),
+            command: "custom".into(),
+            installed: true,
+            resolved_path: String::new(),
+            version: String::new(),
+            auth_status: "custom".into(),
+            status_label: "사용자 지정".into(),
+            install_cmd: String::new(),
+            guide_anchor: "11-agents#custom".into(),
+        },
+    ]
+}
+
+fn list_agents(force_refresh: bool, root: Option<&Path>) -> Vec<AgentInfo> {
+    if std::env::var("RECAP_MOCK_AGENTS").ok().as_deref() == Some("demo") {
+        return demo_mock_agents();
+    }
+
+    let cache = AGENT_STATUS_CACHE.get_or_init(|| Mutex::new(None));
+    if !force_refresh {
+        if let Ok(guard) = cache.lock() {
+            if let Some((ts, ref cached)) = *guard {
+                if ts.elapsed() < Duration::from_secs(30) {
+                    return cached.clone();
+                }
+            }
+        }
+    }
+
     let specs = [
-        ("claude", "Claude Code", "claude"),
-        ("agy", "Antigravity", "agy"),
-        ("codex", "Codex CLI", "codex"),
-        ("gemini", "Gemini CLI", "gemini"),
+        (
+            "claude",
+            "Claude Code",
+            "claude",
+            "irm https://claude.ai/install.ps1 | iex",
+            "11-agents#claude",
+        ),
+        (
+            "agy",
+            "Antigravity",
+            "agy",
+            "irm https://antigravity.google/cli/install.ps1 | iex",
+            "11-agents#antigravity",
+        ),
+        (
+            "codex",
+            "Codex CLI",
+            "codex",
+            "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
+            "11-agents#codex",
+        ),
+        (
+            "gemini",
+            "Gemini CLI",
+            "gemini",
+            "npm install -g @google/gemini-cli",
+            "11-agents#gemini",
+        ),
     ];
     let mut out = Vec::new();
-    for (id, label, cmd_name) in specs {
+    for (id, label, cmd_name, install_cmd, guide_anchor) in specs {
         let loc = if id == "agy" {
             resolve_agy_cli()
         } else {
             resolve_cli(cmd_name)
         };
+        let installed = loc.is_some();
+        let resolved_path = loc.as_ref().map(|l| l.path.clone()).unwrap_or_default();
+        let version = loc.as_ref().map(detect_cli_version).unwrap_or_default();
+        let (auth_status, status_label) = if !installed {
+            ("not_installed".to_string(), "설치 안 됨".to_string())
+        } else {
+            let (st, base_lbl) = detect_agent_auth(id, root);
+            let lbl = if st == "ready" && !version.is_empty() {
+                format!("설치됨 · v{}", version)
+            } else {
+                base_lbl.to_string()
+            };
+            (st.to_string(), lbl)
+        };
         out.push(AgentInfo {
             id: id.to_string(),
             name: label.to_string(),
             command: cmd_name.to_string(),
-            installed: loc.is_some(),
-            resolved_path: loc.map(|l| l.path).unwrap_or_default(),
+            installed,
+            resolved_path,
+            version,
+            auth_status,
+            status_label,
+            install_cmd: install_cmd.to_string(),
+            guide_anchor: guide_anchor.to_string(),
         });
     }
     out.push(AgentInfo {
@@ -1014,7 +1280,16 @@ fn list_agents() -> Vec<AgentInfo> {
         command: "custom".to_string(),
         installed: true,
         resolved_path: String::new(),
+        version: String::new(),
+        auth_status: "custom".to_string(),
+        status_label: "사용자 지정".to_string(),
+        install_cmd: String::new(),
+        guide_anchor: "11-agents#custom".to_string(),
     });
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((Instant::now(), out.clone()));
+    }
     out
 }
 
@@ -5360,7 +5635,10 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             }
             Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
         }
-        (Method::Get, "/api/agents") => json_resp(200, json!({ "agents": list_agents() })),
+        (Method::Get, "/api/agents") => {
+            let force_refresh = query.split('&').any(|p| p == "refresh=1" || p == "refresh=true");
+            json_resp(200, json!({ "agents": list_agents(force_refresh, Some(&ctx.root)) }))
+        }
         (Method::Get, "/api/projects") => {
             let (active_id, list) = list_all_projects(&ctx.root);
             json_resp(200, json!({ "activeId": active_id, "projects": list }))
@@ -6784,6 +7062,25 @@ mod tests {
         assert!(recs[0]["src"].as_str().unwrap().starts_with("media/"));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_agent_status_detection_and_mock_mode() {
+        assert_eq!(extract_semver_token("2.1.12 (Claude Code)"), "2.1.12");
+        assert_eq!(extract_semver_token("codex-cli v0.42.1"), "0.42.1");
+        assert_eq!(extract_semver_token("no version here"), "");
+
+        std::env::set_var("RECAP_MOCK_AGENTS", "demo");
+        let list = list_agents(true, None);
+        std::env::remove_var("RECAP_MOCK_AGENTS");
+
+        assert_eq!(list.len(), 5);
+        assert_eq!(list[0].id, "claude");
+        assert_eq!(list[0].status_label, "설치됨 · v2.1.12");
+        assert_eq!(list[1].auth_status, "login_needed");
+        assert_eq!(list[2].auth_status, "not_installed");
+        assert_eq!(list[3].auth_status, "api_key_needed");
+        assert_eq!(list[4].auth_status, "custom");
     }
 }
 

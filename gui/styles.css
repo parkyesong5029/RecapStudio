@@ -4995,13 +4995,13 @@ textarea {
   left: 50%;
   right: auto;
   transform: translateX(-50%);
-  min-width: 220px;
+  min-width: 320px;
 }
 
 .agent-dropdown-menu .agent-pills {
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: var(--sp-1);
 }
 
 .agent-dropdown-menu .agent-pill {
@@ -5009,6 +5009,76 @@ textarea {
   width: 100%;
   padding: 6px var(--sp-2);
   border-radius: var(--r-sm);
+}
+
+.agent-dot.warn {
+  background: var(--warn);
+}
+
+.agent-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+}
+
+.agent-row.active {
+  background: var(--bg-1);
+  border-color: var(--line);
+}
+
+.agent-row-name {
+  font-weight: var(--fw-medium);
+  color: var(--text-1);
+}
+
+.agent-status-badge {
+  margin-left: auto;
+  font-size: var(--fs-11);
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  background: var(--bg-1);
+}
+
+.agent-status-badge.badge-ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.agent-status-badge.badge-warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.agent-status-badge.badge-missing {
+  color: var(--text-3);
+}
+
+.agent-row-actions {
+  display: flex;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1) var(--sp-1) var(--sp-4);
+}
+
+.agent-action-btn {
+  font-size: var(--fs-11);
+  color: var(--text-2);
+}
+
+.agent-dropdown-footer {
+  margin-top: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: 1px solid var(--line);
+}
+
+.sr-copy-tmp {
+  position: fixed;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .dropdown-item {

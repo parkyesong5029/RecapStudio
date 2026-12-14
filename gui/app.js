@@ -938,10 +938,36 @@
   }
 
   // ---------- Agents ----------
-  async function loadAgents() {
+  async function copyTextToClipboard(text) {
+    if (!text) return false;
     try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.className = 'sr-copy-tmp';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function loadAgents(forceRefresh = false) {
+    try {
+      const url = forceRefresh ? '/api/agents?refresh=1' : '/api/agents';
       const [agentRes, settingsRes] = await Promise.all([
-        apiJson('/api/agents'),
+        apiJson(url),
         apiJson('/api/settings').catch(() => ({})),
       ]);
       state.agents = agentRes.agents || [];
@@ -960,18 +986,42 @@
     }
   }
 
+  function agentDotClass(agent) {
+    if (!agent) return '';
+    if (agent.id === 'custom') return 'custom';
+    if (!agent.installed) return '';
+    if (agent.authStatus === 'login_needed' || agent.authStatus === 'api_key_needed') return 'warn';
+    return 'installed';
+  }
+
+  function agentBadgeClass(agent) {
+    if (!agent || agent.id === 'custom') return 'badge-neutral';
+    if (!agent.installed) return 'badge-missing';
+    if (agent.authStatus === 'ready') return 'badge-ok';
+    return 'badge-warn';
+  }
+
   function renderAgents() {
     const host = $('agentPills');
     host.innerHTML = '';
     for (const agent of state.agents) {
+      const row = document.createElement('div');
+      row.className = `agent-row ${agent.id === state.selectedAgentId ? 'active' : ''}`;
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `agent-pill ${agent.id === state.selectedAgentId ? 'active' : ''}`;
-      btn.title = agent.installed
-        ? `${agent.name} 설치됨 (${agent.resolvedPath || agent.command})`
-        : `${agent.name} 미설치 (PATH에서 ${agent.command} 미발견)`;
-      const dotClass = agent.id === 'custom' ? 'custom' : agent.installed ? 'installed' : '';
-      btn.innerHTML = `<span class="agent-dot ${dotClass}"></span><span>${escapeHtml(agent.name)}</span>`;
+      btn.dataset.helpId = 'agents.select';
+      const statusText = agent.statusLabel || (agent.installed ? '설치됨' : '설치 안 됨');
+      const pathHint = agent.resolvedPath ? ` (${agent.resolvedPath})` : '';
+      btn.title = `${agent.name} — ${statusText}${pathHint}`;
+      btn.setAttribute('aria-label', `${agent.name} 선택 (${statusText})`);
+      const dotClass = agentDotClass(agent);
+      btn.innerHTML = `
+        <span class="agent-dot ${dotClass}"></span>
+        <span class="agent-row-name">${escapeHtml(agent.name)}</span>
+        <span class="agent-status-badge ${agentBadgeClass(agent)}">${escapeHtml(statusText)}</span>
+      `;
       btn.addEventListener('click', () => {
         state.selectedAgentId = agent.id;
         renderAgents();
@@ -983,16 +1033,86 @@
           body: JSON.stringify({ preferredAgent: agent.id }),
         }).catch(() => {});
       });
-      host.appendChild(btn);
+      row.appendChild(btn);
+
+      const actions = document.createElement('div');
+      actions.className = 'agent-row-actions';
+
+      const guideBtn = document.createElement('button');
+      guideBtn.type = 'button';
+      guideBtn.className = 'btn btn-ghost btn-xs agent-action-btn';
+      guideBtn.dataset.helpId = 'agents.install-guide';
+      guideBtn.title = `${agent.name} 설치·로그인 방법 열기`;
+      guideBtn.setAttribute('aria-label', `${agent.name} 설치 방법`);
+      guideBtn.textContent = '설치 방법';
+      guideBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if ($('agentDropdownMenu')) $('agentDropdownMenu').hidden = true;
+        if ($('btnAgentMenuToggle')) $('btnAgentMenuToggle').setAttribute('aria-expanded', 'false');
+        if (typeof window.__recapOpenHelp === 'function') {
+          window.__recapOpenHelp(agent.guideAnchor || '11-agents#claude');
+        } else {
+          toast(`${agent.name} 안내 문서를 여는 중이에요`);
+        }
+      });
+      actions.appendChild(guideBtn);
+
+      if (agent.installCmd) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn-ghost btn-xs agent-action-btn';
+        copyBtn.dataset.helpId = 'agents.copy-cmd';
+        copyBtn.title = `PowerShell 설치 명령 복사: ${agent.installCmd}`;
+        copyBtn.setAttribute('aria-label', `${agent.name} 명령 복사`);
+        copyBtn.textContent = '명령 복사';
+        copyBtn.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          const ok = await copyTextToClipboard(agent.installCmd);
+          toast(ok ? `${agent.name} 설치 명령을 복사했어요` : '복사할 수 없어요. 설치 방법에서 확인해요', ok ? 'ok' : 'err');
+        });
+        actions.appendChild(copyBtn);
+      }
+
+      row.appendChild(actions);
+      host.appendChild(row);
     }
+
+    const menu = $('agentDropdownMenu');
+    if (menu) {
+      let footer = menu.querySelector('.agent-dropdown-footer');
+      if (!footer) {
+        footer = document.createElement('div');
+        footer.className = 'agent-dropdown-footer';
+        const refreshBtn = document.createElement('button');
+        refreshBtn.type = 'button';
+        refreshBtn.id = 'btnRefreshAgents';
+        refreshBtn.className = 'btn btn-secondary btn-xs btn-block';
+        refreshBtn.dataset.helpId = 'agents.refresh';
+        refreshBtn.title = 'PC에 설치된 에이전트 버전과 로그인 상태를 다시 확인해요';
+        refreshBtn.setAttribute('aria-label', '에이전트 상태 다시 확인');
+        refreshBtn.textContent = '다시 확인';
+        refreshBtn.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          refreshBtn.disabled = true;
+          refreshBtn.textContent = '확인 중...';
+          await loadAgents(true);
+          refreshBtn.disabled = false;
+          refreshBtn.textContent = '다시 확인';
+          toast('에이전트 설치 상태를 다시 확인했어요');
+        });
+        footer.appendChild(refreshBtn);
+        menu.appendChild(footer);
+      }
+    }
+
     $('customAgentWrap').hidden = state.selectedAgentId !== 'custom';
     const cur = state.agents.find((a) => a.id === state.selectedAgentId);
     if (cur) {
-      const stTxt = cur.id === 'custom' ? '사용자 지정' : cur.installed ? '연결됨' : '미설치';
+      const stTxt = cur.statusLabel || (cur.id === 'custom' ? '사용자 지정' : cur.installed ? '연결됨' : '설치 안 됨');
       $('wbAgentSummary').textContent = `${cur.name} (${stTxt})`;
       if ($('agentMenuLabel')) $('agentMenuLabel').textContent = cur.name;
       if ($('agentMenuDot')) {
-        $('agentMenuDot').className = `agent-dot ${cur.id === 'custom' ? 'custom' : cur.installed ? 'installed' : ''}`;
+        $('agentMenuDot').className = `agent-dot ${agentDotClass(cur)}`;
       }
     }
   }
