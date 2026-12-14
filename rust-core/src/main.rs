@@ -143,6 +143,9 @@ enum Commands {
         browser: Option<String>,
         #[arg(long)]
         typecheck: bool,
+        /// 후처리 음량 자동 보정(loudnorm) 건너뛰기
+        #[arg(long)]
+        no_loudnorm: bool,
     },
     /// Generate built-in synthetic demo photos and 18s 100BPM WAV BGM
     DemoAssets,
@@ -301,6 +304,7 @@ fn main() -> Result<()> {
             concurrency,
             browser,
             typecheck,
+            no_loudnorm,
         } => {
             render::run_render(
                 &root,
@@ -313,6 +317,7 @@ fn main() -> Result<()> {
                 concurrency,
                 browser,
                 typecheck,
+                no_loudnorm,
             )?;
         }
         Commands::DemoAssets => {

@@ -4532,6 +4532,9 @@
       if (s.openaiImageModel) state.selectedOpenaiModel = s.openaiImageModel;
       if (s.nbAuthMode) state.nbAuthMode = s.nbAuthMode;
       syncNbAuthModeUI();
+      if ($('chkAutoLoudnorm')) {
+        $('chkAutoLoudnorm').checked = s.autoLoudnorm !== false;
+      }
       if ($('apiKeyStatusText')) {
         $('apiKeyStatusText').textContent = s.hasApiKey
           ? `저장된 Gemini 키: ${s.apiKeyMasked}`
@@ -4953,6 +4956,22 @@
         body: JSON.stringify({ customAgentTemplate: $('customAgentInput').value.trim() }),
       }).catch(() => {});
     });
+
+    if ($('chkAutoLoudnorm')) {
+      $('chkAutoLoudnorm').addEventListener('change', async () => {
+        const enabled = $('chkAutoLoudnorm').checked;
+        try {
+          await apiJson('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ autoLoudnorm: enabled }),
+          });
+          toast(enabled ? '음량 자동 보정을 켰어요' : '음량 자동 보정을 껐어요');
+        } catch (e) {
+          toast(`설정 저장 실패: ${e.message}`, 'err');
+        }
+      });
+    }
 
     $('btnShutdownApp').addEventListener('click', async () => {
       try {

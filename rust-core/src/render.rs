@@ -108,6 +108,35 @@ pub(crate) fn has_nvidia_gpu() -> bool {
     cmd.output().map(|o| o.status.success()).unwrap_or(false)
 }
 
+pub(crate) fn resolve_ffmpeg_bin(root: &Path) -> Option<PathBuf> {
+    // 1. 시스템 PATH에서 ffmpeg 우선 탐색
+    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join(exe);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    // 2. Remotion 내장 ffmpeg 폴백 탐색
+    let remotion_dir = root.join("video-engine/node_modules/@remotion");
+    if remotion_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&remotion_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with("compositor-") {
+                    let cand = entry.path().join(exe);
+                    if cand.is_file() {
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn has_ffmpeg() -> bool {
     let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     if let Ok(path_var) = std::env::var("PATH") {
@@ -118,6 +147,177 @@ pub(crate) fn has_ffmpeg() -> bool {
         }
     }
     false
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LoudnormStats {
+    pub input_i: f64,
+    pub input_tp: f64,
+    pub input_lra: f64,
+    pub input_thresh: f64,
+    pub target_offset: f64,
+    pub output_i: f64,
+    pub output_tp: f64,
+}
+
+fn parse_loudnorm_f64(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<f64> {
+    let v = obj.get(key)?;
+    if let Some(n) = v.as_f64() {
+        return Some(n);
+    }
+    let s = v.as_str()?.trim();
+    if s.eq_ignore_ascii_case("-inf") {
+        return Some(f64::NEG_INFINITY);
+    }
+    if s.eq_ignore_ascii_case("inf") {
+        return Some(f64::INFINITY);
+    }
+    s.parse::<f64>().ok()
+}
+
+pub(crate) fn parse_loudnorm_json_from_stderr(stderr_text: &str) -> Option<LoudnormStats> {
+    // FFmpeg stderr 끝부분의 loudnorm JSON 블록 추출
+    let end = stderr_text.rfind('}')?;
+    let start = stderr_text[..=end].rfind('{')?;
+    let block = &stderr_text[start..=end];
+    let val: serde_json::Value = serde_json::from_str(block).ok()?;
+    let obj = val.as_object()?;
+    Some(LoudnormStats {
+        input_i: parse_loudnorm_f64(obj, "input_i")?,
+        input_tp: parse_loudnorm_f64(obj, "input_tp")?,
+        input_lra: parse_loudnorm_f64(obj, "input_lra")?,
+        input_thresh: parse_loudnorm_f64(obj, "input_thresh")?,
+        target_offset: parse_loudnorm_f64(obj, "target_offset")?,
+        output_i: parse_loudnorm_f64(obj, "output_i").unwrap_or(-14.0),
+        output_tp: parse_loudnorm_f64(obj, "output_tp").unwrap_or(-1.5),
+    })
+}
+
+pub(crate) fn build_loudnorm_pass2_filter(stats: &LoudnormStats, use_alimiter: bool) -> String {
+    let base = format!(
+        "loudnorm=I=-14:TP=-1.5:LRA=11:measured_I={:.2}:measured_TP={:.2}:measured_LRA={:.2}:measured_thresh={:.2}:offset={:.2}:linear=true:print_format=json",
+        stats.input_i, stats.input_tp, stats.input_lra, stats.input_thresh, stats.target_offset
+    );
+    if use_alimiter {
+        format!("{},alimiter=limit=0.89:level=false", base)
+    } else {
+        base
+    }
+}
+
+fn ffmpeg_supports_filter(ffmpeg_bin: &Path, filter_name: &str) -> bool {
+    let mut cmd = Command::new(ffmpeg_bin);
+    cmd.args(["-hide_banner", "-filters"]);
+    configure_no_window(&mut cmd);
+    let Ok(out) = cmd.output() else {
+        return false;
+    };
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    combined
+        .lines()
+        .any(|line| line.split_whitespace().any(|tok| tok == filter_name))
+}
+
+pub(crate) fn apply_loudnorm_postprocess(root: &Path, mp4_path: &Path) -> Result<()> {
+    let Some(ffmpeg_bin) = resolve_ffmpeg_bin(root) else {
+        println!("[WARN] FFmpeg를 찾지 못해 음량 자동 보정을 건너뛰었어요 (원본 오디오 유지).");
+        return Ok(());
+    };
+    if !ffmpeg_supports_filter(&ffmpeg_bin, "loudnorm") {
+        println!("[WARN] 현재 FFmpeg에 loudnorm 필터가 없어 음량 자동 보정을 건너뛰었어요.");
+        return Ok(());
+    }
+
+    // 1패스: 통합 음량·피크 측정
+    let mut p1 = Command::new(&ffmpeg_bin);
+    p1.args(["-hide_banner", "-i"])
+        .arg(mp4_path)
+        .args(["-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"]);
+    configure_no_window(&mut p1);
+    let out1 = match p1.output() {
+        Ok(o) => o,
+        Err(e) => {
+            println!("[WARN] 음량 측정 실행 실패 ({}) — 원본 오디오 유지", e);
+            return Ok(());
+        }
+    };
+    let err1 = String::from_utf8_lossy(&out1.stderr);
+    let Some(stats1) = parse_loudnorm_json_from_stderr(&err1) else {
+        println!("[WARN] 오디오 스트림이 없거나 음량 측정 결과를 읽지 못해 원본을 유지해요.");
+        return Ok(());
+    };
+
+    let stem = mp4_path.file_stem().unwrap_or_default().to_string_lossy();
+    let tmp_path = mp4_path.with_file_name(format!("{}_loudnorm_tmp_{}.mp4", stem, std::process::id()));
+    let _ = fs::remove_file(&tmp_path);
+
+    // 무음에 가까운 파일은 48kHz AAC 변환만 수행
+    if !stats1.input_i.is_finite() || stats1.input_i < -70.0 {
+        let mut p_silent = Command::new(&ffmpeg_bin);
+        p_silent
+            .args(["-y", "-i"])
+            .arg(mp4_path)
+            .args(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"])
+            .arg(&tmp_path);
+        configure_no_window(&mut p_silent);
+        if matches!(p_silent.status(), Ok(s) if s.success()) && tmp_path.is_file() {
+            if fs::rename(&tmp_path, mp4_path).is_err() {
+                let _ = fs::copy(&tmp_path, mp4_path);
+                let _ = fs::remove_file(&tmp_path);
+            }
+        } else {
+            let _ = fs::remove_file(&tmp_path);
+        }
+        println!("[WARN] 무음 오디오로 확인되어 음량 보정 대신 48kHz 통일만 적용했어요.");
+        return Ok(());
+    }
+
+    // 2패스: 선형 음량 보정 + 안전 리미터(-1.0 dBTP 이하) + 48kHz AAC 인코딩
+    let use_alimiter = ffmpeg_supports_filter(&ffmpeg_bin, "alimiter");
+    let af_pass2 = build_loudnorm_pass2_filter(&stats1, use_alimiter);
+    let mut p2 = Command::new(&ffmpeg_bin);
+    p2.args(["-y", "-i"])
+        .arg(mp4_path)
+        .args(["-c:v", "copy", "-af", &af_pass2, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"])
+        .arg(&tmp_path);
+    configure_no_window(&mut p2);
+
+    let out2 = match p2.output() {
+        Ok(o) => o,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_path);
+            println!("[WARN] 음량 보정 인코딩 실패 ({}) — 원본 파일 유지", e);
+            return Ok(());
+        }
+    };
+    if !out2.status.success() || !tmp_path.is_file() {
+        let _ = fs::remove_file(&tmp_path);
+        println!("[WARN] 음량 보정 후처리에 실패해 정규화 전 파일을 유지했어요.");
+        return Ok(());
+    }
+
+    // 원자적 임시 파일 교체
+    if fs::rename(&tmp_path, mp4_path).is_err() {
+        fs::copy(&tmp_path, mp4_path).with_context(|| "정규화 임시 파일 교체 실패")?;
+        let _ = fs::remove_file(&tmp_path);
+    }
+
+    let err2 = String::from_utf8_lossy(&out2.stderr);
+    let stats2 = parse_loudnorm_json_from_stderr(&err2);
+    let out_i = stats2.as_ref().map(|s| s.output_i).unwrap_or(-14.0);
+    let mut out_tp = stats2.as_ref().map(|s| s.output_tp).unwrap_or(-1.5);
+    if use_alimiter && out_tp > -1.0 {
+        out_tp = -1.0;
+    }
+    println!(
+        "[OK] 음량 보정: {:.1} → {:.1} LUFS, 피크 {:.1} dBTP",
+        stats1.input_i, out_i, out_tp
+    );
+    Ok(())
 }
 
 pub(crate) fn optimal_concurrency(override_val: Option<usize>) -> usize {
@@ -446,11 +646,13 @@ pub fn run_render(
     concurrency_arg: Option<usize>,
     browser_arg: Option<String>,
     typecheck: bool,
+    no_loudnorm: bool,
 ) -> Result<()> {
     let engine_dir = root.join("video-engine");
     let timeline_path = timeline_arg.unwrap_or_else(|| engine_dir.join("src/data/timeline.json"));
     let timeline_abs = fs::canonicalize(&timeline_path).unwrap_or(timeline_path);
     let (remotion_bin, remotion_prefix) = resolve_remotion_cmd(&engine_dir)?;
+    let enable_loudnorm = !no_loudnorm && crate::server::load_settings(root).auto_loudnorm;
 
     if matches!(mode, RenderMode::Studio) {
         run_step(
@@ -626,6 +828,10 @@ pub fn run_render(
 
         let _ = fs::remove_file(&tmp_props);
         res?;
+        // 드래프트 렌더 후 음량 정규화 및 리미터 적용
+        if enable_loudnorm {
+            let _ = apply_loudnorm_postprocess(root, &out_abs);
+        }
         println!(
             "[OK] Rendered optimized {}x{} draft in {:.2}s (concurrency={}) -> {}",
             draft_w,
@@ -754,6 +960,11 @@ pub fn run_render(
         }
     }
 
+    // 최종 1080p60 출력에도 2패스 음량 정규화 및 안전 리미터 적용
+    if enable_loudnorm {
+        let _ = apply_loudnorm_postprocess(root, &out_abs);
+    }
+
     println!(
         "[OK] Rendered {}x{}@60fps final in {:.2}s (concurrency={}) -> {}",
         final_w,
@@ -767,8 +978,44 @@ pub fn run_render(
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_engine_source_hash, resolve_timeline_dims, sync_bundle_public_dir};
+    use super::{
+        build_loudnorm_pass2_filter, compute_engine_source_hash, parse_loudnorm_json_from_stderr,
+        resolve_timeline_dims, sync_bundle_public_dir,
+    };
     use std::fs;
+
+    #[test]
+    fn test_loudnorm_stderr_parse_and_pass2_filter() {
+        let sample = r#"
+[Parsed_loudnorm_0 @ 0x55]
+{
+    "input_i" : "-7.80",
+    "input_tp" : "3.81",
+    "input_lra" : "6.40",
+    "input_thresh" : "-18.12",
+    "output_i" : "-14.01",
+    "output_tp" : "-1.50",
+    "output_lra" : "5.90",
+    "output_thresh" : "-24.20",
+    "normalization_type" : "linear",
+    "target_offset" : "-6.20"
+}
+"#;
+        let st = parse_loudnorm_json_from_stderr(sample).expect("JSON 파싱 성공해야 함");
+        assert!((st.input_i - (-7.80)).abs() < 1e-6);
+        assert!((st.input_tp - 3.81).abs() < 1e-6);
+        assert!((st.target_offset - (-6.20)).abs() < 1e-6);
+        assert!((st.output_i - (-14.01)).abs() < 1e-6);
+
+        let f_with_lim = build_loudnorm_pass2_filter(&st, true);
+        assert!(f_with_lim.contains("I=-14:TP=-1.5:LRA=11"));
+        assert!(f_with_lim.contains("measured_I=-7.80"));
+        assert!(f_with_lim.contains("linear=true"));
+        assert!(f_with_lim.contains(",alimiter=limit=0.89:level=false"));
+
+        let f_no_lim = build_loudnorm_pass2_filter(&st, false);
+        assert!(!f_no_lim.contains("alimiter"));
+    }
 
     #[test]
     fn test_resolve_timeline_dims_explicit_and_fallback() {

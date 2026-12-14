@@ -301,6 +301,9 @@ pub(crate) struct StudioSettings {
     pub(crate) template_id: String,
     #[serde(default = "default_aspect_ratio")]
     pub(crate) aspect_ratio: String,
+    /// 완성 영상 2패스 음량 자동 보정(-14 LUFS) 사용 여부
+    #[serde(default = "default_true")]
+    pub(crate) auto_loudnorm: bool,
 }
 
 impl Default for StudioSettings {
@@ -320,8 +323,13 @@ impl Default for StudioSettings {
             target_duration_sec: None,
             template_id: default_template_id(),
             aspect_ratio: default_aspect_ratio(),
+            auto_loudnorm: true,
         }
     }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_nb_model() -> String {
@@ -428,6 +436,7 @@ struct SettingsPatch {
     target_duration_sec: Option<Value>,
     template_id: Option<String>,
     aspect_ratio: Option<String>,
+    auto_loudnorm: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -2301,16 +2310,20 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 push_normal(&mut steps, "오디오 비트 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
                 push_normal(&mut steps, "미디어 SIMD 인덱싱", self_step(vec!["index-media".into()]));
                 push_normal(&mut steps, "타임라인 검증", self_step(vec!["validate".into()]));
+                let mut r_args = vec![
+                    "render".into(),
+                    "--mode".into(),
+                    "draft".into(),
+                    "--out".into(),
+                    out_path.to_string_lossy().to_string(),
+                ];
+                if !settings.auto_loudnorm {
+                    r_args.push("--no-loudnorm".into());
+                }
                 push_normal(
                     &mut steps,
                     "720p 데모 영상 만들기",
-                    self_step(vec![
-                        "render".into(),
-                        "--mode".into(),
-                        "draft".into(),
-                        "--out".into(),
-                        out_path.to_string_lossy().to_string(),
-                    ]),
+                    self_step(r_args),
                 );
             }
             "analyze" => {
@@ -2379,6 +2392,9 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 ];
                 if !is_draft && req.nvenc.unwrap_or(true) {
                     args.push("--nvenc".into());
+                }
+                if !settings.auto_loudnorm {
+                    args.push("--no-loudnorm".into());
                 }
                 push_normal(
                     &mut steps,
@@ -2521,16 +2537,20 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         .unwrap_or(false);
                     if !skip_preview {
                         let out_path = build_output_file_path(&ctx.root, "draft_recap.mp4", true);
+                        let mut r_args = vec![
+                            "render".into(),
+                            "--mode".into(),
+                            "draft".into(),
+                            "--out".into(),
+                            out_path.to_string_lossy().to_string(),
+                        ];
+                        if !settings.auto_loudnorm {
+                            r_args.push("--no-loudnorm".into());
+                        }
                         push_normal(
                             &mut steps,
                             "5/5 720p 빠른 미리보기 생성",
-                            self_step(vec![
-                                "render".into(),
-                                "--mode".into(),
-                                "draft".into(),
-                                "--out".into(),
-                                out_path.to_string_lossy().to_string(),
-                            ]),
+                            self_step(r_args),
                         );
                     }
                 }
@@ -2559,16 +2579,20 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 });
                 push_normal(&mut steps, "4/5 영상 구성 검증", self_step(vec!["validate".into()]));
                 let out_path = build_output_file_path(&ctx.root, "draft_recap.mp4", true);
+                let mut r_args = vec![
+                    "render".into(),
+                    "--mode".into(),
+                    "draft".into(),
+                    "--out".into(),
+                    out_path.to_string_lossy().to_string(),
+                ];
+                if !settings.auto_loudnorm {
+                    r_args.push("--no-loudnorm".into());
+                }
                 push_normal(
                     &mut steps,
                     "5/5 720p 미리보기 영상 생성",
-                    self_step(vec![
-                        "render".into(),
-                        "--mode".into(),
-                        "draft".into(),
-                        "--out".into(),
-                        out_path.to_string_lossy().to_string(),
-                    ]),
+                    self_step(r_args),
                 );
             }
             other => anyhow::bail!("지원하지 않는 작업 타입: {}", other),
@@ -6049,7 +6073,8 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "activeProjectId": s.active_project_id,
                     "targetDurationSec": s.target_duration_sec,
                     "templateId": s.template_id,
-                    "aspectRatio": s.aspect_ratio
+                    "aspectRatio": s.aspect_ratio,
+                    "autoLoudnorm": s.auto_loudnorm
                 }),
             )
         }
@@ -6125,6 +6150,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 }
                 if let Some(ar) = patch.aspect_ratio {
                     s.aspect_ratio = normalize_aspect_choice(&ar);
+                }
+                if let Some(ln) = patch.auto_loudnorm {
+                    s.auto_loudnorm = ln;
                 }
                 match save_settings(&ctx.root, &s) {
                     Ok(_) => json_resp(
