@@ -24,6 +24,7 @@ use crate::templates::{
     aspect_dimensions, find_template, recommend_templates, TEMPLATE_CATALOG,
 };
 use crate::validate::validate_detailed;
+use crate::win_dialog;
 
 // Embedded Studio GUI assets (compiled directly into binary)
 const INDEX_HTML: &str = include_str!("../../gui/index.html");
@@ -1075,6 +1076,7 @@ pub(crate) fn is_corrupted_path(s: &str) -> bool {
     s.chars().any(|c| c == '\u{FFFD}' || (c.is_control() && c != '\t'))
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn decode_base64_utf8_path(raw: &[u8]) -> Option<String> {
     let b64_str = std::str::from_utf8(raw).ok()?.trim();
     if b64_str.is_empty() {
@@ -4957,43 +4959,6 @@ fn build_friendly_timeline_summary(tl_opt: Option<&Value>, err_opt: Option<&str>
     )
 }
 
-fn pick_output_folder_native(initial_dir: Option<&str>) -> Value {
-    if cfg!(windows) {
-        let ps_script = concat!(
-            "Add-Type -AssemblyName System.Windows.Forms; ",
-            "$d = New-Object System.Windows.Forms.FolderBrowserDialog; ",
-            "$d.Description = 'Select output folder for Recap Studio videos'; ",
-            "$d.ShowNewFolderButton = $true; ",
-            "if ($env:RECAP_INIT_DIR_B64) { try { ",
-            "$init = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:RECAP_INIT_DIR_B64)); ",
-            "if (Test-Path -LiteralPath $init) { $d.SelectedPath = $init } ",
-            "} catch {} }; ",
-            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
-            "[Console]::Out.Write([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($d.SelectedPath))) ",
-            "}"
-        );
-        let mut cmd = Command::new("powershell.exe");
-        cmd.args(["-NoProfile", "-STA", "-Command", ps_script]);
-        if let Some(dir) = initial_dir.map(|s| s.trim()).filter(|s| !s.is_empty() && !is_corrupted_path(s)) {
-            cmd.env("RECAP_INIT_DIR_B64", BASE64_STD.encode(dir.as_bytes()));
-        } else {
-            cmd.env_remove("RECAP_INIT_DIR_B64");
-        }
-        configure_no_window(&mut cmd);
-        if let Ok(out) = cmd.output() {
-            if let Some(selected) = decode_base64_utf8_path(&out.stdout) {
-                return json!({ "ok": true, "path": selected });
-            }
-            return json!({ "ok": false, "cancelled": true });
-        }
-    }
-    json!({
-        "ok": false,
-        "unsupported": true,
-        "error": "현재 환경에서는 경로를 직접 입력해 저장 위치를 설정할 수 있습니다."
-    })
-}
-
 fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     let raw_url = req.url().to_string();
     let (path, query) = raw_url
@@ -5955,8 +5920,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
         }
         (Method::Post, "/api/pick-folder") => {
             let init_dir = resolve_output_dir(&ctx.root).to_string_lossy().to_string();
-            json_resp(200, pick_output_folder_native(Some(&init_dir)))
+            json_resp(200, win_dialog::pick_output_folder(Some(&init_dir)))
         }
+        (Method::Post, "/api/pick-folder/focus") => json_resp(200, win_dialog::focus_active_dialog()),
         (Method::Get, "/api/cutouts") => {
             let files: Vec<Value> = list_dir_files(&ctx.root.join("video-engine/public/cutouts"))
                 .into_iter()

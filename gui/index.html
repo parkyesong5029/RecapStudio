@@ -971,6 +971,17 @@
     </div>
   </div>
 
+  <!-- Native Folder Picker Wait & Focus Overlay -->
+  <div class="modal-backdrop folder-picker-overlay" id="folderPickerOverlay" hidden>
+    <div class="folder-picker-card" role="dialog" aria-modal="true" aria-labelledby="folderPickerTitle">
+      <div class="folder-picker-title" id="folderPickerTitle">폴더 선택 창이 열려 있습니다</div>
+      <p class="folder-picker-desc">Windows 탐색기 창에서 완성 영상이 저장될 폴더를 선택해 주세요. 창이 보이지 않으면 아래 버튼으로 앞으로 가져올 수 있어요.</p>
+      <div class="folder-picker-actions">
+        <button class="btn btn-primary btn-sm" id="btnFocusFolderDialog" title="숨은 폴더 선택 창을 다시 앞으로 가져옵니다" aria-label="창 앞으로 가져오기">창 앞으로 가져오기</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/app.js"></script>

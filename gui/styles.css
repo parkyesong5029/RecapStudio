@@ -5284,3 +5284,40 @@ button:disabled,
   margin-top: auto;
 }
 
+/* Native Folder Picker Wait & Focus Overlay */
+.folder-picker-overlay {
+  z-index: 950;
+}
+
+.folder-picker-card {
+  width: min(400px, 90vw);
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  padding: var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.folder-picker-title {
+  font-size: var(--fs-15);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+
+.folder-picker-desc {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.folder-picker-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+

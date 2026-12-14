@@ -9,6 +9,7 @@ mod server;
 mod templates;
 mod validate;
 mod verify;
+mod win_dialog;
 
 use std::path::PathBuf;
 use anyhow::Result;

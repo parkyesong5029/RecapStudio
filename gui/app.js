@@ -1717,18 +1717,53 @@
   }
 
   function initOutputStorageBar() {
-    $('btnPickOutputFolder').addEventListener('click', async () => {
+    const btnPick = $('btnPickOutputFolder');
+    const overlay = $('folderPickerOverlay');
+    const btnFocus = $('btnFocusFolderDialog');
+
+    if (btnFocus) {
+      btnFocus.addEventListener('click', async () => {
+        try {
+          const res = await apiJson('/api/pick-folder/focus', { method: 'POST' });
+          if (!res.focused) {
+            toast('열린 폴더 선택 창을 찾지 못했어요. 작업 표시줄도 함께 확인해 주세요');
+          }
+        } catch {
+          // ignore focus retry errors
+        }
+      });
+    }
+
+    btnPick.addEventListener('click', async () => {
+      if (state.folderPickerOpen) {
+        try {
+          await apiJson('/api/pick-folder/focus', { method: 'POST' });
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      state.folderPickerOpen = true;
+      btnPick.disabled = true;
+      if (overlay) overlay.hidden = false;
       try {
         const res = await apiJson('/api/pick-folder', { method: 'POST' });
         if (res.ok && res.path) {
           $('outputDirInput').value = res.path;
           await saveOutputSettings();
+        } else if (res.busy) {
+          toast('이미 폴더 선택 창이 열려 있어요. 열린 창에서 선택해 주세요');
         } else if (res.unsupported) {
           toast('저장 위치 입력칸에 폴더 경로를 적고 저장을 눌러요');
           $('outputDirInput').focus();
         }
+        // res.cancelled 인 경우 아무 토스트 없이 조용히 닫음
       } catch (e) {
         toast(`폴더 선택 실패: ${e.message}`, 'err');
+      } finally {
+        state.folderPickerOpen = false;
+        btnPick.disabled = false;
+        if (overlay) overlay.hidden = true;
       }
     });
 
