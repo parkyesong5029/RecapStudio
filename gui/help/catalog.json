@@ -1,0 +1,1290 @@
+{
+  "topbar.project-modal": {
+    "name": "프로젝트 전환",
+    "area": "상단 바",
+    "what": "저장된 프로젝트를 전환하거나 새 프로젝트를 만들어요.",
+    "how": ["상단 왼쪽의 **[프로젝트 전환]** 버튼을 누르세요.", "목록에서 열 프로젝트를 고르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "topbar.agent-menu": {
+    "name": "에이전트 선택",
+    "area": "상단 바",
+    "what": "영상을 구성할 에이전트 프로그램과 설치 상태를 확인해요.",
+    "how": ["상단 가운데 **[에이전트 선택]** 버튼을 누르세요.", "설치된 에이전트 하나를 고르세요."],
+    "shortcut": "",
+    "guide": "11-agents#claude"
+  },
+  "topbar.analyze-all": {
+    "name": "소재 정리",
+    "area": "상단 바",
+    "what": "올린 사진·영상과 배경음악 박자를 함께 분석해요.",
+    "how": ["사진과 음악을 먼저 추가하세요.", "**[소재 정리]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "04-media#index"
+  },
+  "topbar.render-draft": {
+    "name": "미리보기",
+    "area": "상단 바",
+    "what": "720p 화질로 빠른 미리보기 영상을 만들어요.",
+    "how": ["장면 구성을 확인하세요.", "**[미리보기]** 버튼을 누르세요."],
+    "shortcut": "Ctrl+P",
+    "guide": "10-export#preview"
+  },
+  "topbar.render-final": {
+    "name": "내보내기",
+    "area": "상단 바",
+    "what": "완성된 1080p MP4 영상을 저장 위치에 만들어요.",
+    "how": ["저장 위치와 파일 이름을 확인하세요.", "**[내보내기]** 버튼을 누르세요."],
+    "shortcut": "Ctrl+E",
+    "guide": "10-export#export"
+  },
+  "topbar.help": {
+    "name": "도움말",
+    "area": "상단 바",
+    "what": "사용 가이드, 버튼 설명 모드, 문제 해결 메뉴를 열어요.",
+    "how": ["상단 오른쪽 **[도움말]** 버튼을 누르세요.", "원하는 항목을 고르세요."],
+    "shortcut": "F1",
+    "guide": "01-start#areas"
+  },
+  "topbar.help-guide": {
+    "name": "사용 방법",
+    "area": "상단 바",
+    "what": "단계별 설명서 가이드 패널을 열어요.",
+    "how": ["도움말 메뉴에서 **[사용 방법]**을 누르세요."],
+    "shortcut": "F1",
+    "guide": "01-start#areas"
+  },
+  "topbar.help-inspector": {
+    "name": "버튼 설명 모드",
+    "area": "상단 바",
+    "what": "화면 버튼마다 번호를 띄워 마우스를 올리면 설명을 보여 줘요.",
+    "how": ["도움말 메뉴에서 **[버튼 설명 모드]**를 누르세요.", "버튼 위에 마우스를 올려 설명을 읽으세요."],
+    "shortcut": "",
+    "guide": "01-start#inspector"
+  },
+  "topbar.help-agents": {
+    "name": "에이전트 설치 안내",
+    "area": "상단 바",
+    "what": "5가지 에이전트별 설치 방법과 로그인 절차를 보여 줘요.",
+    "how": ["도움말 메뉴에서 **[에이전트 설치 안내]**를 누르세요."],
+    "shortcut": "",
+    "guide": "11-agents#claude"
+  },
+  "topbar.help-shortcuts": {
+    "name": "단축키",
+    "area": "상단 바",
+    "what": "자주 쓰는 키보드 단축키 목록을 열어요.",
+    "how": ["도움말 메뉴에서 **[단축키]**를 누르세요."],
+    "shortcut": "",
+    "guide": "10-export#shortcuts"
+  },
+  "topbar.help-trouble": {
+    "name": "문제 해결",
+    "area": "상단 바",
+    "what": "자주 생기는 오류의 원인별 해결 방법을 보여 줘요.",
+    "how": ["도움말 메뉴에서 **[문제 해결]**을 누르세요."],
+    "shortcut": "",
+    "guide": "12-trouble#folder-behind"
+  },
+  "topbar.more": {
+    "name": "더보기",
+    "area": "상단 바",
+    "what": "데모 체험, 고급 편집, 종료 메뉴를 열어요.",
+    "how": ["상단 오른쪽 끝 **[더보기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "topbar.load-demo": {
+    "name": "데모 체험",
+    "area": "상단 바",
+    "what": "내장 데모 사진과 음악으로 바로 체험 구성을 불러와요.",
+    "how": ["**[데모 체험]** 버튼을 누르세요.", "자동으로 채워진 구성을 확인하세요."],
+    "shortcut": "",
+    "guide": "02-first-video#demo"
+  },
+  "topbar.open-studio": {
+    "name": "고급 편집",
+    "area": "상단 바",
+    "what": "브라우저 기반 Remotion Studio 편집 화면을 열어요.",
+    "how": ["장면 편집을 마친 뒤 **[고급 편집]**을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#save"
+  },
+  "topbar.shutdown": {
+    "name": "종료",
+    "area": "상단 바",
+    "what": "백그라운드 서버와 Recap Studio를 안전하게 종료해요.",
+    "how": ["작업 내용을 저장한 뒤 **[종료]**를 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "left.tab-brief": {
+    "name": "기본 정보",
+    "area": "왼쪽 입력 패널",
+    "what": "영상 제목, 목표 길이, 현장음 비율을 적는 탭을 열어요.",
+    "how": ["**기본 정보** 탭을 누르세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "left.tab-media": {
+    "name": "사진·영상",
+    "area": "왼쪽 입력 패널",
+    "what": "영상에 넣을 사진과 동영상을 올리고 관리하는 탭을 열어요.",
+    "how": ["**사진·영상** 탭을 누르세요."],
+    "shortcut": "",
+    "guide": "04-media#add"
+  },
+  "left.tab-bgm": {
+    "name": "배경음악",
+    "area": "왼쪽 입력 패널",
+    "what": "배경음악 파일을 올리거나 유튜브에서 음악을 가져오는 탭을 열어요.",
+    "how": ["**배경음악** 탭을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#add"
+  },
+  "brief.title": {
+    "name": "제목",
+    "area": "기본 정보",
+    "what": "오프닝과 영상 제목에 들어갈 한국어 제목을 입력해요.",
+    "how": ["**제목** 칸에 원하는 행사나 여행 이름을 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "brief.main-title": {
+    "name": "영문 제목",
+    "area": "기본 정보",
+    "what": "표지 장면에 함께 넣을 선택적 영문 제목을 입력해요.",
+    "how": ["영문 제목이 필요할 때만 **영문 제목** 칸에 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "brief.date-location": {
+    "name": "날짜·장소",
+    "area": "기본 정보",
+    "what": "여행이나 행사 날짜와 장소 문구를 입력해요.",
+    "how": ["**날짜·장소** 칸에 기간과 장소 이름을 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "brief.sub-title": {
+    "name": "보조 제목",
+    "area": "기본 정보",
+    "what": "메인 제목 아래에 작은 글씨로 나올 보조 문구를 입력해요.",
+    "how": ["**보조 제목** 칸에 한 줄 설명을 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "brief.opening": {
+    "name": "오프닝 문구",
+    "area": "기본 정보",
+    "what": "첫 번째 장면 아래 자막에 나오는 시작 문구를 입력해요.",
+    "how": ["**오프닝 문구** 칸에 첫 장면 자막을 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "brief.ending": {
+    "name": "엔딩 문구",
+    "area": "기본 정보",
+    "what": "마지막 장면 마무리 카드에 적을 맺음말을 입력해요.",
+    "how": ["**엔딩 문구** 칸에 마무리 인사를 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "brief.duration-mode": {
+    "name": "길이",
+    "area": "기본 정보",
+    "what": "영상을 배경음악 길이에 맞출지 직접 초를 정할지 골라요.",
+    "how": ["**길이** 목록에서 자동 맞춤이나 직접 설정을 고르세요."],
+    "shortcut": "",
+    "guide": "03-brief#length"
+  },
+  "brief.apply-highlight": {
+    "name": "60초 하이라이트로 맞춤",
+    "area": "기본 정보",
+    "what": "3분을 넘는 배경음악에서 에너지가 높은 60초 구간으로 자동 맞춰요.",
+    "how": ["**[60초 하이라이트로 맞춤]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "03-brief#length"
+  },
+  "brief.dur-preset": {
+    "name": "빠른 길이 버튼",
+    "area": "기본 정보",
+    "what": "30초, 1분, 1분 30초, 음악 전체 길이를 한 번에 골라요.",
+    "how": ["원하는 길이 칩 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "03-brief#length"
+  },
+  "brief.target-min": {
+    "name": "분",
+    "area": "기본 정보",
+    "what": "목표 영상 길이의 분 숫자를 입력해요.",
+    "how": ["**분** 칸에 0부터 30 사이의 숫자를 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#length"
+  },
+  "brief.target-sec": {
+    "name": "초",
+    "area": "기본 정보",
+    "what": "목표 영상 길이의 초 숫자를 입력해요.",
+    "how": ["**초** 칸에 0부터 59 사이의 숫자를 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#length"
+  },
+  "brief.audio-mode": {
+    "name": "현장음",
+    "area": "기본 정보",
+    "what": "동영상 장면에서 현장음과 배경음악의 소리 균형 방식을 골라요.",
+    "how": ["**현장음** 목록에서 원하는 소리 비율 방식을 고르세요."],
+    "shortcut": "",
+    "guide": "03-brief#audio"
+  },
+  "brief.auto-loudnorm": {
+    "name": "음량 자동 보정",
+    "area": "기본 정보",
+    "what": "완성된 MP4의 음량을 -14 LUFS(음량 단위)로 맞추고 찢어짐을 막아요.",
+    "how": ["**음량 자동 보정** 체크박스를 켜 두세요."],
+    "shortcut": "",
+    "guide": "03-brief#audio"
+  },
+  "brief.tone": {
+    "name": "분위기",
+    "area": "기본 정보",
+    "what": "에이전트가 자막과 장면을 짤 때 참고할 분위기를 입력해요.",
+    "how": ["**분위기** 칸에 원하는 느낌 키워드를 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#mood"
+  },
+  "brief.key-scenes": {
+    "name": "필수 장면",
+    "area": "기본 정보",
+    "what": "영상에 꼭 들어가야 하는 순서나 장면 목록을 입력해요.",
+    "how": ["**필수 장면** 칸에 줄마다 장면을 입력하세요."],
+    "shortcut": "",
+    "guide": "03-brief#mood"
+  },
+  "brief.aspect-card": {
+    "name": "화면 비율 카드",
+    "area": "기본 정보",
+    "what": "16:9, 9:16, 4:5, 1:1 중 영상 화면 비율을 골라요.",
+    "how": ["원하는 비율 카드를 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#aspect"
+  },
+  "brief.jump-templates": {
+    "name": "선택",
+    "area": "기본 정보",
+    "what": "템플릿과 화면 비율을 고르는 화면으로 바로 이동해요.",
+    "how": ["**[선택]** 버튼을 눌러 템플릿 목록을 여세요."],
+    "shortcut": "",
+    "guide": "06-templates#pick"
+  },
+  "brief.save": {
+    "name": "기본 정보 저장",
+    "area": "기본 정보",
+    "what": "입력한 기본 정보를 프로젝트 기획서 파일에 저장해요.",
+    "how": ["내용을 다 입력한 뒤 **[기본 정보 저장]**을 누르세요."],
+    "shortcut": "",
+    "guide": "03-brief#title"
+  },
+  "media.pick": {
+    "name": "파일 선택",
+    "area": "사진·영상 탭",
+    "what": "내 PC에서 영상에 넣을 사진과 동영상 파일을 불러와요.",
+    "how": ["**[파일 선택]** 버튼을 누르세요.", "넣을 사진과 동영상을 고르세요."],
+    "shortcut": "",
+    "guide": "04-media#add"
+  },
+  "media.index": {
+    "name": "소재 정리",
+    "area": "사진·영상 탭",
+    "what": "올린 사진과 동영상을 날짜순으로 정리하고 초점을 계산해요.",
+    "how": ["**[소재 정리]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "04-media#index"
+  },
+  "media.open-folder": {
+    "name": "폴더 열기",
+    "area": "사진·영상 탭",
+    "what": "소재 파일이 들어 있는 입력 폴더를 파일 탐색기로 열어요.",
+    "how": ["**[폴더 열기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "04-media#manage"
+  },
+  "media.select-all": {
+    "name": "전체 선택",
+    "area": "사진·영상 탭",
+    "what": "목록에 있는 모든 사진과 동영상의 선택 표시를 켜거나 꺼요.",
+    "how": ["**전체 선택** 체크박스를 누르세요."],
+    "shortcut": "",
+    "guide": "04-media#manage"
+  },
+  "media.delete-selected": {
+    "name": "선택 삭제",
+    "area": "사진·영상 탭",
+    "what": "체크표시한 사진과 동영상만 프로젝트에서 지워요.",
+    "how": ["지울 항목을 체크한 뒤 **[선택 삭제]**를 누르세요."],
+    "shortcut": "",
+    "guide": "04-media#manage"
+  },
+  "media.clear-all": {
+    "name": "모두 비우기",
+    "area": "사진·영상 탭",
+    "what": "올린 모든 사진과 동영상을 한꺼번에 삭제해요.",
+    "how": ["소재를 초기화할 때 **[모두 비우기]**를 누르세요."],
+    "shortcut": "",
+    "guide": "04-media#manage"
+  },
+  "media.card-item": {
+    "name": "소재 카드 선택",
+    "area": "사진·영상 탭",
+    "what": "개별 사진이나 동영상 파일을 선택하거나 목록에서 지워요.",
+    "how": ["카드 왼쪽 체크표시를 눌러 삭제 대상을 고르세요."],
+    "shortcut": "",
+    "guide": "04-media#manage"
+  },
+  "bgm.pick": {
+    "name": "파일 선택",
+    "area": "배경음악 탭",
+    "what": "내 PC에서 MP3, WAV 같은 음악 파일을 불러와요.",
+    "how": ["**[파일 선택]** 버튼을 눌러 음악 파일을 고르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#add"
+  },
+  "bgm.yt-url": {
+    "name": "유튜브 링크",
+    "area": "배경음악 탭",
+    "what": "오디오를 추출할 유튜브 영상 주소를 입력해요.",
+    "how": ["**유튜브 링크** 칸에 유튜브 주소를 붙여 넣으세요."],
+    "shortcut": "",
+    "guide": "05-bgm#youtube"
+  },
+  "bgm.yt-download": {
+    "name": "가져오기",
+    "area": "배경음악 탭",
+    "what": "입력한 유튜브 링크에서 음악 오디오를 다운로드해요.",
+    "how": ["주소를 입력한 뒤 **[가져오기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#youtube"
+  },
+  "bgm.yt-modal-open": {
+    "name": "유튜브에서 음악 검색",
+    "area": "배경음악 탭",
+    "what": "노래 제목이나 분위기로 유튜브 영상을 찾아 음악을 가져오는 창을 열어요.",
+    "how": ["**[유튜브에서 음악 검색]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#youtube"
+  },
+  "bgm.install-ytdlp": {
+    "name": "자동 설치",
+    "area": "배경음악 탭",
+    "what": "유튜브 음악 다운로드 도구인 yt-dlp를 자동으로 설치해요.",
+    "how": ["yt-dlp가 없을 때 **[자동 설치]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#youtube"
+  },
+  "bgm.clear-all": {
+    "name": "모두 비우기",
+    "area": "배경음악 탭",
+    "what": "추가한 배경음악 파일을 모두 지워요.",
+    "how": ["음악 목록을 비울 때 **[모두 비우기]**를 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#order"
+  },
+  "bgm.apply-playlist": {
+    "name": "순서 적용 및 분석",
+    "area": "배경음악 탭",
+    "what": "고른 음악 순서대로 배경음악을 이어 붙이고 박자를 분석해요.",
+    "how": ["음악 순서를 맞춘 뒤 **[순서 적용 및 분석]**을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#order"
+  },
+  "bgm.open-folder": {
+    "name": "폴더",
+    "area": "배경음악 탭",
+    "what": "배경음악 파일이 보관된 폴더를 파일 탐색기로 열어요.",
+    "how": ["**[폴더]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#add"
+  },
+  "bgm.track-control": {
+    "name": "곡 순서·선택",
+    "area": "배경음악 탭",
+    "what": "여러 배경음악 곡의 사용 여부와 재생 순서를 조절해요.",
+    "how": ["체크표시와 위아래 이동 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#order"
+  },
+  "center.tab-preview": {
+    "name": "미리보기",
+    "area": "가운데 작업 영역",
+    "what": "만든 영상 결과물과 저장 위치 설정 화면을 열어요.",
+    "how": ["**미리보기** 탭을 누르세요."],
+    "shortcut": "",
+    "guide": "10-export#preview"
+  },
+  "center.tab-templates": {
+    "name": "템플릿",
+    "area": "가운데 작업 영역",
+    "what": "12종 기본 템플릿과 내 템플릿을 고르고 화면 비율을 정해요.",
+    "how": ["**템플릿** 탭을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#pick"
+  },
+  "center.tab-storyboard": {
+    "name": "장면 편집",
+    "area": "가운데 작업 영역",
+    "what": "각 장면의 사진, 자막, 길이, 전환 효과를 직접 수정하는 편집기를 열어요.",
+    "how": ["**장면 편집** 탭을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#navigate"
+  },
+  "center.tab-nanobanana": {
+    "name": "이미지 생성",
+    "area": "가운데 작업 영역",
+    "what": "장면에 넣을 스티커나 배경 일러스트를 새로 만드는 화면을 열어요.",
+    "how": ["**이미지 생성** 탭을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#model"
+  },
+  "output.dir-input": {
+    "name": "저장 위치",
+    "area": "미리보기·저장 바",
+    "what": "완성된 MP4 파일이 저장되는 폴더 경로를 보여 주고 입력받아요.",
+    "how": ["**저장 위치** 칸에 경로를 입력하거나 옆 버튼으로 고르세요."],
+    "shortcut": "",
+    "guide": "10-export#folder"
+  },
+  "output.pick-folder": {
+    "name": "폴더 찾아보기",
+    "area": "미리보기·저장 바",
+    "what": "Windows 기본 폴더 선택 창을 열어 저장 위치를 골라요.",
+    "how": ["**[폴더 찾아보기]** 버튼을 누르세요.", "저장할 폴더를 고른 뒤 **[폴더 선택]**을 누르세요."],
+    "shortcut": "",
+    "guide": "10-export#folder"
+  },
+  "output.open-folder": {
+    "name": "열기",
+    "area": "미리보기·저장 바",
+    "what": "현재 설정된 저장 위치 폴더를 파일 탐색기로 바로 열어요.",
+    "how": ["저장된 파일을 찾을 때 **[열기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "10-export#folder"
+  },
+  "output.name-input": {
+    "name": "파일 이름",
+    "area": "미리보기·저장 바",
+    "what": "내보낼 MP4 파일의 이름을 입력해요.",
+    "how": ["**파일 이름** 칸에 확장자를 뺀 이름을 입력하세요."],
+    "shortcut": "",
+    "guide": "10-export#export"
+  },
+  "output.save": {
+    "name": "저장",
+    "area": "미리보기·저장 바",
+    "what": "입력한 저장 위치와 파일 이름 설정을 저장해요.",
+    "how": ["경로와 이름을 맞춘 뒤 **[저장]**을 누르세요."],
+    "shortcut": "",
+    "guide": "10-export#folder"
+  },
+  "output.select": {
+    "name": "결과물 선택",
+    "area": "미리보기·저장 바",
+    "what": "생성된 미리보기 영상이나 최종 영상 중 재생할 파일을 골라요.",
+    "how": ["**결과물 선택** 목록에서 볼 영상을 고르세요."],
+    "shortcut": "",
+    "guide": "10-export#preview"
+  },
+  "output.capture-still": {
+    "name": "현재 화면 사진 저장",
+    "area": "미리보기·저장 바",
+    "what": "지금 재생 중인 영상 시점의 화면을 고화질 PNG 이미지로 저장해요.",
+    "how": ["원하는 시점에 멈춘 뒤 **[현재 화면 사진 저장]**을 누르세요."],
+    "shortcut": "",
+    "guide": "10-export#preview"
+  },
+  "preview.hero-demo": {
+    "name": "데모로 체험",
+    "area": "미리보기 빈 화면",
+    "what": "빈 프로젝트에 데모 사진과 음악을 채워 바로 체험해 봐요.",
+    "how": ["빈 화면의 **[데모로 체험]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "02-first-video#demo"
+  },
+  "preview.hero-auto": {
+    "name": "현재 프로젝트 제작",
+    "area": "미리보기 빈 화면",
+    "what": "현재 올린 소재를 기준으로 자동 구성을 시작해요.",
+    "how": ["소재를 올린 뒤 **[현재 프로젝트 제작]**을 누르세요."],
+    "shortcut": "",
+    "guide": "02-first-video#run"
+  },
+  "templates.reanalyze": {
+    "name": "다시 추천",
+    "area": "템플릿 탭",
+    "what": "소재와 기본 정보를 다시 분석해 어울리는 템플릿을 추천받아요.",
+    "how": ["**[다시 추천]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#pick"
+  },
+  "templates.auto-switch": {
+    "name": "자동 선택 모드",
+    "area": "템플릿 탭",
+    "what": "제작할 때 에이전트가 템플릿을 자동으로 고를지 켜거나 꺼요.",
+    "how": ["스위치를 눌러 자동 선택 모드를 켜거나 끄세요."],
+    "shortcut": "",
+    "guide": "06-templates#pick"
+  },
+  "templates.save-custom": {
+    "name": "현재 구성 보관",
+    "area": "템플릿 탭",
+    "what": "지금 편집 중인 스타일을 내 템플릿 보관함에 저장해요.",
+    "how": ["**[현재 구성 보관]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "templates.custom-name": {
+    "name": "새 템플릿 이름",
+    "area": "템플릿 탭",
+    "what": "에이전트가 새로 만들 맞춤 템플릿의 이름을 입력해요.",
+    "how": ["**새 템플릿 이름** 칸에 원하는 이름을 입력하세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "templates.custom-prompt": {
+    "name": "템플릿 분위기",
+    "area": "템플릿 탭",
+    "what": "색감, 프레임, 움직임 등 새 템플릿에 바라는 스타일을 입력해요.",
+    "how": ["**템플릿 분위기** 칸에 원하는 연출을 입력하세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "templates.custom-auto": {
+    "name": "색감·속도 자동 결정",
+    "area": "템플릿 탭",
+    "what": "사진 색감과 음악 박자에 맞춰 색·속도를 자동으로 정하게 해요.",
+    "how": ["체크박스를 켜서 색감·속도 자동 결정을 사용하세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "templates.custom-art": {
+    "name": "맞춤 일러스트·스티커 자동 생성",
+    "area": "템플릿 탭",
+    "what": "새 템플릿을 만들 때 장식 그림도 함께 그리도록 설정해요.",
+    "how": ["장식 일러스트가 필요하면 체크박스를 켜세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "templates.custom-save": {
+    "name": "완성 후 보관함에 자동 저장",
+    "area": "템플릿 탭",
+    "what": "에이전트가 만든 새 템플릿을 보관함에 자동으로 저장해요.",
+    "how": ["보관함에 남기려면 체크박스를 켜 두세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "templates.create-custom": {
+    "name": "에이전트로 완전히 새로운 템플릿 제작",
+    "area": "템플릿 탭",
+    "what": "에이전트에게 기존 틀이 아닌 완전히 새로운 템플릿 코드를 만들도록 요청해요.",
+    "how": ["분위기를 입력한 뒤 **[에이전트로 완전히 새로운 템플릿 제작]**을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "templates.filter-chip": {
+    "name": "템플릿 분류",
+    "area": "템플릿 탭",
+    "what": "여행, 시네마, 릴스, 미니멀, 수련회 분류로 템플릿을 걸러 봐요.",
+    "how": ["원하는 분류 칩 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#pick"
+  },
+  "templates.aspect-mini": {
+    "name": "화면 비율",
+    "area": "템플릿 탭",
+    "what": "전체 템플릿에 적용할 가로·세로 화면 비율을 빠르게 바꿔요.",
+    "how": ["상단 비율 버튼 중 16:9, 9:16, 4:5, 1:1 중 하나를 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#aspect"
+  },
+  "templates.card-apply": {
+    "name": "적용",
+    "area": "템플릿 탭",
+    "what": "고른 템플릿과 비율을 현재 타임라인에 바로 적용해요.",
+    "how": ["마음에 드는 카드의 **[적용]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#pick"
+  },
+  "templates.card-ratio": {
+    "name": "카드 비율 선택",
+    "area": "템플릿 탭",
+    "what": "이 템플릿 카드만 원하는 비율로 바꿔서 적용할 수 있게 골라요.",
+    "how": ["카드 안의 비율 알약 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#aspect"
+  },
+  "templates.card-zoom": {
+    "name": "크게",
+    "area": "템플릿 탭",
+    "what": "템플릿 미리보기 이미지를 큰 창으로 확대해서 봐요.",
+    "how": ["카드 오른쪽 위 **[크게]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#pick"
+  },
+  "templates.card-delete": {
+    "name": "삭제",
+    "area": "템플릿 탭",
+    "what": "내가 보관한 커스텀 템플릿을 목록에서 지워요.",
+    "how": ["지울 커스텀 카드의 **[삭제]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#custom"
+  },
+  "sb.aspect-mini": {
+    "name": "장면 화면 비율",
+    "area": "장면 편집 탭",
+    "what": "현재 타임라인의 화면 비율을 즉시 전환하고 캔버스 크기를 바꿔요.",
+    "how": ["편집기 왼쪽 위의 원하는 비율 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "06-templates#aspect"
+  },
+  "sb.view-timeline": {
+    "name": "장면 화면 편집",
+    "area": "장면 편집 탭",
+    "what": "한 장면씩 화면을 보며 위치·자막·전환을 세밀하게 편집해요.",
+    "how": ["**장면 화면 편집** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#navigate"
+  },
+  "sb.view-sheets": {
+    "name": "전체 목록",
+    "area": "장면 편집 탭",
+    "what": "모든 소재를 모아 만든 연락 시트 이미지를 한눈에 봐요.",
+    "how": ["**전체 목록** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#navigate"
+  },
+  "sb.prev": {
+    "name": "이전 장면",
+    "area": "장면 편집 탭",
+    "what": "바로 앞 번호의 장면으로 이동해요.",
+    "how": ["**[이전 장면]** 버튼을 누르세요."],
+    "shortcut": "Alt+Left",
+    "guide": "08-scene-edit#navigate"
+  },
+  "sb.jump": {
+    "name": "장면 번호",
+    "area": "장면 편집 탭",
+    "what": "입력한 번호의 장면으로 한 번에 건너뛰어요.",
+    "how": ["**장면 번호** 칸에 이동할 장면 숫자를 입력하세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#navigate"
+  },
+  "sb.next": {
+    "name": "다음 장면",
+    "area": "장면 편집 탭",
+    "what": "바로 뒤 번호의 장면으로 이동해요.",
+    "how": ["**[다음 장면]** 버튼을 누르세요."],
+    "shortcut": "Alt+Right",
+    "guide": "08-scene-edit#navigate"
+  },
+  "sb.fit-duration": {
+    "name": "길이 맞춤",
+    "area": "장면 편집 탭",
+    "what": "설정한 목표 초 또는 배경음악 길이에 맞춰 장면 시간을 비례 조정해요.",
+    "how": ["**[길이 맞춤]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#duration"
+  },
+  "sb.fast-verify": {
+    "name": "스틸 점검",
+    "area": "장면 편집 탭",
+    "what": "타임라인 오류와 반복, 화면 밝기를 빠르게 점검해요.",
+    "how": ["**[스틸 점검]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#verify"
+  },
+  "sb.save": {
+    "name": "저장",
+    "area": "장면 편집 탭",
+    "what": "장면 편집 탭에서 고친 모든 내용을 타임라인 파일에 저장해요.",
+    "how": ["편집을 마친 뒤 **[저장]** 버튼을 누르세요."],
+    "shortcut": "Ctrl+S",
+    "guide": "08-scene-edit#save"
+  },
+  "sb.tool-move": {
+    "name": "이동 도구",
+    "area": "장면 편집 탭",
+    "what": "캔버스에서 사진, 제목, 자막, 스티커를 마우스로 끌어 이동해요.",
+    "how": ["**[이동 도구]**를 누른 뒤 화면 요소를 드래그하세요."],
+    "shortcut": "V",
+    "guide": "08-scene-edit#move"
+  },
+  "sb.tool-bbox": {
+    "name": "영역 생성 도구",
+    "area": "장면 편집 탭",
+    "what": "화면 위에 네모 영역을 그려 그 자리에 새 이미지를 생성해 넣어요.",
+    "how": ["**[영역 생성 도구]**를 누르세요.", "장면 화면에 네모 칸을 드래그하세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#bbox"
+  },
+  "sb.toggle-zoom": {
+    "name": "크게 보기",
+    "area": "장면 편집 탭",
+    "what": "세로 영상 편집 캔버스를 화면 높이에 맞춰 크게 펼쳐 봐요.",
+    "how": ["**[크게 보기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#navigate"
+  },
+  "sb.bbox-close": {
+    "name": "닫기",
+    "area": "장면 편집 탭",
+    "what": "영역 생성 이미지 입력 창을 닫아요.",
+    "how": ["**[닫기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#bbox"
+  },
+  "sb.bbox-prompt": {
+    "name": "영역 이미지 설명",
+    "area": "장면 편집 탭",
+    "what": "그린 네모 영역에 생성할 일러스트나 스티커 설명을 입력해요.",
+    "how": ["**영역 이미지 설명** 칸에 원하는 그림 설명을 입력하세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#bbox"
+  },
+  "sb.bbox-model": {
+    "name": "영역 생성 모델",
+    "area": "장면 편집 탭",
+    "what": "그린 영역에 이미지를 만들 모델을 골라요.",
+    "how": ["**영역 생성 모델** 목록에서 모델을 고르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#bbox"
+  },
+  "sb.bbox-transparent": {
+    "name": "배경 투명",
+    "area": "장면 편집 탭",
+    "what": "만든 이미지의 배경을 투명하게 지워 스티커처럼 올릴지 정해요.",
+    "how": ["스티커로 쓰려면 **배경 투명** 체크박스를 켜세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#bbox"
+  },
+  "sb.bbox-run": {
+    "name": "이 영역에 생성",
+    "area": "장면 편집 탭",
+    "what": "그린 영역 좌표에 이미지를 생성하고 현재 장면에 자동으로 얹어요.",
+    "how": ["설명을 입력한 뒤 **[이 영역에 생성]**을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#bbox"
+  },
+  "sb.inline-close": {
+    "name": "닫기",
+    "area": "장면 편집 탭",
+    "what": "화면 위 직접 문구 수정 창을 닫고 반영해요.",
+    "how": ["수정을 끝낸 뒤 **[닫기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#caption"
+  },
+  "sb.inline-text": {
+    "name": "직접 문구 입력",
+    "area": "장면 편집 탭",
+    "what": "선택한 제목이나 자막의 실제 문구를 바로 수정해요.",
+    "how": ["**직접 문구 입력** 칸에 새 문구를 입력하세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#caption"
+  },
+  "sb.inline-sub": {
+    "name": "보조 문구",
+    "area": "장면 편집 탭",
+    "what": "제목 아래 보조 문구나 엔딩 서명 텍스트를 고쳐요.",
+    "how": ["**보조 문구** 칸에 새 문구를 입력하세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#caption"
+  },
+  "sb.quick-title": {
+    "name": "제목 편집",
+    "area": "장면 편집 탭",
+    "what": "현재 장면의 오프닝 제목 입력 창을 바로 열어요.",
+    "how": ["**[제목 편집]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#caption"
+  },
+  "sb.quick-caption": {
+    "name": "자막 편집",
+    "area": "장면 편집 탭",
+    "what": "현재 장면의 자막 입력 창을 바로 열어요.",
+    "how": ["**[자막 편집]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#caption"
+  },
+  "sb.quick-still": {
+    "name": "장면 미리보기",
+    "area": "장면 편집 탭",
+    "what": "현재 장면의 실제 렌더링 스틸 이미지를 1장 뽑아 확인해요.",
+    "how": ["**[장면 미리보기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#verify"
+  },
+  "sb.inspector-control": {
+    "name": "장면 속성 편집",
+    "area": "장면 편집 탭",
+    "what": "장면 유형, 길이, 전환 효과, 외곽 프레임, 글꼴, 현장음 증폭을 고쳐요.",
+    "how": ["오른쪽 장면 설정 메뉴에서 값을 바꾸고 저장하세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#caption"
+  },
+  "sb.filmstrip-item": {
+    "name": "장면 필름 썸네일",
+    "area": "장면 편집 탭",
+    "what": "아래 줄에서 원하는 장면 썸네일을 눌러 그 장면으로 바로 이동해요.",
+    "how": ["편집할 장면 썸네일을 누르세요."],
+    "shortcut": "",
+    "guide": "08-scene-edit#navigate"
+  },
+  "nb.auth-tab": {
+    "name": "이미지 계정 방식",
+    "area": "이미지 생성 탭",
+    "what": "Google 계정, Gemini API 키, GPT Image 방식 중 연결 방법을 골라요.",
+    "how": ["사용할 계정 방식 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.agy-login": {
+    "name": "Google 계정 로그인",
+    "area": "이미지 생성 탭",
+    "what": "Antigravity CLI를 통해 브라우저에서 Google 계정 로그인을 시작해요.",
+    "how": ["**[Google 계정 로그인]** 버튼을 누르세요.", "열리는 브라우저 창에서 로그인을 완료하세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.agy-refresh": {
+    "name": "새로고침",
+    "area": "이미지 생성 탭",
+    "what": "로그인 완료 여부를 다시 확인해 상태를 갱신해요.",
+    "how": ["로그인을 마친 뒤 **[새로고침]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.agy-logout": {
+    "name": "로그아웃",
+    "area": "이미지 생성 탭",
+    "what": "연결된 Google 계정 로그인 세션을 해제해요.",
+    "how": ["다른 계정으로 바꿀 때 **[로그아웃]**을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.gemini-key": {
+    "name": "Gemini API 키",
+    "area": "이미지 생성 탭",
+    "what": "Google AI Studio에서 발급받은 Gemini API 키를 입력해요.",
+    "how": ["**Gemini API 키** 칸에 API 키를 입력하세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.gemini-save": {
+    "name": "키 저장",
+    "area": "이미지 생성 탭",
+    "what": "입력한 Gemini API 키를 로컬 설정 파일에 저장해요.",
+    "how": ["API 키를 입력한 뒤 **[키 저장]**을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.gemini-clear": {
+    "name": "삭제",
+    "area": "이미지 생성 탭",
+    "what": "저장된 Gemini API 키를 설정에서 지워요.",
+    "how": ["**[삭제]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.openai-key": {
+    "name": "OpenAI API 키",
+    "area": "이미지 생성 탭",
+    "what": "GPT Image 생성을 위한 OpenAI API 키를 입력해요.",
+    "how": ["**OpenAI API 키** 칸에 sk- 로 시작하는 키를 입력하세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.openai-save": {
+    "name": "OpenAI 키 저장",
+    "area": "이미지 생성 탭",
+    "what": "입력한 OpenAI API 키를 로컬 설정에 저장해요.",
+    "how": ["API 키를 입력한 뒤 **[OpenAI 키 저장]**을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.openai-clear": {
+    "name": "OpenAI 키 삭제",
+    "area": "이미지 생성 탭",
+    "what": "저장된 OpenAI API 키를 설정에서 지워요.",
+    "how": ["**[OpenAI 키 삭제]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#auth"
+  },
+  "nb.prompt": {
+    "name": "이미지 설명",
+    "area": "이미지 생성 탭",
+    "what": "생성할 그림이나 일러스트의 장면을 문장으로 입력해요.",
+    "how": ["**이미지 설명** 칸에 원하는 그림 내용을 입력하세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#create"
+  },
+  "nb.preset": {
+    "name": "예시 문구 칩",
+    "area": "이미지 생성 탭",
+    "what": "추천 그림 설명 예시를 입력칸에 바로 채워 줘요.",
+    "how": ["예시 칩 버튼 중 하나를 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#create"
+  },
+  "nb.model": {
+    "name": "이미지 모델",
+    "area": "이미지 생성 탭",
+    "what": "Nano Banana 3, Neon Banana 3, GPT Image 중 생성 모델을 골라요.",
+    "how": ["**이미지 모델** 목록에서 모델을 고르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#model"
+  },
+  "nb.aspect": {
+    "name": "이미지 비율",
+    "area": "이미지 생성 탭",
+    "what": "새로 만들 이미지의 가로·세로 비율을 골라요.",
+    "how": ["**이미지 비율** 목록에서 비율을 고르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#create"
+  },
+  "nb.size": {
+    "name": "화질 크기",
+    "area": "이미지 생성 탭",
+    "what": "생성 이미지 해상도를 1K, 2K, 4K 중에서 골라요.",
+    "how": ["**화질 크기** 목록에서 해상도를 고르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#create"
+  },
+  "nb.target": {
+    "name": "저장 위치 분류",
+    "area": "이미지 생성 탭",
+    "what": "만든 이미지를 사진 소재로 넣을지 투명 컷아웃으로 넣을지 정해요.",
+    "how": ["**저장 위치 분류** 목록에서 폴더를 고르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#create"
+  },
+  "nb.transparent": {
+    "name": "투명 배경",
+    "area": "이미지 생성 탭",
+    "what": "만든 그림에서 배경을 자동으로 제거해 투명 PNG로 저장해요.",
+    "how": ["스티커로 쓰려면 **투명 배경** 체크박스를 켜세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#create"
+  },
+  "nb.generate": {
+    "name": "이미지 생성",
+    "area": "이미지 생성 탭",
+    "what": "입력한 설명과 모델 설정으로 새 이미지를 생성해 프로젝트에 저장해요.",
+    "how": ["설명을 확인한 뒤 **[이미지 생성]**을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#create"
+  },
+  "dock.auto-approve": {
+    "name": "자동 적용",
+    "area": "오른쪽 제작 도우미",
+    "what": "에이전트가 확인 질문 없이 파일을 바로 고치고 명령을 실행하게 해요.",
+    "how": ["자동 작업을 원하면 작업 폴더 백업 뒤 **자동 적용**을 켜세요."],
+    "shortcut": "",
+    "guide": "07-auto#auto-approve"
+  },
+  "dock.terminal": {
+    "name": "터미널",
+    "area": "오른쪽 제작 도우미",
+    "what": "직접 명령을 입력할 수 있는 외부 터미널 창을 열어요.",
+    "how": ["수동 실행이나 로그인이 필요할 때 **[터미널]**을 누르세요."],
+    "shortcut": "",
+    "guide": "07-auto#request"
+  },
+  "dock.custom-agent": {
+    "name": "커스텀 CLI 명령",
+    "area": "오른쪽 제작 도우미",
+    "what": "Custom CLI 에이전트를 골랐을 때 실행할 명령어 형식을 입력해요.",
+    "how": ["**커스텀 CLI 명령** 칸에 `{prompt}`를 넣은 명령을 입력하세요."],
+    "shortcut": "",
+    "guide": "11-agents#custom"
+  },
+  "dock.pill-brief": {
+    "name": "기본 정보 알약",
+    "area": "오른쪽 제작 도우미",
+    "what": "기본 정보 입력 완료 여부를 보여 주고 누르면 해당 탭으로 이동해요.",
+    "how": ["**[기본 정보 알약]**을 눌러 입력 칸을 여세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "dock.pill-media": {
+    "name": "사진·영상 알약",
+    "area": "오른쪽 제작 도우미",
+    "what": "올린 소재 개수를 보여 주고 누르면 사진·영상 탭으로 이동해요.",
+    "how": ["**[사진·영상 알약]**을 눌러 소재 목록을 여세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "dock.pill-audio": {
+    "name": "배경음악 알약",
+    "area": "오른쪽 제작 도우미",
+    "what": "배경음악 박자 분석 상태를 보여 주고 누르면 배경음악 탭으로 이동해요.",
+    "how": ["**[배경음악 알약]**을 눌러 음악 탭을 여세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "dock.pill-timeline": {
+    "name": "장면 편집 알약",
+    "area": "오른쪽 제작 도우미",
+    "what": "구성된 장면 수를 보여 주고 누르면 장면 편집 탭으로 이동해요.",
+    "how": ["**[장면 편집 알약]**을 눌러 편집기를 여세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "dock.clear-logs": {
+    "name": "지우기",
+    "area": "오른쪽 제작 도우미",
+    "what": "대화·작업 상태 상자 안의 진행 로그를 깨끗이 비워요.",
+    "how": ["**[지우기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "07-auto#request"
+  },
+  "dock.opt-beat": {
+    "name": "음악 박자 맞춤",
+    "area": "오른쪽 제작 도우미",
+    "what": "배경음악 박자에 맞춰 장면 전환 시점을 자동으로 정렬해요.",
+    "how": ["박자에 맞춘 편집을 원하면 **음악 박자 맞춤**을 켜세요."],
+    "shortcut": "",
+    "guide": "07-auto#options"
+  },
+  "dock.opt-captions": {
+    "name": "한글 자막 자동",
+    "area": "오른쪽 제작 도우미",
+    "what": "각 사진 분위기에 어울리는 짧은 한국어 자막을 자동으로 넣어요.",
+    "how": ["자동 자막을 쓰려면 **한글 자막 자동**을 켜세요."],
+    "shortcut": "",
+    "guide": "07-auto#options"
+  },
+  "dock.opt-deco": {
+    "name": "엽서·비행기 꾸미기",
+    "area": "오른쪽 제작 도우미",
+    "what": "장면에 어울리는 종이비행기, 엽서, 반짝이 장식을 넣어요.",
+    "how": ["장식 효과를 쓰려면 **엽서·비행기 꾸미기**를 켜세요."],
+    "shortcut": "",
+    "guide": "07-auto#options"
+  },
+  "dock.opt-cutout": {
+    "name": "인물 누끼 강조",
+    "area": "오른쪽 제작 도우미",
+    "what": "배경 제거가 된 인물 사진을 앞면에 띄운 강조 장면을 넣어요.",
+    "how": ["강조 장면을 쓰려면 **인물 누끼 강조**를 켜세요."],
+    "shortcut": "",
+    "guide": "07-auto#options"
+  },
+  "dock.opt-pace": {
+    "name": "전개 속도",
+    "area": "오른쪽 제작 도우미",
+    "what": "장면 전환 템포를 보통, 빠르게, 잔잔하게 중 하나로 고르게 해요.",
+    "how": ["**전개 속도** 목록에서 원하는 속도를 고르세요."],
+    "shortcut": "",
+    "guide": "07-auto#options"
+  },
+  "dock.quick-action": {
+    "name": "빠른 요청 선택",
+    "area": "오른쪽 제작 도우미",
+    "what": "전체 자동 제작, 스타일로 구성, 자막 다듬기 요청을 바로 실행해요.",
+    "how": ["원하는 빠른 요청 칩 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "07-auto#request"
+  },
+  "dock.prompt": {
+    "name": "요청 입력",
+    "area": "오른쪽 제작 도우미",
+    "what": "에이전트에게 영상 구성이나 수정 지시를 자연어로 입력해요.",
+    "how": ["**요청 입력** 칸에 원하는 수정 지시를 입력하세요."],
+    "shortcut": "Ctrl+Enter",
+    "guide": "07-auto#request"
+  },
+  "dock.run-agent": {
+    "name": "요청 보내기",
+    "area": "오른쪽 제작 도우미",
+    "what": "고른 에이전트에게 영상 구성 작업과 720p 미리보기 제작을 맡겨요.",
+    "how": ["**[요청 보내기]** 버튼을 누르세요."],
+    "shortcut": "Ctrl+Enter",
+    "guide": "07-auto#request"
+  },
+  "dock.stop-job": {
+    "name": "중지",
+    "area": "오른쪽 제작 도우미",
+    "what": "현재 실행 중인 에이전트 작업이나 영상 내보내기를 즉시 멈춰요.",
+    "how": ["진행 중인 작업을 멈출 때 **[중지]**를 누르세요."],
+    "shortcut": "",
+    "guide": "07-auto#request"
+  },
+  "agents.select": {
+    "name": "에이전트 항목",
+    "area": "에이전트 드롭다운",
+    "what": "설치 상태와 버전을 확인하고 사용할 코딩 에이전트를 골라요.",
+    "how": ["사용할 에이전트 이름을 누르세요."],
+    "shortcut": "",
+    "guide": "11-agents#claude"
+  },
+  "agents.install-guide": {
+    "name": "설치 방법",
+    "area": "에이전트 드롭다운",
+    "what": "해당 에이전트의 공식 설치와 로그인 안내 문서를 바로 열어요.",
+    "how": ["**[설치 방법]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "11-agents#claude"
+  },
+  "agents.copy-cmd": {
+    "name": "명령 복사",
+    "area": "에이전트 드롭다운",
+    "what": "PowerShell 설치 명령어를 클립보드에 안전하게 복사해요.",
+    "how": ["**[명령 복사]**를 누른 뒤 PowerShell 창에 붙여 넣으세요."],
+    "shortcut": "",
+    "guide": "11-agents#claude"
+  },
+  "agents.refresh": {
+    "name": "다시 확인",
+    "area": "에이전트 드롭다운",
+    "what": "설치 여부, 버전 번호, 로그인 상태를 실시간으로 다시 확인해요.",
+    "how": ["설치나 로그인을 마친 뒤 **[다시 확인]**을 누르세요."],
+    "shortcut": "",
+    "guide": "11-agents#claude"
+  },
+  "modal.project-close": {
+    "name": "닫기 (Esc)",
+    "area": "프로젝트 관리 창",
+    "what": "프로젝트 관리 창을 닫고 원래 화면으로 돌아가요.",
+    "how": ["**[닫기 (Esc)]** 버튼을 누르거나 Esc 키를 누르세요."],
+    "shortcut": "Esc",
+    "guide": "01-start#project"
+  },
+  "modal.new-proj-name": {
+    "name": "프로젝트 이름",
+    "area": "프로젝트 관리 창",
+    "what": "새로 만들 프로젝트의 이름을 입력해요.",
+    "how": ["**프로젝트 이름** 칸에 새 이름을 입력하세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.new-proj-theme": {
+    "name": "기본 테마",
+    "area": "프로젝트 관리 창",
+    "what": "새 프로젝트에 처음 적용할 색감 테마를 골라요.",
+    "how": ["**기본 테마** 목록에서 테마를 고르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.new-proj-aspect": {
+    "name": "화면 비율",
+    "area": "프로젝트 관리 창",
+    "what": "새 프로젝트의 기본 가로·세로 비율을 골라요.",
+    "how": ["**화면 비율** 목록에서 비율을 고르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.new-proj-dur": {
+    "name": "목표 길이",
+    "area": "프로젝트 관리 창",
+    "what": "새 프로젝트의 초기 목표 길이를 골라요.",
+    "how": ["**목표 길이** 목록에서 길이를 고르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.create-project": {
+    "name": "새 프로젝트 시작",
+    "area": "프로젝트 관리 창",
+    "what": "설정한 이름으로 새 프로젝트를 만들고 바로 전환해요.",
+    "how": ["이름을 입력한 뒤 **[새 프로젝트 시작]**을 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.yt-close": {
+    "name": "유튜브 창 닫기",
+    "area": "유튜브 검색 창",
+    "what": "유튜브 음악 검색 창을 닫아요.",
+    "how": ["창 오른쪽 위 **[닫기 (Esc)]** 버튼을 누르세요."],
+    "shortcut": "Esc",
+    "guide": "05-bgm#youtube"
+  },
+  "modal.yt-query": {
+    "name": "유튜브 검색어",
+    "area": "유튜브 검색 창",
+    "what": "찾고 싶은 노래 제목, 가수, 분위기나 유튜브 주소를 입력해요.",
+    "how": ["**유튜브 검색어** 칸에 검색어를 입력하세요."],
+    "shortcut": "",
+    "guide": "05-bgm#youtube"
+  },
+  "modal.yt-search": {
+    "name": "유튜브 검색",
+    "area": "유튜브 검색 창",
+    "what": "입력한 검색어로 유튜브 음악 후보 목록을 검색해요.",
+    "how": ["**[유튜브 검색]** 버튼을 누르세요."],
+    "shortcut": "Enter",
+    "guide": "05-bgm#youtube"
+  },
+  "modal.lightbox-close": {
+    "name": "이미지 창 닫기",
+    "area": "이미지 확대 창",
+    "what": "크게 보던 이미지 창을 닫아요.",
+    "how": ["**[닫기 (Esc)]** 버튼을 누르세요."],
+    "shortcut": "Esc",
+    "guide": "01-start#areas"
+  },
+  "modal.focus-folder": {
+    "name": "창 앞으로 가져오기",
+    "area": "폴더 선택 대기 창",
+    "what": "뒤에 가려진 Windows 폴더 선택 창을 맨 앞으로 다시 올려요.",
+    "how": ["**[창 앞으로 가져오기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "12-trouble#folder-behind"
+  },
+  "help.drawer-close": {
+    "name": "가이드 닫기",
+    "area": "도움말 패널",
+    "what": "오른쪽에 열린 도움말 가이드 패널을 닫아요.",
+    "how": ["**[가이드 닫기]** 버튼을 누르거나 Esc 키를 누르세요."],
+    "shortcut": "Esc",
+    "guide": "01-start#areas"
+  },
+  "help.inspector-exit": {
+    "name": "설명 모드 끄기",
+    "area": "버튼 설명 모드",
+    "what": "버튼 설명 모드를 끄고 평소 편집 상태로 돌아가요.",
+    "how": ["**[설명 모드 끄기]** 버튼을 누르거나 Esc 키를 누르세요."],
+    "shortcut": "Esc",
+    "guide": "01-start#inspector"
+  },
+  "help.inspector-guide": {
+    "name": "가이드에서 보기",
+    "area": "버튼 설명 모드",
+    "what": "설명 모드를 끄고 해당 버튼의 자세한 도움말 절을 바로 열어요.",
+    "how": ["설명 카드 안의 **[가이드에서 보기]**를 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#inspector"
+  },
+  "help.onboarding-open": {
+    "name": "가이드 보기",
+    "area": "첫 실행 안내",
+    "what": "처음 사용자용 3분 시작하기 가이드를 바로 열어요.",
+    "how": ["**[가이드 보기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "help.onboarding-dismiss": {
+    "name": "닫기",
+    "area": "첫 실행 안내",
+    "what": "첫 실행 안내 카드를 닫고 다음부터 다시 띄우지 않아요.",
+    "how": ["**[닫기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
+  "common.solve-link": {
+    "name": "해결 방법",
+    "area": "오류 안내",
+    "what": "발생한 오류에 해당하는 문제 해결 가이드 절을 바로 열어요.",
+    "how": ["오류 배너의 **[해결 방법]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "12-trouble#validation-error"
+  }
+}
