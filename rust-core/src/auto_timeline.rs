@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -27,6 +27,8 @@ struct ManifestItemInput {
     focus_y: f64,
     #[serde(default)]
     has_audio: Option<bool>,
+    #[serde(default)]
+    duration_sec: Option<f64>,
     #[serde(default)]
     day_index: Option<usize>,
 }
@@ -268,6 +270,308 @@ fn make_media_item_with_offset(
         map.insert("duckBgm".into(), json!(duck));
     }
     Value::Object(map)
+}
+
+// 길이 스케일링 이후 확정된 durationSec 기준으로 동영상 startFromSec를 비중복(0.5s 여유 포함) 재할당하고,
+// 영상 길이가 모자라면 남은 재생 구간에 맞게 길이를 조절하거나 이미지로 대체한다.
+fn reconcile_video_segments(
+    scenes: &mut [Value],
+    items: &[ManifestItemInput],
+    audio_mode: &str,
+    portrait_canvas: bool,
+) {
+    let mut video_dur_by_src: HashMap<String, f64> = HashMap::new();
+    let mut img_indices: Vec<usize> = Vec::new();
+    for (idx, it) in items.iter().enumerate() {
+        if it.kind == "video" {
+            video_dur_by_src.insert(it.public_src.clone(), it.duration_sec.unwrap_or(15.0));
+        } else {
+            img_indices.push(idx);
+        }
+    }
+
+    let mut img_uses: HashMap<String, usize> = HashMap::new();
+    let mut img_last_scene: HashMap<String, usize> = HashMap::new();
+    for (s_idx, sc) in scenes.iter().enumerate() {
+        let first_p = sc
+            .get("photos")
+            .or_else(|| sc.get("outroPhotos"))
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|x| x.get("src"))
+            .and_then(|s| s.as_str())
+            .map(|s| s.to_string());
+        for k in ["media", "leftMedia", "rightMedia", "bgMedia"] {
+            if let Some(m) = sc.get(k) {
+                let src = m.get("src").and_then(|v| v.as_str()).unwrap_or("");
+                if k == "media" && first_p.as_deref() == Some(src) {
+                    continue;
+                }
+                if m.get("kind").and_then(|v| v.as_str()) != Some("video") && !src.is_empty() {
+                    *img_uses.entry(src.to_string()).or_default() += 1;
+                    img_last_scene.insert(src.to_string(), s_idx);
+                }
+            }
+        }
+        for k in ["photos", "outroPhotos"] {
+            if let Some(arr) = sc.get(k).and_then(|v| v.as_array()) {
+                for m in arr {
+                    if m.get("kind").and_then(|v| v.as_str()) != Some("video") {
+                        if let Some(src) = m.get("src").and_then(|v| v.as_str()) {
+                            *img_uses.entry(src.to_string()).or_default() += 1;
+                            img_last_scene.insert(src.to_string(), s_idx);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 비트 스냅 시 씬 길이가 최대 +0.35s 늘어날 수 있으므로 0.5s 간격 여유 확보
+    const BEAT_PAD: f64 = 0.5;
+    let mut next_start_by_src: HashMap<String, f64> = HashMap::new();
+    let mut extra_to_distribute: Vec<(usize, f64)> = Vec::new();
+    let total_scenes = scenes.len();
+
+    for (s_idx, sc) in scenes.iter_mut().enumerate() {
+        let mut dur = sc
+            .get("durationSec")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(2.6)
+            .max(0.5);
+
+        let mut already_in_scene: HashSet<String> = HashSet::new();
+        for k in ["media", "leftMedia", "rightMedia", "bgMedia"] {
+            if let Some(src) = sc
+                .get(k)
+                .and_then(|m| m.get("src"))
+                .and_then(|v| v.as_str())
+            {
+                already_in_scene.insert(src.to_string());
+            }
+        }
+        for k in ["photos", "outroPhotos"] {
+            if let Some(arr) = sc.get(k).and_then(|v| v.as_array()) {
+                for m in arr {
+                    if let Some(src) = m.get("src").and_then(|v| v.as_str()) {
+                        already_in_scene.insert(src.to_string());
+                    }
+                }
+            }
+        }
+
+        let mirrors_first = {
+            let m_src = sc
+                .get("media")
+                .and_then(|m| m.get("src"))
+                .and_then(|v| v.as_str());
+            let p_src = sc
+                .get("photos")
+                .or_else(|| sc.get("outroPhotos"))
+                .and_then(|v| v.as_array())
+                .and_then(|a| a.first())
+                .and_then(|m| m.get("src"))
+                .and_then(|v| v.as_str());
+            m_src.is_some() && m_src == p_src
+        };
+
+        let mut pending_trim: Option<f64> = None;
+
+        {
+            let mut reconcile_slot = |slot: &mut Value| {
+                if slot.get("kind").and_then(|v| v.as_str()) != Some("video") {
+                    return;
+                }
+                let src = slot
+                    .get("src")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let cursor = *next_start_by_src.get(&src).unwrap_or(&0.0);
+                let vid_dur = video_dur_by_src.get(&src).copied().unwrap_or(15.0);
+
+                if cursor == 0.0 || cursor + dur <= vid_dur - 0.1 {
+                    let start_clean = (cursor * 10.0).round() / 10.0;
+                    if let Some(obj) = slot.as_object_mut() {
+                        obj.insert("startFromSec".into(), json!(start_clean));
+                    }
+                    let next_cur = ((start_clean + dur + BEAT_PAD) * 10.0).ceil() / 10.0;
+                    next_start_by_src.insert(src, next_cur);
+                    return;
+                }
+
+                let pick_img = |require_under2: bool, require_gap: bool, avoid_dup: bool| -> Option<usize> {
+                    let mut best: Option<(usize, usize)> = None;
+                    for &cand_idx in &img_indices {
+                        let cand_src = &items[cand_idx].public_src;
+                        if avoid_dup && already_in_scene.contains(cand_src) {
+                            continue;
+                        }
+                        let uses = *img_uses.get(cand_src).unwrap_or(&0);
+                        if require_under2 && uses >= 2 {
+                            continue;
+                        }
+                        let gap = img_last_scene
+                            .get(cand_src)
+                            .map(|p| s_idx.abs_diff(*p))
+                            .unwrap_or(999);
+                        if require_gap && gap < 4 {
+                            continue;
+                        }
+                        let score = (20usize.saturating_sub(uses)) * 1000 + gap.min(999);
+                        if best.map(|(_, bs)| score > bs).unwrap_or(true) {
+                            best = Some((cand_idx, score));
+                        }
+                    }
+                    best.map(|(i, _)| i)
+                };
+
+                // 1순위: 2회 미만 & 4장면 간격 이미지로 교체
+                if let Some(chosen) = pick_img(true, true, true) {
+                    let new_src = items[chosen].public_src.clone();
+                    *slot = make_media_item_with_offset(
+                        &items[chosen],
+                        audio_mode,
+                        chosen,
+                        portrait_canvas,
+                        0.0,
+                    );
+                    *img_uses.entry(new_src.clone()).or_default() += 1;
+                    img_last_scene.insert(new_src.clone(), s_idx);
+                    already_in_scene.insert(new_src);
+                    return;
+                }
+
+                // 2순위: 동영상 남은 길이 안에서 씬 길이를 2.0초 이상으로 맞추고 차액은 인접 사진 씬으로 이관
+                let avail = ((vid_dur - cursor - 0.4) * 10.0).floor() / 10.0;
+                if avail >= 2.0 && avail < dur && s_idx > 0 && s_idx + 1 < total_scenes {
+                    let start_clean = (cursor * 10.0).round() / 10.0;
+                    if let Some(obj) = slot.as_object_mut() {
+                        obj.insert("startFromSec".into(), json!(start_clean));
+                    }
+                    let diff = ((dur - avail) * 10.0).round() / 10.0;
+                    dur = avail;
+                    pending_trim = Some(avail);
+                    if diff > 0.05 {
+                        extra_to_distribute.push((s_idx, diff));
+                    }
+                    let next_cur = ((start_clean + avail + BEAT_PAD) * 10.0).ceil() / 10.0;
+                    next_start_by_src.insert(src, next_cur);
+                    return;
+                }
+
+                // 3순위: 이미지 풀 3회 보충(gap>=4) 또는 순차 오프셋 유지
+                if let Some(chosen) = pick_img(true, false, true)
+                    .or_else(|| pick_img(false, true, true))
+                {
+                    let new_src = items[chosen].public_src.clone();
+                    *slot = make_media_item_with_offset(
+                        &items[chosen],
+                        audio_mode,
+                        chosen,
+                        portrait_canvas,
+                        0.0,
+                    );
+                    *img_uses.entry(new_src.clone()).or_default() += 1;
+                    img_last_scene.insert(new_src.clone(), s_idx);
+                    already_in_scene.insert(new_src);
+                    return;
+                }
+
+                let start_clean = (cursor * 10.0).round() / 10.0;
+                if let Some(obj) = slot.as_object_mut() {
+                    obj.insert("startFromSec".into(), json!(start_clean));
+                }
+                let next_cur = ((start_clean + dur + BEAT_PAD) * 10.0).ceil() / 10.0;
+                next_start_by_src.insert(src, next_cur);
+            };
+
+            for k in ["media", "leftMedia", "rightMedia", "bgMedia"] {
+                if k == "media" && mirrors_first {
+                    continue;
+                }
+                if let Some(slot) = sc.get_mut(k) {
+                    reconcile_slot(slot);
+                }
+            }
+            for k in ["photos", "outroPhotos"] {
+                if let Some(arr) = sc.get_mut(k).and_then(|v| v.as_array_mut()) {
+                    for slot in arr.iter_mut() {
+                        reconcile_slot(slot);
+                    }
+                }
+            }
+        }
+
+        if let Some(new_dur) = pending_trim {
+            if let Some(obj) = sc.as_object_mut() {
+                obj.insert("durationSec".into(), json!(new_dur));
+            }
+        }
+        if mirrors_first {
+            let cloned_first = sc
+                .get("photos")
+                .or_else(|| sc.get("outroPhotos"))
+                .and_then(|v| v.as_array())
+                .and_then(|a| a.first())
+                .cloned();
+            if let Some(first_val) = cloned_first {
+                if let Some(obj) = sc.as_object_mut() {
+                    obj.insert("media".into(), first_val);
+                }
+            }
+        }
+    }
+
+    // 축소한 동영상 씬 길이만큼 비디오가 없는 인접 사진 씬 길이를 늘려 목표 총 길이 유지
+    for (trimmed_idx, diff) in extra_to_distribute {
+        let mut target_idx: Option<usize> = None;
+        for dist in 1..scenes.len() {
+            for cand in [trimmed_idx.checked_sub(dist), Some(trimmed_idx + dist)]
+                .into_iter()
+                .flatten()
+            {
+                if cand >= scenes.len() {
+                    continue;
+                }
+                let has_vid = ["media", "leftMedia", "rightMedia", "bgMedia"]
+                    .iter()
+                    .any(|k| {
+                        scenes[cand]
+                            .get(k)
+                            .and_then(|m| m.get("kind"))
+                            .and_then(|v| v.as_str())
+                            == Some("video")
+                    })
+                    || ["photos", "outroPhotos"].iter().any(|k| {
+                        scenes[cand]
+                            .get(k)
+                            .and_then(|v| v.as_array())
+                            .map(|arr| {
+                                arr.iter()
+                                    .any(|m| m.get("kind").and_then(|v| v.as_str()) == Some("video"))
+                            })
+                            .unwrap_or(false)
+                    });
+                if !has_vid {
+                    target_idx = Some(cand);
+                    break;
+                }
+            }
+            if target_idx.is_some() {
+                break;
+            }
+        }
+        let dst = target_idx.unwrap_or(trimmed_idx);
+        let cur = scenes[dst]
+            .get("durationSec")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(2.6);
+        let updated = ((cur + diff) * 10.0).round() / 10.0;
+        if let Some(obj) = scenes[dst].as_object_mut() {
+            obj.insert("durationSec".into(), json!(updated));
+        }
+    }
 }
 
 fn non_empty_or(s: &str, fallback: &str) -> String {
@@ -1110,6 +1414,8 @@ pub fn run_auto_timeline(
         }
     }
 
+    reconcile_video_segments(&mut scenes, &items, audio_mode, portrait_canvas);
+
     // 비트 정렬: 시작 offset 기준 비트 시각(beats_raw - bgm_start_sec)에 ±1 프레임(30fps 기준) 안으로 스냅
     let fps_f = 30.0f64;
     let rel_beats: Vec<f64> = beats_raw
@@ -1367,6 +1673,86 @@ mod tests {
             .filter(|s| s["transitionIn"].as_str() == Some("none"))
             .count();
         assert!(hard_cuts * 10 >= scenes.len() * 6, "hard_cuts={} total={}", hard_cuts, scenes.len());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_auto_timeline_195s_video_segments_do_not_overlap() {
+        let tmp = std::env::temp_dir().join(format!("recap_195s_vid_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("work")).unwrap();
+        fs::create_dir_all(tmp.join("input")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/media")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/public/bgm")).unwrap();
+        fs::create_dir_all(tmp.join("video-engine/src/data")).unwrap();
+
+        let mut manifest_items = Vec::new();
+        for i in 1..=15 {
+            fs::write(tmp.join(format!("video-engine/public/media/P{:02}.jpg", i)), b"img").unwrap();
+            manifest_items.push(json!({
+                "id": format!("P{:02}", i),
+                "kind": "image",
+                "publicSrc": format!("media/P{:02}.jpg", i),
+                "isPortrait": true,
+                "dayIndex": if i > 8 { 2 } else { 1 },
+                "focusX": 0.5,
+                "focusY": 0.5
+            }));
+        }
+        for v in 1..=2 {
+            fs::write(tmp.join(format!("video-engine/public/media/V{:02}.mp4", v)), b"mp4").unwrap();
+            manifest_items.push(json!({
+                "id": format!("V{:02}", v),
+                "kind": "video",
+                "publicSrc": format!("media/V{:02}.mp4", v),
+                "isPortrait": true,
+                "hasAudio": true,
+                "durationSec": 16.0,
+                "dayIndex": 2,
+                "focusX": 0.5,
+                "focusY": 0.5
+            }));
+        }
+        fs::write(
+            tmp.join("work/media_manifest.json"),
+            serde_json::to_string_pretty(&json!({ "items": manifest_items })).unwrap(),
+        )
+        .unwrap();
+        fs::write(tmp.join("video-engine/public/bgm/long.wav"), b"wav").unwrap();
+        let beats: Vec<f64> = (1..=390).map(|k| (k as f64) * 0.5).collect();
+        fs::write(
+            tmp.join("work/audio_map.json"),
+            serde_json::to_string_pretty(&json!({
+                "sourceFile": "input/bgm/long.wav",
+                "fileName": "long.wav",
+                "publicSrc": "bgm/long.wav",
+                "engine": "test",
+                "elapsedMs": 10.0,
+                "durationSec": 195.0,
+                "bpm": 120.0,
+                "beatsSec": beats,
+                "downbeatsSec": [0.5],
+                "energyCurve": [],
+                "sections": [
+                    { "startSec": 0.0, "endSec": 195.0, "avgEnergy": 0.8, "label": "full" }
+                ],
+                "lyrics": [],
+                "tracks": []
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let msg = run_auto_timeline(
+            &tmp,
+            true,
+            Some(195.0),
+            Some("reels-beat-drop"),
+            Some("9:16"),
+        )
+        .unwrap();
+        assert!(msg.contains("valid"), "msg={}", msg);
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -154,8 +154,9 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
           left: 0,
           right: 0,
           bottom: 0,
-          height: '30%',
-          background: 'linear-gradient(to top, rgba(0,0,0,0.45), transparent)',
+          height: isPortrait ? '42%' : '30%',
+          background:
+            'linear-gradient(to top, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.28) 55%, transparent 100%)',
           opacity: combinedOpacity,
           zIndex: 54,
           pointerEvents: 'none',
@@ -175,14 +176,14 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
           style={{
             fontFamily: pickCaptionFont(isClean ? FONT_SANS : FONT_SCRIPT),
             fontSize: isClean ? SIZE.clean : SIZE.script,
-            fontWeight: isClean ? 500 : 400,
+            fontWeight: isClean ? 700 : 600,
             lineHeight: 1.38,
             color: '#FFFFFF',
             letterSpacing: isClean ? 0 : 0.5,
             WebkitTextStroke: '1px rgba(0,0,0,0.35)',
             paintOrder: 'stroke fill',
             textShadow:
-              '0 2px 14px rgba(10, 16, 36, 0.85), 0 1px 4px rgba(0, 0, 0, 0.7)',
+              '0 2px 12px rgba(0, 0, 0, 0.9), 0 1px 3px rgba(0, 0, 0, 0.85)',
             transform: `translateY(${(1 - enter) * 14}px)`,
             whiteSpace: 'pre-wrap',
           }}
