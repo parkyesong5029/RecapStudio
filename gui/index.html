@@ -42,6 +42,9 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
   </svg>
   <div class="app-shell">
     <!-- 상단 바: 로고+프로젝트 / 에이전트 드롭다운 / 주요 실행+더보기 -->
@@ -56,8 +59,7 @@
           type="button"
           class="project-pill-btn"
           id="btnOpenProjectModal"
-          title="프로젝트 전환 및 관리"
-        >
+          title="프로젝트 전환 및 관리" data-help-id="topbar.project-modal" aria-label="프로젝트 전환">
           <span class="project-dot"></span>
           <span class="project-name-text" id="activeProjectName">기본 회고 프로젝트</span>
           <span class="project-caret"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-down"></use></svg></span>
@@ -72,8 +74,7 @@
           id="btnAgentMenuToggle"
           aria-expanded="false"
           aria-haspopup="true"
-          title="사용할 에이전트를 선택해요"
-        >
+          title="사용할 에이전트를 선택해요" data-help-id="topbar.agent-menu" aria-label="에이전트 선택">
           <span class="agent-dot" id="agentMenuDot"></span>
           <span class="btn-label" id="agentMenuLabel">에이전트</span>
           <svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
@@ -85,9 +86,30 @@
 
       <!-- 오른쪽 핵심 동작 + 더보기 메뉴 -->
       <div class="topbar-actions">
-        <button class="btn btn-secondary btn-sm" id="btnAnalyzeAll" title="사진·영상과 음악을 정리해요">소재 정리</button>
-        <button class="btn btn-secondary btn-sm" id="btnRenderDraft" title="720p로 빠르게 확인">미리보기</button>
-        <button class="btn btn-primary btn-sm" id="btnRenderFinal" title="1080p 60fps">내보내기</button>
+        <button class="btn btn-secondary btn-sm" id="btnAnalyzeAll" title="사진·영상과 음악을 정리해요" data-help-id="topbar.analyze-all" aria-label="소재 정리">소재 정리</button>
+        <button class="btn btn-secondary btn-sm" id="btnRenderDraft" title="720p 빠른 미리보기 (Ctrl+P)" data-help-id="topbar.render-draft" aria-label="미리보기 (Ctrl+P)">미리보기</button>
+        <button class="btn btn-primary btn-sm" id="btnRenderFinal" title="1080p 고화질 저장 (Ctrl+E)" data-help-id="topbar.render-final" aria-label="내보내기 (Ctrl+E)">내보내기</button>
+        <div class="help-menu-wrap">
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm icon-only-btn"
+            id="btnTopbarHelp"
+            data-help-id="topbar.help"
+            title="도움말 (F1)"
+            aria-label="도움말 (F1)"
+            aria-expanded="false"
+            aria-haspopup="true"
+          >
+            <svg class="ic ic-sm" aria-hidden="true"><use href="#i-circle-help"></use></svg>
+          </button>
+          <div class="dropdown-menu topbar-help-menu" id="topbarHelpMenu" hidden>
+            <button type="button" class="dropdown-item" id="btnHelpOpenGuide" data-help-id="topbar.help-guide" title="단계별 사용 설명서 열기 (F1)" aria-label="사용 방법 (F1)">사용 방법 <span class="help-shortcut-tag">F1</span></button>
+            <button type="button" class="dropdown-item" id="btnHelpToggleInspector" data-help-id="topbar.help-inspector" title="화면 버튼마다 번호를 띄워 설명 보기" aria-label="버튼 설명 모드">버튼 설명 모드</button>
+            <button type="button" class="dropdown-item" id="btnHelpOpenAgents" data-help-id="topbar.help-agents" title="에이전트 설치 및 로그인 방법 보기" aria-label="에이전트 설치 안내">에이전트 설치 안내</button>
+            <button type="button" class="dropdown-item" id="btnHelpOpenShortcuts" data-help-id="topbar.help-shortcuts" title="키보드 단축키 목록 보기" aria-label="단축키">단축키</button>
+            <button type="button" class="dropdown-item" id="btnHelpOpenTrouble" data-help-id="topbar.help-trouble" title="자주 생기는 오류 해결 방법 보기" aria-label="문제 해결">문제 해결</button>
+          </div>
+        </div>
         <div class="more-menu-wrap">
           <button
             type="button"
@@ -96,14 +118,13 @@
             title="더보기"
             aria-label="더보기"
             aria-expanded="false"
-            aria-haspopup="true"
-          >
+            aria-haspopup="true" data-help-id="topbar.more">
             <svg class="ic ic-sm" aria-hidden="true"><use href="#i-more-horizontal"></use></svg>
           </button>
           <div class="dropdown-menu topbar-more-menu" id="topbarMoreMenu" hidden>
-            <button type="button" class="dropdown-item" id="btnLoadDemo" title="샘플 사진과 음악으로 체험해요">데모 체험</button>
-            <button type="button" class="dropdown-item" id="btnOpenStudio" title="고급 편집기 열기">고급 편집</button>
-            <button type="button" class="dropdown-item dropdown-item-danger" id="btnShutdownApp" title="로컬 서버 종료">종료</button>
+            <button type="button" class="dropdown-item" id="btnLoadDemo" title="샘플 사진과 음악으로 체험해요" data-help-id="topbar.load-demo" aria-label="데모 체험">데모 체험</button>
+            <button type="button" class="dropdown-item" id="btnOpenStudio" title="고급 편집기 열기" data-help-id="topbar.open-studio" aria-label="고급 편집">고급 편집</button>
+            <button type="button" class="dropdown-item dropdown-item-danger" id="btnShutdownApp" title="로컬 서버 종료" data-help-id="topbar.shutdown" aria-label="종료">종료</button>
           </div>
         </div>
       </div>
@@ -114,11 +135,11 @@
       <!-- Left Rail: Project Inputs -->
       <aside class="pane pane-left">
         <div class="pane-tabs" role="tablist" aria-label="입력 패널">
-          <button class="pane-tab active" data-left-tab="brief" role="tab" aria-selected="true">기본 정보</button>
-          <button class="pane-tab" data-left-tab="media" role="tab" aria-selected="false">
+          <button class="pane-tab active" data-left-tab="brief" role="tab" aria-selected="true" data-help-id="left.tab-brief" title="기본 정보 탭 열기" aria-label="기본 정보">기본 정보</button>
+          <button class="pane-tab" data-left-tab="media" role="tab" aria-selected="false" data-help-id="left.tab-media" title="사진·영상 탭 열기" aria-label="사진·영상">
             사진·영상 <span class="tab-count" id="mediaCountBadge">0</span>
           </button>
-          <button class="pane-tab" data-left-tab="bgm" role="tab" aria-selected="false">
+          <button class="pane-tab" data-left-tab="bgm" role="tab" aria-selected="false" data-help-id="left.tab-bgm" title="배경음악 탭 열기" aria-label="배경음악">
             배경음악 <span class="tab-count" id="bgmCountBadge">0</span>
           </button>
         </div>
@@ -134,33 +155,33 @@
               <div class="form-section-body">
                 <div class="form-group">
                   <label for="briefTitle">제목</label>
-                  <input type="text" id="briefTitle" placeholder="예: 2026 여름 제주 수련회 & 여행 회고" />
+                  <input type="text" id="briefTitle" placeholder="예: 2026 여름 제주 수련회 & 여행 회고" data-help-id="brief.title" />
                 </div>
 
                 <div class="form-row-2">
                   <div class="form-group">
                     <label for="briefMainTitle">영문 제목</label>
-                    <input type="text" id="briefMainTitle" placeholder="blue / summer memories" />
+                    <input type="text" id="briefMainTitle" placeholder="blue / summer memories" data-help-id="brief.main-title" />
                   </div>
                   <div class="form-group">
                     <label for="briefDateLocation">날짜·장소</label>
-                    <input type="text" id="briefDateLocation" placeholder="2026.07.15 - 07.18 · 제주도" />
+                    <input type="text" id="briefDateLocation" placeholder="2026.07.15 - 07.18 · 제주도" data-help-id="brief.date-location" />
                   </div>
                 </div>
 
                 <div class="form-group">
                   <label for="briefSubTitle">부제목</label>
-                  <input type="text" id="briefSubTitle" placeholder="우리가 함께 걸었던 여름의 기록" />
+                  <input type="text" id="briefSubTitle" placeholder="우리가 함께 걸었던 여름의 기록" data-help-id="brief.sub-title" />
                 </div>
 
                 <div class="form-group">
                   <label for="briefOpening">오프닝 문구</label>
-                  <input type="text" id="briefOpening" placeholder="기억나? 우리가 함께 웃던 그 여름." />
+                  <input type="text" id="briefOpening" placeholder="기억나? 우리가 함께 웃던 그 여름." data-help-id="brief.opening" />
                 </div>
 
                 <div class="form-group">
                   <label for="briefEnding">엔딩 문구</label>
-                  <input type="text" id="briefEnding" placeholder="내년에도, 같은 마음으로 함께 걷자." />
+                  <input type="text" id="briefEnding" placeholder="내년에도, 같은 마음으로 함께 걷자." data-help-id="brief.ending" />
                 </div>
               </div>
             </details>
@@ -173,7 +194,7 @@
               <div class="form-section-body">
                 <div class="form-group">
                   <label for="briefDurationMode">길이</label>
-                  <select id="briefDurationMode">
+                  <select id="briefDurationMode" data-help-id="brief.duration-mode">
                     <option value="auto">배경음악 길이에 자동 맞춤</option>
                     <option value="custom">길이 직접 설정</option>
                   </select>
@@ -182,25 +203,25 @@
                   </div>
                   <div class="inline-info-banner" id="bgmTrimSuggestion" hidden>
                     <span>배경음악이 3분을 넘어요. 에너지 높은 60초 하이라이트로 줄일까요?</span>
-                    <button type="button" class="btn btn-secondary btn-xs" id="btnApplyBgmHighlight">60초 하이라이트로 맞춤</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnApplyBgmHighlight" data-help-id="brief.apply-highlight" title="배경음악 하이라이트 60초 구간으로 맞춤" aria-label="60초 하이라이트로 맞춤">60초 하이라이트로 맞춤</button>
                   </div>
                   <div class="duration-custom-box" id="briefDurationCustomBox" hidden>
                     <div class="quick-dur-chips">
-                      <button type="button" class="chip-btn dur-preset" data-sec="30">30초</button>
-                      <button type="button" class="chip-btn dur-preset" data-sec="60">1분</button>
-                      <button type="button" class="chip-btn dur-preset" data-sec="90">1분 30초</button>
-                      <button type="button" class="chip-btn dur-preset" id="btnDurPresetAuto" data-sec="auto">음악 전체</button>
-                      <button type="button" class="chip-btn dur-preset" data-sec="120">2분</button>
-                      <button type="button" class="chip-btn dur-preset" data-sec="180">3분</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="30" data-help-id="brief.dur-preset" title="목표 길이 30초로 맞춤" aria-label="30초 길이 설정">30초</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="60" data-help-id="brief.dur-preset" title="목표 길이 60초로 맞춤" aria-label="60초 길이 설정">1분</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="90" data-help-id="brief.dur-preset" title="목표 길이 90초로 맞춤" aria-label="90초 길이 설정">1분 30초</button>
+                      <button type="button" class="chip-btn dur-preset" id="btnDurPresetAuto" data-sec="auto" data-help-id="brief.dur-preset" title="배경음악 전체 길이에 맞춤" aria-label="음악 전체">음악 전체</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="120" data-help-id="brief.dur-preset" title="목표 길이 120초로 맞춤" aria-label="120초 길이 설정">2분</button>
+                      <button type="button" class="chip-btn dur-preset" data-sec="180" data-help-id="brief.dur-preset" title="목표 길이 180초로 맞춤" aria-label="180초 길이 설정">3분</button>
                     </div>
                     <div class="form-row-2">
                       <div class="form-group">
                         <label for="briefTargetMin">분</label>
-                        <input type="number" id="briefTargetMin" min="0" max="30" value="1" />
+                        <input type="number" id="briefTargetMin" min="0" max="30" value="1" data-help-id="brief.target-min" />
                       </div>
                       <div class="form-group">
                         <label for="briefTargetSec">초</label>
-                        <input type="number" id="briefTargetSec" min="0" max="59" value="0" />
+                        <input type="number" id="briefTargetSec" min="0" max="59" value="0" data-help-id="brief.target-sec" />
                       </div>
                     </div>
                   </div>
@@ -208,7 +229,7 @@
 
                 <div class="form-group">
                   <label for="briefAudioMode">현장음</label>
-                  <select id="briefAudioMode">
+                  <select id="briefAudioMode" data-help-id="brief.audio-mode">
                     <option value="duck">현장음 우선 (추천)</option>
                     <option value="mute">배경음악만 재생</option>
                     <option value="keep">현장음 크게 유지</option>
@@ -217,7 +238,7 @@
 
                 <div class="form-group">
                   <label class="toggle-inline" title="완성 영상의 음량을 -14 LUFS 표준으로 맞추고 찢어짐을 막아요">
-                    <input type="checkbox" id="chkAutoLoudnorm" checked />
+                    <input type="checkbox" id="chkAutoLoudnorm" checked data-help-id="brief.auto-loudnorm" />
                     <span>음량 자동 보정</span>
                   </label>
                 </div>
@@ -232,12 +253,12 @@
               <div class="form-section-body">
                 <div class="form-group">
                   <label for="briefTone">분위기</label>
-                  <textarea id="briefTone" rows="2" placeholder="따뜻하고 서정적이며..."></textarea>
+                  <textarea id="briefTone" rows="2" placeholder="따뜻하고 서정적이며..." data-help-id="brief.tone"></textarea>
                 </div>
 
                 <div class="form-group">
                   <label for="briefKeyScenes">필수 장면</label>
-                  <textarea id="briefKeyScenes" rows="2" placeholder="- 1일차 출발 및 해변&#10;- 저녁 찬양 및 단체 사진"></textarea>
+                  <textarea id="briefKeyScenes" rows="2" placeholder="- 1일차 출발 및 해변&#10;- 저녁 찬양 및 단체 사진" data-help-id="brief.key-scenes"></textarea>
                 </div>
               </div>
             </details>
@@ -245,28 +266,28 @@
             <div class="form-group brief-aspect-group" hidden>
               <label>화면 비율</label>
               <div class="aspect-grid-4" id="briefAspectGrid">
-                <button type="button" class="aspect-card active" data-aspect="16:9">
+                <button type="button" class="aspect-card active" data-aspect="16:9" data-help-id="brief.aspect-card" title="16:9 화면 비율 선택" aria-label="16:9 화면 비율">
                   <div class="aspect-thumb r-16-9"></div>
                   <div>
                     <div class="aspect-card-title">16:9 PC·유튜브</div>
                     <div class="aspect-card-sub">1920×1080</div>
                   </div>
                 </button>
-                <button type="button" class="aspect-card" data-aspect="9:16">
+                <button type="button" class="aspect-card" data-aspect="9:16" data-help-id="brief.aspect-card" title="9:16 화면 비율 선택" aria-label="9:16 화면 비율">
                   <div class="aspect-thumb r-9-16"></div>
                   <div>
                     <div class="aspect-card-title">9:16 릴스·쇼츠</div>
                     <div class="aspect-card-sub">1080×1920</div>
                   </div>
                 </button>
-                <button type="button" class="aspect-card" data-aspect="4:5">
+                <button type="button" class="aspect-card" data-aspect="4:5" data-help-id="brief.aspect-card" title="4:5 화면 비율 선택" aria-label="4:5 화면 비율">
                   <div class="aspect-thumb r-4-5"></div>
                   <div>
                     <div class="aspect-card-title">4:5 인스타 피드</div>
                     <div class="aspect-card-sub">1080×1350</div>
                   </div>
                 </button>
-                <button type="button" class="aspect-card" data-aspect="1:1">
+                <button type="button" class="aspect-card" data-aspect="1:1" data-help-id="brief.aspect-card" title="1:1 화면 비율 선택" aria-label="1:1 화면 비율">
                   <div class="aspect-thumb r-1-1"></div>
                   <div>
                     <div class="aspect-card-title">1:1 정방형</div>
@@ -286,13 +307,13 @@
                     <div class="brief-tpl-meta" id="briefTplMeta">소재를 분석해 어울리는 스타일을 찾아요</div>
                   </div>
                 </div>
-                <button type="button" class="btn btn-secondary btn-xs" id="btnJumpTemplates">선택</button>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnJumpTemplates" data-help-id="brief.jump-templates" title="템플릿 선택 화면 열기" aria-label="템플릿 선택">선택</button>
               </div>
             </div>
           </div>
 
           <div class="panel-footer">
-            <button class="btn btn-secondary btn-block" id="btnSaveBrief">기본 정보 저장</button>
+            <button class="btn btn-secondary btn-block" id="btnSaveBrief" data-help-id="brief.save" title="입력한 기본 정보를 저장해요" aria-label="기본 정보 저장">기본 정보 저장</button>
           </div>
         </section>
 
@@ -303,22 +324,22 @@
               <input type="file" id="mediaFileInput" multiple accept="image/*,video/*" hidden />
               <div class="dropzone-title">사진 · 동영상 끌어다 놓기</div>
               <div class="dropzone-sub">JPG, PNG, WEBP, MP4, MOV를 올려요</div>
-              <button type="button" class="btn btn-secondary btn-xs" id="btnPickMedia">파일 선택</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnPickMedia" data-help-id="media.pick" title="사진·동영상 파일 고르기" aria-label="파일 선택">파일 선택</button>
             </div>
 
             <div class="toolbar-row">
-              <button class="btn btn-secondary btn-xs" id="btnIndexMedia">소재 정리</button>
-              <button class="btn btn-ghost btn-xs" id="btnOpenMediaFolder">폴더 열기</button>
+              <button class="btn btn-secondary btn-xs" id="btnIndexMedia" data-help-id="media.index" title="올린 사진·동영상 크기와 초점을 정리해요" aria-label="소재 정리">소재 정리</button>
+              <button class="btn btn-ghost btn-xs" id="btnOpenMediaFolder" data-help-id="media.open-folder" title="사진·영상 폴더를 탐색기로 열어요" aria-label="폴더 열기">폴더 열기</button>
             </div>
 
             <div class="bulk-bar" id="mediaBulkBar">
               <label class="toggle-inline">
-                <input type="checkbox" id="chkMediaSelectAll" />
+                <input type="checkbox" id="chkMediaSelectAll" data-help-id="media.select-all" />
                 <span>전체 선택</span>
               </label>
               <div class="bulk-btns">
-                <button type="button" class="btn btn-ghost btn-xs" id="btnMediaDeleteSelected" disabled>선택 삭제</button>
-                <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle" id="btnMediaClearAll">모두 비우기</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnMediaDeleteSelected" disabled data-help-id="media.delete-selected" title="고른 소재 삭제" aria-label="선택 삭제">선택 삭제</button>
+                <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle" id="btnMediaClearAll" data-help-id="media.clear-all" title="모든 소재 비우기" aria-label="모두 비우기">모두 비우기</button>
               </div>
             </div>
 
@@ -333,33 +354,33 @@
               <input type="file" id="bgmFileInput" multiple accept="audio/*,.lrc" hidden />
               <div class="dropzone-title">음악 끌어다 놓기</div>
               <div class="dropzone-sub">MP3, WAV, M4A, FLAC 여러 곡을 올려요</div>
-              <button type="button" class="btn btn-secondary btn-xs" id="btnPickBgm">파일 선택</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnPickBgm" data-help-id="bgm.pick" title="PC에서 음악 파일 고르기" aria-label="파일 선택">파일 선택</button>
             </div>
 
             <!-- YouTube Link & Search -->
             <div class="yt-box">
               <div class="section-mini-title">유튜브 음악 가져오기</div>
               <div class="yt-url-row">
-                <input type="text" id="ytUrlInput" placeholder="유튜브 링크 붙여넣기 (https://youtu.be/...)" />
-                <button type="button" class="btn btn-secondary btn-xs" id="btnYtDownloadUrl">가져오기</button>
+                <input type="text" id="ytUrlInput" placeholder="유튜브 링크 붙여넣기 (https://youtu.be/...)" data-help-id="bgm.yt-url" />
+                <button type="button" class="btn btn-secondary btn-xs" id="btnYtDownloadUrl" data-help-id="bgm.yt-download" title="입력한 유튜브 링크에서 음악 가져오기" aria-label="가져오기">가져오기</button>
               </div>
-              <button type="button" class="btn btn-ghost btn-xs btn-block" id="btnOpenYtModal"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-search"></use></svg><span class="btn-label">유튜브 검색</span></button>
+              <button type="button" class="btn btn-ghost btn-xs btn-block" id="btnOpenYtModal" data-help-id="bgm.yt-modal-open" title="유튜브에서 배경음악 검색" aria-label="유튜브 검색"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-search"></use></svg><span class="btn-label">유튜브 검색</span></button>
               <div class="yt-install-banner" id="ytdlpInstallBanner" hidden>
                 <span>유튜브 추출 도구가 설치되지 않았어요.</span>
-                <button type="button" class="btn btn-secondary btn-xs" id="btnInstallYtdlp">자동 설치</button>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnInstallYtdlp" data-help-id="bgm.install-ytdlp" title="yt-dlp 도구 자동 설치" aria-label="자동 설치">자동 설치</button>
               </div>
             </div>
 
             <div class="bulk-bar">
               <span class="section-mini-title">배경음악 순서</span>
-              <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle" id="btnBgmClearAll">모두 비우기</button>
+              <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle" id="btnBgmClearAll" data-help-id="bgm.clear-all" title="모든 배경음악 비우기" aria-label="모두 비우기">모두 비우기</button>
             </div>
 
             <div class="bgm-list" id="bgmList"></div>
 
             <div class="toolbar-row">
-              <button class="btn btn-secondary btn-xs flex-1" id="btnApplyBgmPlaylist">순서 적용 및 분석</button>
-              <button class="btn btn-ghost btn-xs" id="btnOpenBgmFolder">폴더</button>
+              <button class="btn btn-secondary btn-xs flex-1" id="btnApplyBgmPlaylist" data-help-id="bgm.apply-playlist" title="배경음악 순서 적용 및 박자 분석" aria-label="순서 적용 및 분석">순서 적용 및 분석</button>
+              <button class="btn btn-ghost btn-xs" id="btnOpenBgmFolder" data-help-id="bgm.open-folder" title="배경음악 폴더 열기" aria-label="폴더">폴더</button>
             </div>
 
             <div class="audio-player-box" id="bgmPlayerBox" hidden>
@@ -379,17 +400,17 @@
       <section class="pane pane-center">
         <div class="center-header">
           <div class="center-tabs" role="tablist" aria-label="스튜디오 작업 화면">
-            <button class="center-tab active" data-center-tab="preview" role="tab" aria-selected="true">미리보기</button>
-            <button class="center-tab" data-center-tab="templates" role="tab" aria-selected="false">템플릿</button>
-            <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false">장면 편집 <span class="tab-count-badge" id="sbSceneCountBadge" hidden>0</span></button>
-            <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false">이미지 생성</button>
+            <button class="center-tab active" data-center-tab="preview" role="tab" aria-selected="true" data-help-id="center.tab-preview" title="미리보기 화면 열기" aria-label="미리보기">미리보기</button>
+            <button class="center-tab" data-center-tab="templates" role="tab" aria-selected="false" data-help-id="center.tab-templates" title="템플릿 화면 열기" aria-label="템플릿">템플릿</button>
+            <button class="center-tab" data-center-tab="storyboard" role="tab" aria-selected="false" data-help-id="center.tab-storyboard" title="장면 편집 화면 열기" aria-label="장면 편집">장면 편집 <span class="tab-count-badge" id="sbSceneCountBadge" hidden>0</span></button>
+            <button class="center-tab" data-center-tab="nanobanana" role="tab" aria-selected="false" data-help-id="center.tab-nanobanana" title="이미지 생성 화면 열기" aria-label="이미지 생성">이미지 생성</button>
           </div>
           <div class="center-meta">
             <div class="sb-aspect-pills" id="sbAspectQuickBar" title="화면 비율 전환">
-              <button type="button" class="aspect-mini-btn active" data-sb-aspect="16:9">16:9</button>
-              <button type="button" class="aspect-mini-btn" data-sb-aspect="9:16">9:16</button>
-              <button type="button" class="aspect-mini-btn" data-sb-aspect="4:5">4:5</button>
-              <button type="button" class="aspect-mini-btn" data-sb-aspect="1:1">1:1</button>
+              <button type="button" class="aspect-mini-btn active" data-sb-aspect="16:9" data-help-id="sb.aspect-mini" title="16:9 화면 비율 전환" aria-label="16:9 화면 비율">16:9</button>
+              <button type="button" class="aspect-mini-btn" data-sb-aspect="9:16" data-help-id="sb.aspect-mini" title="9:16 화면 비율 전환" aria-label="9:16 화면 비율">9:16</button>
+              <button type="button" class="aspect-mini-btn" data-sb-aspect="4:5" data-help-id="sb.aspect-mini" title="4:5 화면 비율 전환" aria-label="4:5 화면 비율">4:5</button>
+              <button type="button" class="aspect-mini-btn" data-sb-aspect="1:1" data-help-id="sb.aspect-mini" title="1:1 화면 비율 전환" aria-label="1:1 화면 비율">1:1</button>
             </div>
           </div>
         </div>
@@ -407,8 +428,8 @@
                   <div class="muted-note" id="tplSignalsMeta">사진·영상과 배경음악을 분석해 어울리는 스타일을 골라요.</div>
                 </div>
                 <div class="tpl-ai-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" id="btnReanalyzeTemplates"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-refresh-cw"></use></svg><span class="btn-label">다시 분석</span></button>
-                  <button type="button" class="switch-btn" id="btnUseAutoTemplate" role="switch" aria-checked="true"><span class="switch-track"><span class="switch-thumb"></span></span><span class="btn-label">자동 선택</span></button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnReanalyzeTemplates" data-help-id="templates.reanalyze" title="소재를 다시 분석해 템플릿 추천" aria-label="다시 분석"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-refresh-cw"></use></svg><span class="btn-label">다시 분석</span></button>
+                  <button type="button" class="switch-btn" id="btnUseAutoTemplate" role="switch" aria-checked="true" data-help-id="templates.auto-switch" title="어울리는 템플릿 자동 선택 켜기/끄기" aria-label="자동 선택"><span class="switch-track"><span class="switch-thumb"></span></span><span class="btn-label">자동 선택</span></button>
                 </div>
               </div>
               <div class="tpl-top-recs" id="tplTopRecommendations"></div>
@@ -420,38 +441,38 @@
                 <div class="level3-title-row" title="원하는 분위기를 입력하면 맞춤 장면 구성과 색감을 자동으로 만들어요">
                   <strong>새 템플릿 만들기</strong>
                 </div>
-                <button type="button" class="btn btn-ghost btn-xs" id="btnSaveCurAsCustomTpl" title="현재 편집 중인 구성을 내 템플릿으로 보관해요"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-save"></use></svg><span class="btn-label">현재 구성 보관</span></button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnSaveCurAsCustomTpl" title="현재 편집 중인 구성을 내 템플릿으로 보관해요" data-help-id="templates.save-custom" aria-label="현재 구성 보관"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-save"></use></svg><span class="btn-label">현재 구성 보관</span></button>
               </div>
               <div class="level3-inputs">
-                <input type="text" id="customTplName" class="level3-name-input" placeholder="템플릿 이름 (예: 노을 바다 필름, 네온 청춘 브이로그)" />
-                <textarea id="customTplPrompt" class="level3-prompt-input" rows="2" placeholder="원하는 분위기를 적어요 (예: 필름 레일, 따뜻한 살구색 빛번짐, 손글씨 자막, 리듬감 있는 컷 전환)"></textarea>
+                <input type="text" id="customTplName" class="level3-name-input" placeholder="템플릿 이름 (예: 노을 바다 필름, 네온 청춘 브이로그)" data-help-id="templates.custom-name" />
+                <textarea id="customTplPrompt" class="level3-prompt-input" rows="2" placeholder="원하는 분위기를 적어요 (예: 필름 레일, 따뜻한 살구색 빛번짐, 손글씨 자막, 리듬감 있는 컷 전환)" data-help-id="templates.custom-prompt"></textarea>
               </div>
               <div class="level3-foot">
                 <div class="level3-checks">
-                  <label class="toggle-inline"><input type="checkbox" id="chkCustomAutonomous" checked /><span>색감·속도 자동 결정</span></label>
-                  <label class="toggle-inline"><input type="checkbox" id="chkCustomGenArt" checked /><span>맞춤 일러스트·스티커 자동 생성</span></label>
-                  <label class="toggle-inline"><input type="checkbox" id="chkCustomAutoSave" checked /><span>완성 후 보관함에 자동 저장</span></label>
+                  <label class="toggle-inline"><input type="checkbox" id="chkCustomAutonomous" checked data-help-id="templates.custom-auto" /><span>색감·속도 자동 결정</span></label>
+                  <label class="toggle-inline"><input type="checkbox" id="chkCustomGenArt" checked data-help-id="templates.custom-art" /><span>맞춤 일러스트·스티커 자동 생성</span></label>
+                  <label class="toggle-inline"><input type="checkbox" id="chkCustomAutoSave" checked data-help-id="templates.custom-save" /><span>완성 후 보관함에 자동 저장</span></label>
                 </div>
-                <button type="button" class="btn btn-primary btn-sm" id="btnCreateCustomTemplate"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-plus"></use></svg><span class="btn-label">템플릿 만들기</span></button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnCreateCustomTemplate" data-help-id="templates.create-custom" title="새 맞춤 템플릿 제작" aria-label="템플릿 만들기"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-plus"></use></svg><span class="btn-label">템플릿 만들기</span></button>
               </div>
             </div>
 
             <div class="tpl-toolbar-row">
               <div class="tpl-filter-bar" id="tplFilterBar">
-                <button type="button" class="chip-btn active" data-tpl-cat="all">전체 (12)</button>
-                <button type="button" class="chip-btn" data-tpl-cat="custom"><span>내 템플릿 (<span id="customTplCountBadge">0</span>)</span></button>
-                <button type="button" class="chip-btn" data-tpl-cat="travel">여행·브이로그</button>
-                <button type="button" class="chip-btn" data-tpl-cat="cinema">시네마·필름</button>
-                <button type="button" class="chip-btn" data-tpl-cat="reels">릴스·쇼츠</button>
-                <button type="button" class="chip-btn" data-tpl-cat="minimal">매거진·미니멀</button>
-                <button type="button" class="chip-btn" data-tpl-cat="worship">수련회·은혜</button>
+                <button type="button" class="chip-btn active" data-tpl-cat="all" data-help-id="templates.filter-chip" title="템플릿 분류 필터 (all)" aria-label="템플릿 분류 all">전체 (12)</button>
+                <button type="button" class="chip-btn" data-tpl-cat="custom" data-help-id="templates.filter-chip" title="템플릿 분류 필터 (custom)" aria-label="템플릿 분류 custom"><span>내 템플릿 (<span id="customTplCountBadge">0</span>)</span></button>
+                <button type="button" class="chip-btn" data-tpl-cat="travel" data-help-id="templates.filter-chip" title="템플릿 분류 필터 (travel)" aria-label="템플릿 분류 travel">여행·브이로그</button>
+                <button type="button" class="chip-btn" data-tpl-cat="cinema" data-help-id="templates.filter-chip" title="템플릿 분류 필터 (cinema)" aria-label="템플릿 분류 cinema">시네마·필름</button>
+                <button type="button" class="chip-btn" data-tpl-cat="reels" data-help-id="templates.filter-chip" title="템플릿 분류 필터 (reels)" aria-label="템플릿 분류 reels">릴스·쇼츠</button>
+                <button type="button" class="chip-btn" data-tpl-cat="minimal" data-help-id="templates.filter-chip" title="템플릿 분류 필터 (minimal)" aria-label="템플릿 분류 minimal">매거진·미니멀</button>
+                <button type="button" class="chip-btn" data-tpl-cat="worship" data-help-id="templates.filter-chip" title="템플릿 분류 필터 (worship)" aria-label="템플릿 분류 worship">수련회·은혜</button>
               </div>
               <div class="tpl-aspect-inline" id="tplAspectQuickBar" hidden>
                 <span class="muted-note note-inline">비율:</span>
-                <button type="button" class="aspect-mini-btn active" data-aspect-val="16:9">16:9 가로</button>
-                <button type="button" class="aspect-mini-btn" data-aspect-val="9:16">9:16 릴스</button>
-                <button type="button" class="aspect-mini-btn" data-aspect-val="4:5">4:5 인스타</button>
-                <button type="button" class="aspect-mini-btn" data-aspect-val="1:1">1:1 정방</button>
+                <button type="button" class="aspect-mini-btn active" data-aspect-val="16:9" data-help-id="templates.aspect-mini" title="16:9 화면 비율" aria-label="16:9 화면 비율">16:9 가로</button>
+                <button type="button" class="aspect-mini-btn" data-aspect-val="9:16" data-help-id="templates.aspect-mini" title="9:16 화면 비율" aria-label="9:16 화면 비율">9:16 릴스</button>
+                <button type="button" class="aspect-mini-btn" data-aspect-val="4:5" data-help-id="templates.aspect-mini" title="4:5 화면 비율" aria-label="4:5 화면 비율">4:5 인스타</button>
+                <button type="button" class="aspect-mini-btn" data-aspect-val="1:1" data-help-id="templates.aspect-mini" title="1:1 화면 비율" aria-label="1:1 화면 비율">1:1 정방</button>
               </div>
             </div>
 
@@ -472,25 +493,25 @@
           <div class="storage-bar">
             <div class="storage-path-group">
               <span class="storage-label">저장 위치</span>
-              <input type="text" id="outputDirInput" class="storage-dir-input" title="완성된 영상이 저장되는 폴더 경로" />
-              <button type="button" class="btn btn-ghost btn-xs" id="btnPickOutputFolder">폴더 찾아보기</button>
-              <button type="button" class="btn btn-ghost btn-xs" id="btnOpenOutFolder">열기</button>
+              <input type="text" id="outputDirInput" class="storage-dir-input" title="완성된 영상이 저장되는 폴더 경로" data-help-id="output.dir-input" />
+              <button type="button" class="btn btn-ghost btn-xs" id="btnPickOutputFolder" data-help-id="output.pick-folder" title="완성 영상 저장 폴더 선택" aria-label="폴더 찾아보기">폴더 찾아보기</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnOpenOutFolder" data-help-id="output.open-folder" title="저장 위치 폴더 열기" aria-label="열기">열기</button>
             </div>
             <div class="storage-name-group">
               <label for="outputNameInput">파일명</label>
-              <input type="text" id="outputNameInput" class="storage-name-input" placeholder="기본 이름 (final_recap)" />
-              <button type="button" class="btn btn-secondary btn-xs" id="btnSaveOutputSettings">저장</button>
+              <input type="text" id="outputNameInput" class="storage-name-input" placeholder="기본 이름 (final_recap)" data-help-id="output.name-input" />
+              <button type="button" class="btn btn-secondary btn-xs" id="btnSaveOutputSettings" data-help-id="output.save" title="저장 위치와 파일 이름 저장" aria-label="저장">저장</button>
             </div>
           </div>
 
           <div class="preview-toolbar" id="previewToolbar" hidden>
             <div class="preview-select-group">
               <label for="outputSelect">완성 파일</label>
-              <select id="outputSelect"></select>
+              <select id="outputSelect" data-help-id="output.select"></select>
               <span class="output-info" id="outputInfo"></span>
             </div>
             <div class="preview-btn-group">
-              <button class="btn btn-ghost btn-xs" id="btnCaptureStill">현재 화면 사진 저장</button>
+              <button class="btn btn-ghost btn-xs" id="btnCaptureStill" data-help-id="output.capture-still" title="현재 화면을 사진 파일로 저장" aria-label="현재 화면 사진 저장">현재 화면 사진 저장</button>
             </div>
           </div>
 
@@ -499,8 +520,8 @@
               <svg class="ic ic-lg hero-empty-icon" aria-hidden="true"><use href="#i-film"></use></svg>
               <p class="hero-empty-msg">소재를 추가하면 여기에 미리보기가 표시돼요</p>
               <div class="hero-empty-cta">
-                <button class="btn btn-secondary" id="btnHeroDemo">데모로 체험</button>
-                <button class="btn btn-secondary" id="btnHeroFullAuto" hidden>현재 프로젝트 제작</button>
+                <button class="btn btn-secondary" id="btnHeroDemo" data-help-id="preview.hero-demo" title="샘플 프로젝트로 바로 체험해요" aria-label="데모로 체험">데모로 체험</button>
+                <button class="btn btn-secondary" id="btnHeroFullAuto" hidden data-help-id="preview.hero-auto" title="현재 소재로 처음부터 끝까지 제작해요" aria-label="현재 프로젝트 제작">현재 프로젝트 제작</button>
               </div>
             </div>
 
@@ -515,22 +536,22 @@
         <div class="center-section" id="centerTab-storyboard">
           <div class="storyboard-toolbar">
             <div class="subtab-pills">
-              <button class="subtab-pill active" data-sb-view="timeline">장면 화면 편집</button>
-              <button class="subtab-pill" data-sb-view="sheets">전체 목록</button>
+              <button class="subtab-pill active" data-sb-view="timeline" data-help-id="sb.view-timeline" title="장면 화면 편집" aria-label="장면 화면 편집">장면 화면 편집</button>
+              <button class="subtab-pill" data-sb-view="sheets" data-help-id="sb.view-sheets" title="전체 목록" aria-label="전체 목록">전체 목록</button>
             </div>
 
             <div class="scene-nav-controls" id="sceneNavControls">
-              <button type="button" class="btn btn-ghost btn-xs" id="btnPrevScene" title="이전 장면" aria-label="이전 장면"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnPrevScene" title="이전 장면 (Alt+Left)" aria-label="이전 장면 (Alt+Left)" data-help-id="sb.prev"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
               <div class="scene-jump-wrap">
                 <span>장면</span>
-                <input type="number" id="sceneJumpInput" min="1" value="1" class="scene-jump-input" aria-label="장면 번호 입력" />
+                <input type="number" id="sceneJumpInput" min="1" value="1" class="scene-jump-input" aria-label="장면 번호 입력" data-help-id="sb.jump" />
                 <span id="sceneTotalSpan">/ 0</span>
               </div>
-              <button type="button" class="btn btn-ghost btn-xs" id="btnNextScene" title="다음 장면" aria-label="다음 장면"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnNextScene" title="다음 장면 (Alt+Right)" aria-label="다음 장면 (Alt+Right)" data-help-id="sb.next"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
               <span class="sb-total-dur" id="sbStatsText">0.0초</span>
-              <button type="button" class="btn btn-ghost btn-xs" id="btnFitDuration" title="설정한 길이에 맞춰 장면 시간을 조정해요">길이 맞춤</button>
-              <button type="button" class="btn btn-secondary btn-xs" id="btnFastVerify" title="내보내기 전에 오류를 확인해요"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-shield-check"></use></svg><span class="btn-label">점검</span></button>
-              <button type="button" class="btn btn-secondary btn-xs" id="btnSaveTimeline">저장</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnFitDuration" title="설정한 길이에 맞춰 장면 시간을 조정해요" data-help-id="sb.fit-duration" aria-label="길이 맞춤">길이 맞춤</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnFastVerify" title="내보내기 전에 오류를 확인해요" data-help-id="sb.fast-verify" aria-label="스틸 점검"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-shield-check"></use></svg><span class="btn-label">점검</span></button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnSaveTimeline" data-help-id="sb.save" title="장면 편집 내용 저장 (Ctrl+S)" aria-label="저장 (Ctrl+S)">저장</button>
             </div>
           </div>
 
@@ -544,12 +565,12 @@
             <div class="visual-stage-col" id="visualStageCol">
               <div class="canvas-mode-bar" id="canvasModeBar">
                 <div class="canvas-tool-group">
-                  <button type="button" class="canvas-tool-btn active" id="btnToolMove" title="이동 (V)"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-mouse-pointer-2"></use></svg><span class="btn-label">이동</span></button>
-                  <button type="button" class="canvas-tool-btn" id="btnToolAiBbox" title="화면 위 영역을 드래그해 이미지를 생성해요"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">영역 생성</span></button>
+                  <button type="button" class="canvas-tool-btn active" id="btnToolMove" title="이동 도구 (V)" data-help-id="sb.tool-move" aria-label="이동 (V)"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-mouse-pointer-2"></use></svg><span class="btn-label">이동</span></button>
+                  <button type="button" class="canvas-tool-btn" id="btnToolAiBbox" title="화면 위 영역을 드래그해 이미지를 생성해요" data-help-id="sb.tool-bbox" aria-label="영역 생성"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">영역 생성</span></button>
                 </div>
                 <div class="canvas-view-meta">
                   <span class="canvas-aspect-badge" id="canvasAspectBadge" hidden>16:9 가로</span>
-                  <button type="button" class="btn btn-ghost btn-xs" id="btnToggleStageZoom" title="세로 화면을 크게 펼쳐서 편집해요" hidden><svg class="ic ic-sm" aria-hidden="true"><use href="#i-maximize-2"></use></svg><span class="btn-label">크게 보기</span></button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnToggleStageZoom" title="세로 화면을 크게 펼쳐서 편집해요" hidden data-help-id="sb.toggle-zoom" aria-label="크게 보기"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-maximize-2"></use></svg><span class="btn-label">크게 보기</span></button>
                 </div>
               </div>
 
@@ -570,22 +591,22 @@
                   <div class="inline-edit-head">
                     <span>영역 이미지 생성</span>
                     <span class="bbox-dims-badge" id="aiBboxDimsLabel">320 × 320</span>
-                    <button type="button" class="btn btn-ghost btn-xs" id="btnCancelBbox">닫기</button>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btnCancelBbox" data-help-id="sb.bbox-close" title="영역 생성 닫기" aria-label="닫기">닫기</button>
                   </div>
-                  <textarea id="aiBboxPrompt" rows="2" placeholder="예: 파스텔 수채화 비행기 스티커, 캘리그라피 손글씨 장식, 반짝이는 은혜 십자가 일러스트"></textarea>
+                  <textarea id="aiBboxPrompt" rows="2" placeholder="예: 파스텔 수채화 비행기 스티커, 캘리그라피 손글씨 장식, 반짝이는 은혜 십자가 일러스트" data-help-id="sb.bbox-prompt"></textarea>
                   <div class="ai-bbox-controls">
-                    <select id="aiBboxModel" title="이미지 생성 모델 선택">
+                    <select id="aiBboxModel" title="이미지 생성 모델 선택" data-help-id="sb.bbox-model">
                       <option value="gemini-nano-banana-3">나노 바나나 3 (표준)</option>
                       <option value="gemini-neon-banana-3">네온 바나나 3 (고품질)</option>
                       <option value="gpt-image-2.5-sunburst">GPT Image 2.5</option>
                     </select>
                     <label class="toggle-inline">
-                      <input type="checkbox" id="aiBboxTransparent" checked />
+                      <input type="checkbox" id="aiBboxTransparent" checked data-help-id="sb.bbox-transparent" />
                       <span>투명 배경</span>
                     </label>
                   </div>
                   <div class="ai-bbox-actions">
-                    <button type="button" class="btn btn-primary btn-xs flex-1" id="btnRunBboxGenerate"><span class="btn-label">이 영역에 생성</span></button>
+                    <button type="button" class="btn btn-primary btn-xs flex-1" id="btnRunBboxGenerate" data-help-id="sb.bbox-run" title="선택 영역에 이미지 생성" aria-label="이 영역에 생성"><span class="btn-label">이 영역에 생성</span></button>
                   </div>
                 </div>
 
@@ -596,11 +617,11 @@
                 <div class="inline-edit-popover" id="inlineEditPopover" hidden>
                   <div class="inline-edit-head">
                     <span id="inlineEditLabel">문구 수정</span>
-                    <button type="button" class="btn btn-ghost btn-xs" id="btnCloseInlineEdit">닫기</button>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btnCloseInlineEdit" data-help-id="sb.inline-close" title="문구 편집 닫기" aria-label="닫기">닫기</button>
                   </div>
-                  <textarea id="inlineEditInput" rows="2"></textarea>
+                  <textarea id="inlineEditInput" rows="2" data-help-id="sb.inline-text"></textarea>
                   <div class="inline-edit-sub" id="inlineEditSubWrap" hidden>
-                    <input type="text" id="inlineEditSubInput" placeholder="보조 문구 / 서명" />
+                    <input type="text" id="inlineEditSubInput" placeholder="보조 문구 / 서명" data-help-id="sb.inline-sub" />
                   </div>
                 </div>
               </div>
@@ -608,9 +629,9 @@
               <div class="canvas-quickbar">
                 <span class="canvas-tip" id="canvasTipText">요소를 드래그해 이동하거나 영역 생성 도구로 이미지를 추가해요.</span>
                 <div class="canvas-quick-btns">
-                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditTitle">제목 편집</button>
-                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditCaption">자막 편집</button>
-                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickRenderSceneStill">장면 미리보기</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditTitle" data-help-id="sb.quick-title" title="제목 편집 열기" aria-label="제목 편집">제목 편집</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditCaption" data-help-id="sb.quick-caption" title="자막 편집 열기" aria-label="자막 편집">자막 편집</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnQuickRenderSceneStill" data-help-id="sb.quick-still" title="현재 장면 정지 화면 확인" aria-label="장면 미리보기">장면 미리보기</button>
                 </div>
               </div>
             </div>
@@ -637,9 +658,9 @@
                 <h3>이미지 생성</h3>
               </div>
               <div class="nb-auth-mode-switch" role="group" aria-label="이미지 생성 계정 방식" title="Google 계정 로그인 또는 API 키로 이미지를 생성해요">
-                <button type="button" class="subtab-pill active" data-nb-auth="antigravity">Google 계정</button>
-                <button type="button" class="subtab-pill" data-nb-auth="apikey">Gemini API 키</button>
-                <button type="button" class="subtab-pill" data-nb-auth="openai">GPT Image (OpenAI)</button>
+                <button type="button" class="subtab-pill active" data-nb-auth="antigravity" data-help-id="nb.auth-tab" title="Google 계정 방식 선택" aria-label="Google 계정">Google 계정</button>
+                <button type="button" class="subtab-pill" data-nb-auth="apikey" data-help-id="nb.auth-tab" title="Gemini API 키 방식 선택" aria-label="Gemini API 키">Gemini API 키</button>
+                <button type="button" class="subtab-pill" data-nb-auth="openai" data-help-id="nb.auth-tab" title="GPT Image (OpenAI) 방식 선택" aria-label="GPT Image (OpenAI)">GPT Image (OpenAI)</button>
               </div>
             </div>
 
@@ -653,9 +674,9 @@
                 </div>
               </div>
               <div class="nb-auth-btns">
-                <button type="button" class="btn btn-secondary btn-xs" id="btnAgyLogin">Google 계정 로그인</button>
-                <button type="button" class="btn btn-ghost btn-xs" id="btnAgyRefresh">새로고침</button>
-                <button type="button" class="btn btn-ghost btn-xs" id="btnAgyLogout">로그아웃</button>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnAgyLogin" data-help-id="nb.agy-login" title="Google 계정으로 Antigravity 로그인" aria-label="Google 계정 로그인">Google 계정 로그인</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnAgyRefresh" data-help-id="nb.agy-refresh" title="Google 계정 연결 상태 새로고침" aria-label="새로고침">새로고침</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnAgyLogout" data-help-id="nb.agy-logout" title="Google 계정 연결 해제" aria-label="로그아웃">로그아웃</button>
               </div>
             </div>
 
@@ -664,10 +685,10 @@
               <div class="form-row-align">
                 <div class="form-group flex-1">
                   <label for="geminiApiKeyInput">Gemini API Key (내 PC에만 저장)</label>
-                  <input type="password" id="geminiApiKeyInput" placeholder="AIza... (미입력 시 기존 키 또는 GEMINI_API_KEY 사용)" />
+                  <input type="password" id="geminiApiKeyInput" placeholder="AIza... (미입력 시 기존 키 또는 GEMINI_API_KEY 사용)" data-help-id="nb.gemini-key" />
                 </div>
-                <button class="btn btn-secondary btn-sm" id="btnSaveApiKey">키 저장</button>
-                <button class="btn btn-ghost btn-sm" id="btnClearApiKey">삭제</button>
+                <button class="btn btn-secondary btn-sm" id="btnSaveApiKey" data-help-id="nb.gemini-save" title="Gemini API 키 저장" aria-label="키 저장">키 저장</button>
+                <button class="btn btn-ghost btn-sm" id="btnClearApiKey" data-help-id="nb.gemini-clear" title="저장된 Gemini API 키 삭제" aria-label="삭제">삭제</button>
               </div>
               <div class="muted-note" id="apiKeyStatusText">저장된 API 키를 확인 중이에요</div>
             </div>
@@ -677,10 +698,10 @@
               <div class="form-row-align">
                 <div class="form-group flex-1">
                   <label for="openaiApiKeyInput">OpenAI API Key (내 PC에만 저장)</label>
-                  <input type="password" id="openaiApiKeyInput" placeholder="sk-... (미입력 시 기존 키 또는 OPENAI_API_KEY 사용)" />
+                  <input type="password" id="openaiApiKeyInput" placeholder="sk-... (미입력 시 기존 키 또는 OPENAI_API_KEY 사용)" data-help-id="nb.openai-key" />
                 </div>
-                <button class="btn btn-secondary btn-sm" id="btnSaveOpenaiKey">키 저장</button>
-                <button class="btn btn-ghost btn-sm" id="btnClearOpenaiKey">삭제</button>
+                <button class="btn btn-secondary btn-sm" id="btnSaveOpenaiKey" data-help-id="nb.openai-save" title="OpenAI API 키 저장" aria-label="OpenAI 키 저장">키 저장</button>
+                <button class="btn btn-ghost btn-sm" id="btnClearOpenaiKey" data-help-id="nb.openai-clear" title="저장된 OpenAI API 키 삭제" aria-label="OpenAI 키 삭제">삭제</button>
               </div>
               <div class="muted-note" id="openaiKeyStatusText">저장된 OpenAI 키를 확인 중이에요</div>
             </div>
@@ -688,20 +709,20 @@
             <div class="nb-controls">
               <div class="form-group">
                 <label for="nbPrompt">설명</label>
-                <textarea id="nbPrompt" rows="2" placeholder="예: 여름 바다 위를 나는 종이비행기, 필름 감성"></textarea>
+                <textarea id="nbPrompt" rows="2" placeholder="예: 여름 바다 위를 나는 종이비행기, 필름 감성" data-help-id="nb.prompt"></textarea>
               </div>
 
               <div class="nb-chip-row">
-                <button type="button" class="chip-btn nb-preset" data-prompt="Warm editorial illustration of a folded cream paper airplane gliding above a bright sunlit sea horizon, gentle cloud wisps, clean watercolor gouache warmth, zero text">종이비행기 타이틀 삽화</button>
-                <button type="button" class="chip-btn nb-preset" data-prompt="Cozy warm wooden church chapel interior bathed in golden afternoon sunbeams through arched windows, acoustic guitar, Kodak Portra 400 feel, zero text">수련회 채플 배경</button>
-                <button type="button" class="chip-btn nb-preset" data-prompt="Minimalist cute hand-drawn yellow wildflower daisy and camera sticker icon isolated on transparent background, clean sticker outline, zero text">투명 배경 데이지 스티커</button>
-                <button type="button" class="chip-btn nb-preset" data-prompt="Nostalgic vintage airmail postcard frame on sunlit linen texture with tiny golden sparkle stars, soft blue border stripes, zero text">빈티지 엽서 카드</button>
+                <button type="button" class="chip-btn nb-preset" data-prompt="Warm editorial illustration of a folded cream paper airplane gliding above a bright sunlit sea horizon, gentle cloud wisps, clean watercolor gouache warmth, zero text" data-help-id="nb.preset" title="예시 설명 문구 채우기" aria-label="예시 문구 입력">종이비행기 타이틀 삽화</button>
+                <button type="button" class="chip-btn nb-preset" data-prompt="Cozy warm wooden church chapel interior bathed in golden afternoon sunbeams through arched windows, acoustic guitar, Kodak Portra 400 feel, zero text" data-help-id="nb.preset" title="예시 설명 문구 채우기" aria-label="예시 문구 입력">수련회 채플 배경</button>
+                <button type="button" class="chip-btn nb-preset" data-prompt="Minimalist cute hand-drawn yellow wildflower daisy and camera sticker icon isolated on transparent background, clean sticker outline, zero text" data-help-id="nb.preset" title="예시 설명 문구 채우기" aria-label="예시 문구 입력">투명 배경 데이지 스티커</button>
+                <button type="button" class="chip-btn nb-preset" data-prompt="Nostalgic vintage airmail postcard frame on sunlit linen texture with tiny golden sparkle stars, soft blue border stripes, zero text" data-help-id="nb.preset" title="예시 설명 문구 채우기" aria-label="예시 문구 입력">빈티지 엽서 카드</button>
               </div>
 
               <div class="nb-options-row-4">
                 <div class="form-group" id="nbModelGroup">
                   <label for="nbModel" id="nbModelLabel">모델</label>
-                  <select id="nbModel">
+                  <select id="nbModel" data-help-id="nb.model">
                     <option value="gemini-nano-banana-3">나노 바나나 3 (gemini-nano-banana-3)</option>
                     <option value="gemini-neon-banana-3">네온 바나나 3 (gemini-neon-banana-3)</option>
                     <option value="gemini-3.1-flash-image-preview">나노 바나나 3 프리뷰 (3.1 Flash Preview)</option>
@@ -712,7 +733,7 @@
                 </div>
                 <div class="form-group">
                   <label for="nbAspect">화면 비율</label>
-                  <select id="nbAspect">
+                  <select id="nbAspect" data-help-id="nb.aspect">
                     <option value="project" selected>프로젝트 비율</option>
                     <option value="16:9">16:9 (영상 풀화면)</option>
                     <option value="1:1">1:1 (정사각형 스티커)</option>
@@ -722,7 +743,7 @@
                 </div>
                 <div class="form-group">
                   <label for="nbSize">해상도</label>
-                  <select id="nbSize">
+                  <select id="nbSize" data-help-id="nb.size">
                     <option value="1K">1K (빠름)</option>
                     <option value="2K" selected>2K (추천)</option>
                     <option value="4K">4K (초고해상도)</option>
@@ -730,7 +751,7 @@
                 </div>
                 <div class="form-group">
                   <label for="nbTarget">저장 위치</label>
-                  <select id="nbTarget">
+                  <select id="nbTarget" data-help-id="nb.target">
                     <option value="media">장면 사진</option>
                     <option value="cutouts">스티커·누끼 에셋</option>
                   </select>
@@ -739,10 +760,10 @@
 
               <div class="nb-submit-row nb-submit-between">
                 <label class="toggle-inline">
-                  <input type="checkbox" id="chkNbTransparent" />
+                  <input type="checkbox" id="chkNbTransparent" data-help-id="nb.transparent" />
                   <span>투명 배경으로 생성</span>
                 </label>
-                <button class="btn btn-primary" id="btnNbGenerate"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">이미지 생성</span></button>
+                <button class="btn btn-primary" id="btnNbGenerate" data-help-id="nb.generate" title="새 이미지 또는 투명 스티커 생성" aria-label="이미지 생성"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">이미지 생성</span></button>
               </div>
             </div>
 
@@ -762,10 +783,10 @@
           </div>
           <div class="wb-head-actions">
             <label class="toggle-inline" title="질문 없이 구성을 적용해요">
-              <input type="checkbox" id="chkAutoApprove" checked />
+              <input type="checkbox" id="chkAutoApprove" checked data-help-id="dock.auto-approve" />
               <span>자동 적용</span>
             </label>
-            <button class="btn btn-ghost btn-xs" id="btnOpenTerminal" title="직접 터미널 창 열기">터미널</button>
+            <button class="btn btn-ghost btn-xs" id="btnOpenTerminal" title="직접 터미널 창 열기" data-help-id="dock.terminal" aria-label="터미널">터미널</button>
           </div>
         </div>
 
@@ -775,16 +796,15 @@
             type="text"
             id="customAgentInput"
             class="custom-agent-input"
-            placeholder='예: my-agent -p "{prompt}"'
-          />
+            placeholder='예: my-agent -p "{prompt}"' data-help-id="dock.custom-agent" />
         </div>
 
         <!-- 4단계 준비 상태 한 줄 체크리스트 (클릭 시 해당 탭 이동) -->
         <div class="readiness-strip" id="readinessStrip">
-          <button type="button" class="ready-pill" id="pillBrief" title="기본 정보 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>기본 정보</span></button>
-          <button type="button" class="ready-pill" id="pillMedia" title="사진·영상 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>사진·영상</span></button>
-          <button type="button" class="ready-pill" id="pillAudio" title="배경음악 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>배경음악</span></button>
-          <button type="button" class="ready-pill" id="pillTimeline" title="장면 편집 탭 열기"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>영상 구성</span></button>
+          <button type="button" class="ready-pill" id="pillBrief" title="기본 정보 탭 열기" data-help-id="dock.pill-brief" aria-label="기본 정보 확인"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>기본 정보</span></button>
+          <button type="button" class="ready-pill" id="pillMedia" title="사진·영상 탭 열기" data-help-id="dock.pill-media" aria-label="사진·영상 확인"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>사진·영상</span></button>
+          <button type="button" class="ready-pill" id="pillAudio" title="배경음악 탭 열기" data-help-id="dock.pill-audio" aria-label="배경음악 확인"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>배경음악</span></button>
+          <button type="button" class="ready-pill" id="pillTimeline" title="장면 편집 탭 열기" data-help-id="dock.pill-timeline" aria-label="영상 구성 확인"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>영상 구성</span></button>
         </div>
 
         <!-- Friendly Visual Progress Card (Spinning Ring + Moving Wave Bar + ETA) -->
@@ -819,7 +839,7 @@
             <span class="tech-log-title"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-terminal"></use></svg><span>실행 로그</span></span>
             <span class="tech-log-summary-right">
               <span class="tech-log-count" id="logCountBadge">1줄</span>
-              <button type="button" class="btn btn-ghost btn-xs" id="btnClearLogs">지우기</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnClearLogs" data-help-id="dock.clear-logs" title="실행 로그 지우기" aria-label="지우기">지우기</button>
             </span>
           </summary>
           <div class="console-log" id="consoleLog" aria-live="polite">
@@ -831,14 +851,14 @@
         <div class="composer-box">
           <div class="ai-options-card">
             <div class="ai-options-grid">
-              <label class="toggle-inline"><input type="checkbox" id="optBeatSync" checked /><span>음악 박자 맞춤</span></label>
-              <label class="toggle-inline"><input type="checkbox" id="optAutoCaptions" checked /><span>한글 자막 자동</span></label>
-              <label class="toggle-inline"><input type="checkbox" id="optDecorations" checked /><span>엽서·비행기 꾸미기</span></label>
-              <label class="toggle-inline"><input type="checkbox" id="optCutoutHighlight" /><span>인물 누끼 강조</span></label>
+              <label class="toggle-inline"><input type="checkbox" id="optBeatSync" checked data-help-id="dock.opt-beat" /><span>음악 박자 맞춤</span></label>
+              <label class="toggle-inline"><input type="checkbox" id="optAutoCaptions" checked data-help-id="dock.opt-captions" /><span>한글 자막 자동</span></label>
+              <label class="toggle-inline"><input type="checkbox" id="optDecorations" checked data-help-id="dock.opt-deco" /><span>엽서·비행기 꾸미기</span></label>
+              <label class="toggle-inline"><input type="checkbox" id="optCutoutHighlight" data-help-id="dock.opt-cutout" /><span>인물 누끼 강조</span></label>
             </div>
             <div class="ai-pace-row">
               <label for="optPaceSelect">편집 템포</label>
-              <select id="optPaceSelect">
+              <select id="optPaceSelect" data-help-id="dock.opt-pace">
                 <option value="balanced">보통 (기승전결 균형)</option>
                 <option value="calm">여유롭고 서정적으로</option>
                 <option value="energetic">경쾌하고 리듬감 있게</option>
@@ -847,20 +867,19 @@
           </div>
 
           <div class="quick-prompts">
-            <button type="button" class="chip-btn" data-quick="full"><span class="btn-label">전체 자동 제작</span></button>
-            <button type="button" class="chip-btn" data-quick="direct"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-layout-grid"></use></svg><span class="btn-label">장면 재구성</span></button>
-            <button type="button" class="chip-btn" data-quick="captions"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-captions"></use></svg><span class="btn-label">자막 다듬기</span></button>
+            <button type="button" class="chip-btn" data-quick="full" data-help-id="dock.quick-action" title="전체 자동 제작 빠른 요청 문구 넣기" aria-label="전체 자동 제작"><span class="btn-label">전체 자동 제작</span></button>
+            <button type="button" class="chip-btn" data-quick="direct" data-help-id="dock.quick-action" title="장면 재구성 빠른 요청 문구 넣기" aria-label="장면 재구성"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-layout-grid"></use></svg><span class="btn-label">장면 재구성</span></button>
+            <button type="button" class="chip-btn" data-quick="captions" data-help-id="dock.quick-action" title="자막 다듬기 빠른 요청 문구 넣기" aria-label="자막 다듬기"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-captions"></use></svg><span class="btn-label">자막 다듬기</span></button>
           </div>
 
           <textarea
             id="agentPromptInput"
             rows="2"
-            placeholder="원하는 구성을 적어요 (Ctrl+Enter)"
-          ></textarea>
+            placeholder="원하는 구성을 적어요 (Ctrl+Enter)" data-help-id="dock.prompt"></textarea>
 
           <div class="composer-actions">
-            <button class="btn btn-primary flex-1" id="btnRunAgent" title="입력한 정보와 스타일로 영상을 구성해요">요청 보내기</button>
-            <button class="btn btn-danger" id="btnStopJob" disabled>중지</button>
+            <button class="btn btn-primary flex-1" id="btnRunAgent" title="에이전트 요청 보내기 (Ctrl+Enter)" data-help-id="dock.run-agent" aria-label="요청 보내기 (Ctrl+Enter)">요청 보내기</button>
+            <button class="btn btn-danger" id="btnStopJob" disabled data-help-id="dock.stop-job" title="실행 중인 작업 중지" aria-label="중지">중지</button>
           </div>
         </div>
       </aside>
@@ -884,7 +903,7 @@
     <div class="modal-card modal-md">
       <div class="modal-top">
         <span>프로젝트 관리</span>
-        <button type="button" class="btn btn-ghost btn-xs" id="btnCloseProjectModal">닫기 (Esc)</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="btnCloseProjectModal" data-help-id="modal.project-close" title="프로젝트 관리 창 닫기 (Esc)" aria-label="닫기 (Esc)">닫기 (Esc)</button>
       </div>
       <div class="modal-body project-modal-body">
         <div class="new-project-card">
@@ -892,11 +911,11 @@
           <div class="new-project-grid">
             <div class="form-group">
               <label for="newProjName">프로젝트 이름</label>
-              <input type="text" id="newProjName" placeholder="예: 2026 가을 수련회 회고" />
+              <input type="text" id="newProjName" placeholder="예: 2026 가을 수련회 회고" data-help-id="modal.new-proj-name" />
             </div>
             <div class="form-group">
               <label for="newProjTheme">기본 테마</label>
-              <select id="newProjTheme">
+              <select id="newProjTheme" data-help-id="modal.new-proj-theme">
                 <option value="warm-retreat">Warm Retreat (따뜻한 수련회)</option>
                 <option value="blue-letter">Blue Letter (맑은 하늘 편지)</option>
                 <option value="sunny-travel">Sunny Travel (여름 바다 여행)</option>
@@ -913,7 +932,7 @@
             </div>
             <div class="form-group">
               <label for="newProjAspect">화면 비율</label>
-              <select id="newProjAspect">
+              <select id="newProjAspect" data-help-id="modal.new-proj-aspect">
                 <option value="16:9">16:9 PC·유튜브 (가로 1920×1080)</option>
                 <option value="9:16">9:16 릴스·쇼츠 (세로 1080×1920)</option>
                 <option value="4:5">4:5 인스타 피드 (1080×1350)</option>
@@ -922,7 +941,7 @@
             </div>
             <div class="form-group">
               <label for="newProjDur">목표 길이</label>
-              <select id="newProjDur">
+              <select id="newProjDur" data-help-id="modal.new-proj-dur">
                 <option value="">배경음악 길이 자동</option>
                 <option value="30">30초 하이라이트</option>
                 <option value="60">1분 요약</option>
@@ -930,7 +949,7 @@
                 <option value="120">2분 풀영상</option>
               </select>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" id="btnCreateProject">새 프로젝트 시작</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnCreateProject" data-help-id="modal.create-project" title="새 프로젝트 생성 및 전환" aria-label="새 프로젝트 시작">새 프로젝트 시작</button>
           </div>
         </div>
 
@@ -945,12 +964,12 @@
     <div class="modal-card modal-lg">
       <div class="modal-top">
         <span>유튜브 음악 검색</span>
-        <button type="button" class="btn btn-ghost btn-xs" id="btnCloseYtModal">닫기 (Esc)</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="btnCloseYtModal" data-help-id="modal.yt-close" title="유튜브 검색 창 닫기 (Esc)" aria-label="닫기 (Esc)">닫기 (Esc)</button>
       </div>
       <div class="modal-body yt-modal-body">
         <div class="yt-search-bar">
-          <input type="text" id="ytSearchInput" placeholder="노래 제목, 가수, 분위기 (예: 여행 브이로그 잔잔한 피아노 BGM) 또는 유튜브 링크" />
-          <button type="button" class="btn btn-primary btn-sm" id="btnRunYtSearch">유튜브 검색</button>
+          <input type="text" id="ytSearchInput" placeholder="노래 제목, 가수, 분위기 (예: 여행 브이로그 잔잔한 피아노 BGM) 또는 유튜브 링크" data-help-id="modal.yt-query" />
+          <button type="button" class="btn btn-primary btn-sm" id="btnRunYtSearch" data-help-id="modal.yt-search" title="유튜브에서 음악 검색" aria-label="유튜브 검색">유튜브 검색</button>
         </div>
         <div id="ytResultsStatus" class="muted-note">검색어를 입력하면 영상을 찾고 클릭한 곡의 오디오를 가져와요.</div>
         <div id="ytResultsGrid" class="yt-results-grid"></div>
@@ -963,7 +982,7 @@
     <div class="modal-card">
       <div class="modal-top">
         <span id="lightboxTitle">이미지 보기</span>
-        <button class="btn btn-ghost btn-xs" id="btnCloseLightbox">닫기 (Esc)</button>
+        <button class="btn btn-ghost btn-xs" id="btnCloseLightbox" data-help-id="modal.lightbox-close" title="이미지 확대 창 닫기 (Esc)" aria-label="닫기 (Esc)">닫기 (Esc)</button>
       </div>
       <div class="modal-body">
         <img id="lightboxImg" alt="확대 보기" />
@@ -977,10 +996,69 @@
       <div class="folder-picker-title" id="folderPickerTitle">폴더 선택 창이 열려 있습니다</div>
       <p class="folder-picker-desc">Windows 탐색기 창에서 완성 영상이 저장될 폴더를 선택해 주세요. 창이 보이지 않으면 아래 버튼으로 앞으로 가져올 수 있어요.</p>
       <div class="folder-picker-actions">
-        <button class="btn btn-primary btn-sm" id="btnFocusFolderDialog" title="숨은 폴더 선택 창을 다시 앞으로 가져옵니다" aria-label="창 앞으로 가져오기">창 앞으로 가져오기</button>
+        <button class="btn btn-primary btn-sm" id="btnFocusFolderDialog" title="숨은 폴더 선택 창을 다시 앞으로 가져옵니다" aria-label="창 앞으로 가져오기" data-help-id="modal.focus-folder">창 앞으로 가져오기</button>
       </div>
     </div>
   </div>
+
+  <!-- First-Run Help Onboarding Card -->
+  <section class="help-onboarding-card" id="helpOnboardingCard" hidden aria-labelledby="helpOnboardingTitle">
+    <div class="help-onboarding-head">
+      <svg class="ic ic-sm help-onboarding-ic" aria-hidden="true"><use href="#i-book-open"></use></svg>
+      <strong id="helpOnboardingTitle">Recap Studio가 처음이신가요?</strong>
+    </div>
+    <p class="help-onboarding-desc">단계별 사용 방법과 화면의 모든 버튼을 바로 설명해 주는 도움말이 준비되어 있습니다.</p>
+    <div class="help-onboarding-actions">
+      <button type="button" class="btn btn-primary btn-xs" id="btnOnboardingOpenGuide" data-help-id="help.onboarding-open" title="첫 영상 만들기 가이드 열기" aria-label="가이드 보기">가이드 보기</button>
+      <button type="button" class="btn btn-secondary btn-xs" id="btnOnboardingInspector" data-help-id="topbar.help-inspector" title="화면 버튼마다 설명 번호 띄우기" aria-label="버튼 설명 모드">버튼 설명 모드</button>
+      <button type="button" class="btn btn-ghost btn-xs" id="btnOnboardingDismiss" data-help-id="help.onboarding-dismiss" title="안내 카드 닫고 다음부터 띄우지 않기" aria-label="닫기">닫기</button>
+    </div>
+  </section>
+
+  <!-- Button Inspector Mode Banner, Highlight Layer & Floating Hover Card -->
+  <div class="help-inspector-banner" id="helpInspectorBanner" hidden role="status" aria-live="polite">
+    <span class="help-inspector-status">버튼 설명 모드가 켜져 있습니다 — 버튼 위에 마우스를 올리면 기능을 보여 드려요 (실행 잠김 · Esc로 끄기)</span>
+    <button type="button" class="btn btn-primary btn-xs" id="btnExitHelpInspector" data-help-id="help.inspector-exit" title="버튼 설명 모드를 끕니다 (Esc)" aria-label="설명 모드 끄기 (Esc)">설명 모드 끄기 (Esc)</button>
+  </div>
+  <div class="help-inspector-layer" id="helpInspectorLayer" hidden aria-hidden="true"></div>
+  <div class="help-inspector-card" id="helpInspectorCard" hidden role="tooltip">
+    <div class="help-inspector-card-head">
+      <span class="help-inspector-card-badge" id="helpInspectorCardNum">1</span>
+      <div class="help-inspector-card-titles">
+        <strong id="helpInspectorCardName">버튼 이름</strong>
+        <span class="help-inspector-card-area" id="helpInspectorCardArea">영역</span>
+      </div>
+      <span class="help-inspector-card-sc" id="helpInspectorCardSc" hidden>F1</span>
+    </div>
+    <p class="help-inspector-card-what" id="helpInspectorCardWhat"></p>
+    <ol class="help-inspector-card-how" id="helpInspectorCardHow"></ol>
+    <div class="help-inspector-card-foot">
+      <button type="button" class="btn btn-ghost btn-xs" id="helpInspectorCardLink" data-help-id="help.inspector-guide" title="자세한 사용 설명서 문서로 이동해요" aria-label="가이드에서 보기">가이드에서 보기</button>
+    </div>
+  </div>
+
+  <!-- 480px Offline Slide-Over Help Guide Drawer -->
+  <aside class="help-guide-drawer" id="helpGuideDrawer" hidden aria-label="사용 설명서">
+    <div class="help-drawer-top">
+      <div class="help-drawer-title-wrap">
+        <svg class="ic ic-sm" aria-hidden="true"><use href="#i-book-open"></use></svg>
+        <strong>사용 설명서</strong>
+      </div>
+      <input
+        type="search"
+        id="helpDrawerSearch"
+        class="help-drawer-search"
+        data-help-id="help.drawer-search"
+        placeholder="설명·버튼·오류 검색..."
+        aria-label="도움말 검색"
+      />
+      <button type="button" class="btn btn-ghost btn-xs" id="btnCloseHelpDrawer" data-help-id="help.drawer-close" title="가이드 패널 닫기 (Esc)" aria-label="닫기 (Esc)">닫기 (Esc)</button>
+    </div>
+    <div class="help-drawer-main">
+      <nav class="help-drawer-nav" id="helpDrawerNav" aria-label="목차"></nav>
+      <article class="help-drawer-body" id="helpDrawerBody"></article>
+    </div>
+  </aside>
 
   <div class="toast-container" id="toastContainer"></div>
 

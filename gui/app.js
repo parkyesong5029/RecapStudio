@@ -378,6 +378,21 @@
     return `문제 없음 · ${scenes.length}개 장면 · ${formatDurationKo(totalSec)} (${ar} ${orientLabel})`;
   }
 
+  function inferTroubleAnchor(rawText = '', fallback = '12-trouble#validation-error') {
+    const t = String(rawText || '').toLowerCase();
+    if (!t) return fallback;
+    if (t.includes('placeholder') || t.includes('예시 문구') || t.includes('summer memories')) return '12-trouble#placeholder-leak';
+    if (t.includes('반복') || t.includes('겹치는 구간') || t.includes('3번')) return '12-trouble#repetition';
+    if (t.includes('겨울') || t.includes('여름') || t.includes('summer') || t.includes('계절')) return '12-trouble#season-mismatch';
+    if (t.includes('lufs') || t.includes('음량') || t.includes('피크')) return '12-trouble#loudnorm';
+    if (t.includes('폴더')) return '12-trouble#folder-behind';
+    if (t.includes('에이전트') && (t.includes('설치') || t.includes('찾을 수'))) return '12-trouble#agent-not-found';
+    if (t.includes('로그인') || t.includes('api') || t.includes('401') || t.includes('credentials')) return '12-trouble#agent-login';
+    if (t.includes('유튜브') || t.includes('yt-dlp')) return '12-trouble#yt-failed';
+    if (t.includes('렌더') || t.includes('ffmpeg') || t.includes('chrome') || t.includes('미리보기') || t.includes('내보내기')) return '12-trouble#render-failed';
+    return fallback;
+  }
+
   function setValidationBannerContent(banner, isValid, text, rawTitle = '', hasWarnings = false) {
     if (!banner) return;
     banner.hidden = false;
@@ -386,6 +401,22 @@
     const icName = !isValid || hasWarnings ? 'triangle-alert' : 'check';
     const icCls = !isValid || hasWarnings ? 'ic-sm ic-warn' : 'ic-sm ic-ok';
     banner.innerHTML = `${icon(icName, icCls)}<span>${escapeHtml(text)}</span>`;
+    if (!isValid || hasWarnings) {
+      const solveBtn = document.createElement('button');
+      solveBtn.type = 'button';
+      solveBtn.className = 'help-solve-link';
+      solveBtn.dataset.helpId = 'common.solve-link';
+      solveBtn.title = '이 오류에 맞는 문제 해결 가이드를 열어요';
+      solveBtn.setAttribute('aria-label', '해결 방법');
+      solveBtn.textContent = '해결 방법';
+      solveBtn.addEventListener('click', () => {
+        const anchor = inferTroubleAnchor(`${rawTitle} ${text}`, '12-trouble#validation-error');
+        if (typeof window.__recapOpenHelp === 'function') {
+          window.__recapOpenHelp(anchor);
+        }
+      });
+      banner.appendChild(solveBtn);
+    }
     banner.title = rawTitle || '';
   }
 
@@ -526,7 +557,23 @@
     if (errEl) {
       if (isErr) {
         errEl.hidden = false;
-        errEl.textContent = formatFriendlyErrorLine(job.subDetail || job.label);
+        const rawErr = `${job.subDetail || ''} ${job.label || ''}`;
+        errEl.innerHTML = '';
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = formatFriendlyErrorLine(job.subDetail || job.label);
+        errEl.appendChild(msgSpan);
+        const solveBtn = document.createElement('button');
+        solveBtn.type = 'button';
+        solveBtn.className = 'help-solve-link';
+        solveBtn.dataset.helpId = 'common.solve-link';
+        solveBtn.title = '오류 원인별 문제 해결 방법을 열어요';
+        solveBtn.setAttribute('aria-label', '해결 방법');
+        solveBtn.textContent = '해결 방법';
+        solveBtn.addEventListener('click', () => {
+          const anchor = inferTroubleAnchor(rawErr, '12-trouble#render-failed');
+          if (typeof window.__recapOpenHelp === 'function') window.__recapOpenHelp(anchor);
+        });
+        errEl.appendChild(solveBtn);
       } else {
         errEl.hidden = true;
         errEl.textContent = '';
@@ -567,19 +614,35 @@
     const span = document.createElement('span');
     span.textContent = msg;
     el.appendChild(span);
-    if (action && action.label && typeof action.onClick === 'function') {
+    const effectiveAction =
+      action && action.label && typeof action.onClick === 'function'
+        ? action
+        : kind === 'err'
+          ? {
+              label: '해결 방법',
+              onClick: () => {
+                if (typeof window.__recapOpenHelp === 'function') {
+                  window.__recapOpenHelp(inferTroubleAnchor(msg, '12-trouble#render-failed'));
+                }
+              },
+            }
+          : null;
+    if (effectiveAction) {
       const actBtn = document.createElement('button');
       actBtn.type = 'button';
       actBtn.className = 'toast-action-btn';
-      actBtn.textContent = action.label;
+      actBtn.dataset.helpId = 'common.solve-link';
+      actBtn.title = effectiveAction.label;
+      actBtn.setAttribute('aria-label', effectiveAction.label);
+      actBtn.textContent = effectiveAction.label;
       actBtn.addEventListener('click', () => {
-        action.onClick();
+        effectiveAction.onClick();
         el.remove();
       });
       el.appendChild(actBtn);
     }
     container.appendChild(el);
-    setTimeout(() => el.remove(), action ? 5500 : 3500);
+    setTimeout(() => el.remove(), effectiveAction ? 5500 : 3500);
   }
 
   async function apiJson(url, opts = {}) {
@@ -725,10 +788,12 @@
     $('pillAudio')?.addEventListener('click', () => jumpLeftTab('bgm'));
     $('pillTimeline')?.addEventListener('click', () => jumpCenterTab('storyboard'));
 
-    // 상단 에이전트 드롭다운 및 더보기(…) 메뉴 토글
+    // 상단 에이전트 드롭다운, 도움말 메뉴 및 더보기(…) 메뉴 토글
     const closeMenus = () => {
       if ($('agentDropdownMenu')) $('agentDropdownMenu').hidden = true;
       if ($('btnAgentMenuToggle')) $('btnAgentMenuToggle').setAttribute('aria-expanded', 'false');
+      if ($('topbarHelpMenu')) $('topbarHelpMenu').hidden = true;
+      if ($('btnTopbarHelp')) $('btnTopbarHelp').setAttribute('aria-expanded', 'false');
       if ($('topbarMoreMenu')) $('topbarMoreMenu').hidden = true;
       if ($('btnTopbarMore')) $('btnTopbarMore').setAttribute('aria-expanded', 'false');
     };
@@ -741,6 +806,19 @@
         menu.hidden = false;
         $('btnAgentMenuToggle')?.setAttribute('aria-expanded', 'true');
       }
+    });
+    $('btnTopbarHelp')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = $('topbarHelpMenu');
+      const willOpen = Boolean(menu?.hidden);
+      closeMenus();
+      if (menu && willOpen) {
+        menu.hidden = false;
+        $('btnTopbarHelp')?.setAttribute('aria-expanded', 'true');
+      }
+    });
+    $('topbarHelpMenu')?.querySelectorAll('.dropdown-item').forEach((item) => {
+      item.addEventListener('click', () => closeMenus());
     });
     $('btnTopbarMore')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -756,7 +834,7 @@
       item.addEventListener('click', () => closeMenus());
     });
     document.addEventListener('click', (e) => {
-      if (!e.target.closest('.agent-dropdown-wrap') && !e.target.closest('.more-menu-wrap')) {
+      if (!e.target.closest('.agent-dropdown-wrap') && !e.target.closest('.help-menu-wrap') && !e.target.closest('.more-menu-wrap')) {
         closeMenus();
       }
     });
@@ -4755,6 +4833,10 @@
       if ($('chkAutoLoudnorm')) {
         $('chkAutoLoudnorm').checked = s.autoLoudnorm !== false;
       }
+      state.helpOnboardingSeen = Boolean(s.helpOnboardingSeen);
+      if ($('helpOnboardingCard')) {
+        $('helpOnboardingCard').hidden = state.helpOnboardingSeen;
+      }
       if ($('apiKeyStatusText')) {
         $('apiKeyStatusText').textContent = s.hasApiKey
           ? `저장된 Gemini 키: ${s.apiKeyMasked}`
@@ -5215,13 +5297,28 @@
       if (e.target === $('lightboxModal')) $('lightboxModal').hidden = true;
     });
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'F1') {
+        e.preventDefault();
+        if (typeof window.__recapToggleHelp === 'function') window.__recapToggleHelp();
+        return;
+      }
       if (e.key === 'Escape') {
+        if (state.helpInspectorActive && typeof window.__recapExitInspector === 'function') {
+          window.__recapExitInspector();
+          return;
+        }
+        if ($('helpGuideDrawer') && !$('helpGuideDrawer').hidden && typeof window.__recapCloseHelp === 'function') {
+          window.__recapCloseHelp();
+          return;
+        }
         $('lightboxModal').hidden = true;
         $('projectModal').hidden = true;
         $('ytModal').hidden = true;
         $('inlineEditPopover').hidden = true;
         if ($('agentDropdownMenu')) $('agentDropdownMenu').hidden = true;
         if ($('btnAgentMenuToggle')) $('btnAgentMenuToggle').setAttribute('aria-expanded', 'false');
+        if ($('topbarHelpMenu')) $('topbarHelpMenu').hidden = true;
+        if ($('btnTopbarHelp')) $('btnTopbarHelp').setAttribute('aria-expanded', 'false');
         if ($('topbarMoreMenu')) $('topbarMoreMenu').hidden = true;
         if ($('btnTopbarMore')) $('btnTopbarMore').setAttribute('aria-expanded', 'false');
       }
@@ -5763,6 +5860,481 @@
     ]);
   }
 
+  // ---------- Offline Help Drawer, Button Inspector Mode & Onboarding ----------
+  function syncDynamicHelpAttrs(root = document) {
+    const scope = root && typeof root.querySelectorAll === 'function' ? root : document;
+    const ruleMap = [
+      ['#customFontsWrap .custom-font-chip-apply, #customFontsWrap .custom-font-del-btn, #btnApplyFontAll, #inspTitleFont, #inspCapFont, #btnUploadCustomFont', 'sb.inspector-control'],
+      ['#sceneInspector button, #sceneInspector input, #sceneInspector select, #sceneInspector textarea', 'sb.inspector-control'],
+      ['#mediaList .btn-cutout, #mediaList .btn-del, #mediaList .media-select-chk', 'media.card-item'],
+      ['#bgmList .bgm-chk, #bgmList .bgm-up, #bgmList .bgm-down, #bgmList .bgm-play, #bgmList .bgm-del', 'bgm.track-control'],
+      ['#projectList .proj-switch', 'modal.proj-switch'],
+      ['#projectList .proj-rename', 'modal.proj-rename'],
+      ['#projectList .proj-del', 'modal.proj-del'],
+      ['#ytResultsGrid button', 'modal.yt-select'],
+      ['#nbGallery .nb-view-btn', 'nb.gallery-view'],
+      ['#nbGallery .nb-cutout-btn', 'nb.gallery-cutout'],
+      ['#templateGalleryGrid .tpl-zoom-btn, #customTemplateGrid .tpl-zoom-btn', 'templates.card-zoom'],
+      ['#templateGalleryGrid .tpl-card-ratio-pill, #customTemplateGrid .tpl-card-ratio-pill', 'templates.card-ratio'],
+      ['#templateGalleryGrid .tpl-apply-btn, #templateGalleryGrid .tpl-pick-btn, #customTemplateGrid .custom-tpl-apply, #tplTopRecommendations .tpl-quick-apply', 'templates.card-apply'],
+      ['#customTemplateGrid .custom-tpl-del', 'templates.card-delete'],
+      ['#sbFilmstrip .sb-film-item', 'sb.filmstrip-item'],
+      ['#btnCloseFastVerify', 'sb.fast-verify'],
+      ['#sceneStage1080 .ai-ov-del', 'sb.inspector-control'],
+      ['#helpDrawerNav button, #helpDrawerBody .help-search-hit', 'help.drawer-nav'],
+      ['#helpDrawerBody .help-code-copy-btn', 'help.code-copy'],
+      ['.toast-action-btn, .help-solve-link', 'common.solve-link'],
+    ];
+    for (const [sel, hid] of ruleMap) {
+      scope.querySelectorAll(sel).forEach((el) => {
+        if (!el.dataset.helpId) el.dataset.helpId = hid;
+      });
+    }
+    scope.querySelectorAll('button').forEach((btn) => {
+      const txt = (btn.getAttribute('aria-label') || btn.getAttribute('title') || btn.textContent || '실행 버튼')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!btn.getAttribute('title')) btn.setAttribute('title', txt);
+      if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', txt);
+    });
+  }
+
+  function initHelpSystem() {
+    let helpCatalog = null;
+    let helpCompiled = null;
+    let loadPromise = null;
+    let activeDocId = localStorage.getItem('recap_help_last_doc') || '01-start';
+    let inspectorEntries = [];
+    let activeInspectorEl = null;
+
+    const cleanInlineText = (md) =>
+      String(md || '')
+        .replace(/\*\*\[([^\]]+)\]\*\*/g, '[$1]')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .trim();
+
+    async function ensureHelpData() {
+      if (helpCatalog && helpCompiled) return;
+      if (!loadPromise) {
+        loadPromise = Promise.all([
+          apiJson('/help/catalog.json'),
+          apiJson('/help/compiled.json'),
+        ])
+          .then(([cat, comp]) => {
+            helpCatalog = cat || {};
+            helpCompiled = comp || { docs: [] };
+          })
+          .catch(() => {
+            helpCatalog = helpCatalog || {};
+            helpCompiled = helpCompiled || { docs: [] };
+          });
+      }
+      await loadPromise;
+    }
+
+    function renderDrawerNav(curId) {
+      const nav = $('helpDrawerNav');
+      if (!nav || !helpCompiled) return;
+      nav.innerHTML = '';
+      for (const doc of helpCompiled.docs || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `help-drawer-nav-item ${doc.id === curId ? 'active' : ''}`;
+        b.dataset.helpId = 'help.drawer-nav';
+        b.title = `${doc.title} 열기`;
+        b.setAttribute('aria-label', doc.title);
+        b.textContent = doc.title;
+        b.addEventListener('click', () => openHelpDrawer(doc.id));
+        nav.appendChild(b);
+      }
+    }
+
+    function decorateDrawerBody(body) {
+      if (!body) return;
+      body.querySelectorAll('pre').forEach((pre) => {
+        if (pre.parentElement?.classList.contains('help-code-wrap')) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'help-code-wrap';
+        pre.parentNode.insertBefore(wrap, pre);
+        wrap.appendChild(pre);
+        const cp = document.createElement('button');
+        cp.type = 'button';
+        cp.className = 'btn btn-ghost btn-xs help-code-copy-btn';
+        cp.dataset.helpId = 'help.code-copy';
+        cp.title = '명령 코드 복사';
+        cp.setAttribute('aria-label', '명령 복사');
+        cp.textContent = '복사';
+        cp.addEventListener('click', async () => {
+          const ok = await copyTextToClipboard(pre.textContent || '');
+          toast(ok ? '명령을 클립보드에 복사했어요' : '명령을 복사할 수 없어요', ok ? 'ok' : 'err');
+        });
+        wrap.appendChild(cp);
+      });
+      body.querySelectorAll('[data-help-link]').forEach((a) => {
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          openHelpDrawer(a.dataset.helpLink || '01-start');
+        });
+      });
+    }
+
+    async function renderHelpDoc(docId, anchor = '') {
+      await ensureHelpData();
+      const docs = helpCompiled?.docs || [];
+      const found = docs.find((d) => d.id === docId) || docs[0];
+      if (!found) return;
+      activeDocId = found.id;
+      localStorage.setItem('recap_help_last_doc', activeDocId);
+      renderDrawerNav(activeDocId);
+
+      const body = $('helpDrawerBody');
+      if (!body) return;
+      body.innerHTML = found.html || '';
+      decorateDrawerBody(body);
+      syncDynamicHelpAttrs(body);
+
+      if (anchor) {
+        const targetEl = body.querySelector(`[id="${CSS.escape(anchor)}"]`);
+        if (targetEl) {
+          targetEl.scrollIntoView({ block: 'start' });
+        } else {
+          body.scrollTop = 0;
+        }
+      } else {
+        const savedScroll = Number(localStorage.getItem(`recap_help_scroll_${activeDocId}`) || '0');
+        body.scrollTop = Number.isFinite(savedScroll) ? savedScroll : 0;
+      }
+    }
+
+    async function openHelpDrawer(target = '') {
+      const drawer = $('helpGuideDrawer');
+      if (!drawer) return;
+      if (state.helpInspectorActive) exitHelpInspector();
+      drawer.hidden = false;
+      const spec = String(target || '').trim();
+      if (spec) {
+        const [rawDoc, anchor] = spec.split('#');
+        const docKey = rawDoc.replace(/\.md$/i, '') || activeDocId;
+        await renderHelpDoc(docKey, anchor || '');
+      } else {
+        await renderHelpDoc(activeDocId, '');
+      }
+    }
+
+    function closeHelpDrawer() {
+      const drawer = $('helpGuideDrawer');
+      if (drawer) drawer.hidden = true;
+    }
+
+    function toggleHelpDrawer() {
+      const drawer = $('helpGuideDrawer');
+      if (!drawer) return;
+      if (drawer.hidden) {
+        openHelpDrawer('');
+      } else {
+        closeHelpDrawer();
+      }
+    }
+
+    function positionInspectorCard(rect) {
+      const card = $('helpInspectorCard');
+      if (!card || !rect) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const cw = Math.min(320, vw - 16);
+      const ch = card.offsetHeight || 160;
+      let left = rect.left;
+      if (left + cw > vw - 10) left = Math.max(10, vw - cw - 10);
+      let top = rect.bottom + 8;
+      if (top + ch > vh - 10) top = Math.max(46, rect.top - ch - 8);
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+    }
+
+    function showInspectorCardForElement(targetEl) {
+      if (!state.helpInspectorActive || !targetEl) return;
+      const hid = targetEl.dataset?.helpId;
+      if (!hid) return;
+      const entry = helpCatalog?.[hid];
+      if (!entry) return;
+      const found = inspectorEntries.find((it) => it.el === targetEl);
+      const num = found ? found.num : '';
+
+      if (activeInspectorEl && activeInspectorEl !== targetEl) {
+        activeInspectorEl.classList.remove('help-inspector-active-target');
+      }
+      activeInspectorEl = targetEl;
+      targetEl.classList.add('help-inspector-active-target');
+
+      $('helpInspectorCardNum').textContent = String(num || '·');
+      $('helpInspectorCardName').textContent = entry.name || hid;
+      $('helpInspectorCardArea').textContent = entry.area || '';
+      const scEl = $('helpInspectorCardSc');
+      if (entry.shortcut) {
+        scEl.hidden = false;
+        scEl.textContent = entry.shortcut;
+      } else {
+        scEl.hidden = true;
+        scEl.textContent = '';
+      }
+      $('helpInspectorCardWhat').textContent = cleanInlineText(entry.what || '');
+      const howOl = $('helpInspectorCardHow');
+      howOl.innerHTML = (entry.how || []).map((s) => `<li>${escapeHtml(cleanInlineText(s))}</li>`).join('');
+      const linkBtn = $('helpInspectorCardLink');
+      linkBtn.dataset.targetGuide = entry.guide || '01-start#areas';
+
+      const card = $('helpInspectorCard');
+      card.hidden = false;
+      positionInspectorCard(targetEl.getBoundingClientRect());
+    }
+
+    function renderInspectorBadges() {
+      const layer = $('helpInspectorLayer');
+      if (!layer || !state.helpInspectorActive) return;
+      layer.innerHTML = '';
+      inspectorEntries = [];
+      let n = 1;
+      document.querySelectorAll('[data-help-id]').forEach((el) => {
+        if (
+          el.closest('#helpInspectorBanner') ||
+          el.closest('#helpInspectorLayer') ||
+          el.closest('#helpInspectorCard')
+        ) {
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || rect.width < 4 || rect.height < 4) return;
+        const badge = document.createElement('div');
+        badge.className = 'help-inspector-badge';
+        badge.textContent = String(n);
+        const bx = Math.max(2, Math.min(window.innerWidth - 24, rect.left - 6));
+        const by = Math.max(38, Math.min(window.innerHeight - 24, rect.top - 6));
+        badge.style.left = `${Math.round(bx)}px`;
+        badge.style.top = `${Math.round(by)}px`;
+        layer.appendChild(badge);
+        inspectorEntries.push({ el, num: n });
+        n += 1;
+      });
+    }
+
+    async function enterHelpInspector() {
+      await ensureHelpData();
+      closeHelpDrawer();
+      if ($('topbarHelpMenu')) $('topbarHelpMenu').hidden = true;
+      if ($('btnTopbarHelp')) $('btnTopbarHelp').setAttribute('aria-expanded', 'false');
+      if ($('topbarMoreMenu')) $('topbarMoreMenu').hidden = true;
+      if ($('btnTopbarMore')) $('btnTopbarMore').setAttribute('aria-expanded', 'false');
+      if ($('agentDropdownMenu')) $('agentDropdownMenu').hidden = true;
+      if ($('btnAgentMenuToggle')) $('btnAgentMenuToggle').setAttribute('aria-expanded', 'false');
+
+      state.helpInspectorActive = true;
+      $('helpInspectorBanner').hidden = false;
+      $('helpInspectorLayer').hidden = false;
+      renderInspectorBadges();
+    }
+
+    function exitHelpInspector() {
+      state.helpInspectorActive = false;
+      if (activeInspectorEl) {
+        activeInspectorEl.classList.remove('help-inspector-active-target');
+        activeInspectorEl = null;
+      }
+      inspectorEntries = [];
+      if ($('helpInspectorLayer')) {
+        $('helpInspectorLayer').innerHTML = '';
+        $('helpInspectorLayer').hidden = true;
+      }
+      if ($('helpInspectorCard')) $('helpInspectorCard').hidden = true;
+      if ($('helpInspectorBanner')) $('helpInspectorBanner').hidden = true;
+    }
+
+    function markOnboardingSeen() {
+      state.helpOnboardingSeen = true;
+      if ($('helpOnboardingCard')) $('helpOnboardingCard').hidden = true;
+      apiJson('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ helpOnboardingSeen: true }),
+      }).catch(() => {});
+    }
+
+    $('btnCloseHelpDrawer')?.addEventListener('click', closeHelpDrawer);
+    $('btnExitHelpInspector')?.addEventListener('click', exitHelpInspector);
+    $('helpInspectorCardLink')?.addEventListener('click', () => {
+      const target = $('helpInspectorCardLink')?.dataset.targetGuide || '01-start#areas';
+      exitHelpInspector();
+      openHelpDrawer(target);
+    });
+
+    $('btnHelpOpenGuide')?.addEventListener('click', () => openHelpDrawer('01-start#areas'));
+    $('btnHelpToggleInspector')?.addEventListener('click', () => enterHelpInspector());
+    $('btnHelpOpenAgents')?.addEventListener('click', () => openHelpDrawer('11-agents#claude'));
+    $('btnHelpOpenShortcuts')?.addEventListener('click', () => openHelpDrawer('10-export#shortcuts'));
+    $('btnHelpOpenTrouble')?.addEventListener('click', () => openHelpDrawer('12-trouble#folder-behind'));
+
+    $('btnOnboardingOpenGuide')?.addEventListener('click', () => {
+      markOnboardingSeen();
+      openHelpDrawer('01-start#areas');
+    });
+    $('btnOnboardingInspector')?.addEventListener('click', () => {
+      markOnboardingSeen();
+      enterHelpInspector();
+    });
+    $('btnOnboardingDismiss')?.addEventListener('click', markOnboardingSeen);
+
+    $('helpDrawerBody')?.addEventListener('scroll', () => {
+      if (activeDocId) {
+        localStorage.setItem(`recap_help_scroll_${activeDocId}`, String($('helpDrawerBody').scrollTop || 0));
+      }
+    });
+
+    $('helpDrawerSearch')?.addEventListener('input', async () => {
+      const q = ($('helpDrawerSearch')?.value || '').trim().toLowerCase();
+      if (!q) {
+        await renderHelpDoc(activeDocId, '');
+        return;
+      }
+      await ensureHelpData();
+      const body = $('helpDrawerBody');
+      if (!body) return;
+      const hits = [];
+      for (const [hid, entry] of Object.entries(helpCatalog || {})) {
+        const hay = `${entry.name || ''} ${entry.area || ''} ${entry.what || ''} ${(entry.how || []).join(' ')}`.toLowerCase();
+        if (hay.includes(q)) {
+          hits.push({
+            title: `${entry.name} (${entry.area})`,
+            desc: cleanInlineText(entry.what || ''),
+            target: entry.guide || '13-buttons',
+          });
+        }
+      }
+      for (const doc of helpCompiled?.docs || []) {
+        const plainDoc = (doc.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        if (doc.title.toLowerCase().includes(q) || plainDoc.toLowerCase().includes(q)) {
+          hits.push({
+            title: doc.title,
+            desc: plainDoc.slice(0, 120),
+            target: doc.id,
+          });
+        }
+      }
+      body.innerHTML = `<h1>검색 결과 (${hits.length}건)</h1>`;
+      if (!hits.length) {
+        const p = document.createElement('p');
+        p.textContent = '일치하는 항목이 없어요. 다른 단어로 검색해 보세요.';
+        body.appendChild(p);
+      } else {
+        for (const h of hits.slice(0, 24)) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'help-search-hit';
+          btn.dataset.helpId = 'help.drawer-nav';
+          btn.title = `${h.title} 열기`;
+          btn.setAttribute('aria-label', h.title);
+          btn.innerHTML = `<strong>${escapeHtml(h.title)}</strong><span class="help-search-meta">${escapeHtml(h.desc)}</span>`;
+          btn.addEventListener('click', () => {
+            $('helpDrawerSearch').value = '';
+            openHelpDrawer(h.target);
+          });
+          body.appendChild(btn);
+        }
+      }
+      syncDynamicHelpAttrs(body);
+    });
+
+    // Inspector Mode 실행 잠금(capture-phase) 및 호버 설명 카드 표시
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (!state.helpInspectorActive) return;
+        if (e.target.closest('#btnExitHelpInspector') || e.target.closest('#helpInspectorCardLink')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const t = e.target.closest('[data-help-id]');
+        if (t) showInspectorCardForElement(t);
+      },
+      true
+    );
+    document.addEventListener(
+      'submit',
+      (e) => {
+        if (!state.helpInspectorActive) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      },
+      true
+    );
+    document.addEventListener(
+      'pointerover',
+      (e) => {
+        if (!state.helpInspectorActive) return;
+        if (
+          e.target.closest('#helpInspectorBanner') ||
+          e.target.closest('#helpInspectorCard')
+        ) {
+          return;
+        }
+        const t = e.target.closest('[data-help-id]');
+        if (t) showInspectorCardForElement(t);
+      },
+      true
+    );
+    document.addEventListener(
+      'focusin',
+      (e) => {
+        if (!state.helpInspectorActive) return;
+        if (
+          e.target.closest('#helpInspectorBanner') ||
+          e.target.closest('#helpInspectorCard')
+        ) {
+          return;
+        }
+        const t = e.target.closest('[data-help-id]');
+        if (t) showInspectorCardForElement(t);
+      },
+      true
+    );
+    window.addEventListener('resize', () => {
+      if (state.helpInspectorActive) renderInspectorBadges();
+    });
+    document.addEventListener(
+      'scroll',
+      () => {
+        if (state.helpInspectorActive) renderInspectorBadges();
+      },
+      true
+    );
+
+    // 동적 렌더링 컨테이너 속성 자동 보정 Observer
+    let syncQueued = false;
+    const obs = new MutationObserver((muts) => {
+      if (syncQueued) return;
+      const needsSync = muts.some((m) => {
+        const t = m.target;
+        return t && !t.closest?.('#helpInspectorLayer') && !t.closest?.('#helpInspectorCard');
+      });
+      if (!needsSync) return;
+      syncQueued = true;
+      queueMicrotask(() => {
+        syncQueued = false;
+        syncDynamicHelpAttrs(document);
+        if (state.helpInspectorActive) renderInspectorBadges();
+      });
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+
+    window.__recapOpenHelp = openHelpDrawer;
+    window.__recapCloseHelp = closeHelpDrawer;
+    window.__recapToggleHelp = toggleHelpDrawer;
+    window.__recapExitInspector = exitHelpInspector;
+
+    syncDynamicHelpAttrs(document);
+  }
+
   async function bootstrap() {
     initTabs();
     initCanvasResizeObserver();
@@ -5776,6 +6348,7 @@
     initNanoBanana();
     initControls();
     initLightbox();
+    initHelpSystem();
 
     wireDropzone($('mediaDropzone'), $('mediaFileInput'), $('btnPickMedia'), '/api/upload/media', loadMedia);
     wireDropzone($('bgmDropzone'), $('bgmFileInput'), $('btnPickBgm'), '/api/upload/bgm', loadBgm);
@@ -5784,6 +6357,7 @@
     await loadSettings();
     await loadBrief();
     await refreshWorkspace();
+    syncDynamicHelpAttrs(document);
     pollLogs();
   }
 

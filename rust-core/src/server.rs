@@ -30,6 +30,12 @@ use crate::win_dialog;
 const INDEX_HTML: &str = include_str!("../../gui/index.html");
 const STYLES_CSS: &str = include_str!("../../gui/styles.css");
 const APP_JS: &str = include_str!("../../gui/app.js");
+const HELP_CATALOG_JSON: &str = include_str!("../../gui/help/catalog.json");
+const HELP_COMPILED_JSON: &str = include_str!("../../gui/help/compiled.json");
+
+fn is_help_capture_mode() -> bool {
+    std::env::var("RECAP_HELP_CAPTURE").ok().as_deref() == Some("1")
+}
 const LOGO_PNG: &[u8] = include_bytes!("../../gui/assets/logo.png");
 const STUDIO_HERO_JPG: &[u8] = include_bytes!("../../gui/assets/studio_hero.jpg");
 const THEME_BLUE_LETTER_JPG: &[u8] = include_bytes!("../../gui/assets/theme_blue_letter.jpg");
@@ -305,6 +311,9 @@ pub(crate) struct StudioSettings {
     /// 완성 영상 2패스 음량 자동 보정(-14 LUFS) 사용 여부
     #[serde(default = "default_true")]
     pub(crate) auto_loudnorm: bool,
+    /// 첫 실행 도움말 온보딩 카드 닫음 여부
+    #[serde(default)]
+    pub(crate) help_onboarding_seen: bool,
 }
 
 impl Default for StudioSettings {
@@ -325,6 +334,7 @@ impl Default for StudioSettings {
             template_id: default_template_id(),
             aspect_ratio: default_aspect_ratio(),
             auto_loudnorm: true,
+            help_onboarding_seen: false,
         }
     }
 }
@@ -438,6 +448,7 @@ struct SettingsPatch {
     template_id: Option<String>,
     aspect_ratio: Option<String>,
     auto_loudnorm: Option<bool>,
+    help_onboarding_seen: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -5332,6 +5343,42 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 let _ = req.respond(bytes_resp(200, "image/jpeg", TPL_DYNAMIC_HIGHLIGHTS_JPG));
                 return;
             }
+            "/help/catalog.json" => {
+                let disk = ctx.root.join("gui/help/catalog.json");
+                let bytes = fs::read(&disk).unwrap_or_else(|_| HELP_CATALOG_JSON.as_bytes().to_vec());
+                let _ = req.respond(bytes_resp(200, "application/json; charset=utf-8", &bytes));
+                return;
+            }
+            "/help/compiled.json" => {
+                let disk = ctx.root.join("gui/help/compiled.json");
+                let bytes = fs::read(&disk).unwrap_or_else(|_| HELP_COMPILED_JSON.as_bytes().to_vec());
+                let _ = req.respond(bytes_resp(200, "application/json; charset=utf-8", &bytes));
+                return;
+            }
+            p if p.starts_with("/help/img/") => {
+                let raw_name = &p["/help/img/".len()..];
+                let decoded = urlencoding::decode(raw_name)
+                    .map(|s| s.into_owned())
+                    .unwrap_or_else(|_| raw_name.to_string());
+                if let Some(filename) = sanitize_filename(&decoded) {
+                    let cand1 = ctx.root.join("gui/help/img").join(&filename);
+                    let cand2 = std::env::current_exe()
+                        .ok()
+                        .and_then(|e| e.parent().and_then(|d| d.parent()).map(|r| r.join("gui/help/img").join(&filename)));
+                    let chosen = if cand1.is_file() {
+                        Some(cand1)
+                    } else {
+                        cand2.filter(|c| c.is_file())
+                    };
+                    if let Some(img_path) = chosen {
+                        let resp = serve_file_with_range(&req, &img_path, false);
+                        let _ = req.respond(resp);
+                        return;
+                    }
+                }
+                let _ = req.respond(err_resp(404, "Help image not found"));
+                return;
+            }
             _ => {}
         }
     }
@@ -5469,8 +5516,8 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 json!({
                     "ok": true,
                     "version": "2.7.1",
-                    "workspaceRoot": ctx.root.to_string_lossy(),
-                    "outputDir": out_dir.to_string_lossy(),
+                    "workspaceRoot": if is_help_capture_mode() { "C:\\RecapDemo".into() } else { ctx.root.to_string_lossy().to_string() },
+                    "outputDir": if is_help_capture_mode() { "C:\\RecapDemo\\out".into() } else { out_dir.to_string_lossy().to_string() },
                     "outputName": settings.output_name,
                     "activeProjectId": settings.active_project_id,
                     "activeProjectName": active_meta.name,
@@ -6194,7 +6241,12 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     }))
                 })
                 .collect();
-            json_resp(200, json!({ "outputDir": out_dir.to_string_lossy(), "files": files }))
+            let out_str = if is_help_capture_mode() {
+                "C:\\RecapDemo\\out".to_string()
+            } else {
+                out_dir.to_string_lossy().to_string()
+            };
+            json_resp(200, json!({ "outputDir": out_str, "files": files }))
         }
         (Method::Post, "/api/pick-folder") => {
             let init_dir = resolve_output_dir(&ctx.root).to_string_lossy().to_string();
@@ -6491,15 +6543,16 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     "defaultModel": s.default_model,
                     "customAgentTemplate": s.custom_agent_template,
                     "preferredAgent": s.preferred_agent,
-                    "outputDir": if is_corrupted_path(&s.output_dir) { String::new() } else { s.output_dir },
-                    "effectiveOutputDir": resolve_output_dir(&ctx.root).to_string_lossy(),
+                    "outputDir": if is_help_capture_mode() { "C:\\RecapDemo\\out".into() } else if is_corrupted_path(&s.output_dir) { String::new() } else { s.output_dir },
+                    "effectiveOutputDir": if is_help_capture_mode() { "C:\\RecapDemo\\out".into() } else { resolve_output_dir(&ctx.root).to_string_lossy().to_string() },
                     "outputName": s.output_name,
                     "nbAuthMode": s.nb_auth_mode,
                     "activeProjectId": s.active_project_id,
                     "targetDurationSec": s.target_duration_sec,
                     "templateId": s.template_id,
                     "aspectRatio": s.aspect_ratio,
-                    "autoLoudnorm": s.auto_loudnorm
+                    "autoLoudnorm": s.auto_loudnorm,
+                    "helpOnboardingSeen": s.help_onboarding_seen || is_help_capture_mode()
                 }),
             )
         }
@@ -6579,12 +6632,16 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 if let Some(ln) = patch.auto_loudnorm {
                     s.auto_loudnorm = ln;
                 }
+                if let Some(seen) = patch.help_onboarding_seen {
+                    s.help_onboarding_seen = seen;
+                }
                 match save_settings(&ctx.root, &s) {
                     Ok(_) => json_resp(
                         200,
                         json!({
                             "ok": true,
-                            "effectiveOutputDir": resolve_output_dir(&ctx.root).to_string_lossy()
+                            "helpOnboardingSeen": s.help_onboarding_seen,
+                            "effectiveOutputDir": if is_help_capture_mode() { "C:\\RecapDemo\\out".into() } else { resolve_output_dir(&ctx.root).to_string_lossy().to_string() }
                         }),
                     ),
                     Err(e) => err_resp(500, &format!("설정 저장 실패: {}", e)),

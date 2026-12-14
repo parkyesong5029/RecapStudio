@@ -1231,6 +1231,54 @@
     "shortcut": "Esc",
     "guide": "01-start#areas"
   },
+  "nb.gallery-view": {
+    "name": "생성 이미지 확대",
+    "area": "이미지 생성 탭",
+    "what": "생성한 이미지를 큰 창으로 자세히 봐요.",
+    "how": ["이미지 아래 **[확대]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#result"
+  },
+  "nb.gallery-cutout": {
+    "name": "생성 이미지 배경 제거",
+    "area": "이미지 생성 탭",
+    "what": "생성한 이미지 배경을 지워 투명 스티커로 만들어요.",
+    "how": ["이미지 아래 **[배경 제거]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "09-image-gen#cutout"
+  },
+  "modal.proj-switch": {
+    "name": "프로젝트 열기",
+    "area": "프로젝트 관리 창",
+    "what": "저장된 프로젝트를 불러와 현재 작업 화면으로 전환해요.",
+    "how": ["프로젝트 목록에서 **[열기]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.proj-rename": {
+    "name": "프로젝트 이름 변경",
+    "area": "프로젝트 관리 창",
+    "what": "선택한 프로젝트의 이름을 고쳐 저장해요.",
+    "how": ["프로젝트 행의 **[이름 변경]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.proj-del": {
+    "name": "프로젝트 삭제",
+    "area": "프로젝트 관리 창",
+    "what": "필요 없는 프로젝트를 목록과 폴더에서 삭제해요.",
+    "how": ["삭제할 프로젝트 행의 **[삭제]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "01-start#project"
+  },
+  "modal.yt-select": {
+    "name": "유튜브 음악 선택",
+    "area": "유튜브 검색 창",
+    "what": "검색 결과 중 이 영상의 오디오를 내려받아 배경음악에 추가해요.",
+    "how": ["원하는 곡 아래 **[이 음악 선택]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "05-bgm#yt"
+  },
   "modal.focus-folder": {
     "name": "창 앞으로 가져오기",
     "area": "폴더 선택 대기 창",
@@ -1239,12 +1287,36 @@
     "shortcut": "",
     "guide": "12-trouble#folder-behind"
   },
+  "help.drawer-search": {
+    "name": "도움말 검색",
+    "area": "도움말 패널",
+    "what": "제목, 버튼 이름, 오류 키워드로 도움말 문서를 바로 찾아요.",
+    "how": ["검색 칸에 찾는 단어를 입력하세요."],
+    "shortcut": "",
+    "guide": "01-start#areas"
+  },
   "help.drawer-close": {
     "name": "가이드 닫기",
     "area": "도움말 패널",
     "what": "오른쪽에 열린 도움말 가이드 패널을 닫아요.",
     "how": ["**[가이드 닫기]** 버튼을 누르거나 Esc 키를 누르세요."],
     "shortcut": "Esc",
+    "guide": "01-start#areas"
+  },
+  "help.code-copy": {
+    "name": "명령 복사",
+    "area": "도움말 패널",
+    "what": "예시 명령줄을 클립보드에 복사해 터미널에 붙여 넣을 수 있어요.",
+    "how": ["코드 상자 오른쪽 **[명령 복사]** 버튼을 누르세요."],
+    "shortcut": "",
+    "guide": "11-agents#claude"
+  },
+  "help.drawer-nav": {
+    "name": "도움말 목차 항목",
+    "area": "도움말 패널",
+    "what": "고른 장의 설명서 문서로 이동해요.",
+    "how": ["왼쪽 목차에서 읽을 장을 누르세요."],
+    "shortcut": "",
     "guide": "01-start#areas"
   },
   "help.inspector-exit": {
