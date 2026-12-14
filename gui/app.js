@@ -206,7 +206,7 @@
                    <button type="button" class="custom-font-chip-apply" data-apply-custom-font="${escapeHtml(f.id)}" style="font-family:'${escapeHtml(f.familyName)}','Noto Sans KR',sans-serif;">
                      Aa ${escapeHtml(f.label)}
                    </button>
-                   <button type="button" class="custom-font-del-btn" data-del-custom-font="${escapeHtml(f.fileName)}" title="이 폰트 삭제">✕</button>
+                   <button type="button" class="custom-font-del-btn" data-del-custom-font="${escapeHtml(f.fileName)}" title="이 폰트 삭제" aria-label="이 폰트 삭제">${icon('x', 'ic-sm')}</button>
                  </div>
                `;
              })
@@ -324,6 +324,23 @@
     }
   }
 
+  // 아이콘 SVG 문자열 생성 (Lucide 스프라이트 참조)
+  function icon(name, cls = '') {
+    return `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  }
+
+  // 버튼 라벨만 교체 (아이콘은 유지)
+  function setBtnLabel(btn, text, iconName = null) {
+    if (!btn) return;
+    if (iconName) {
+      const useEl = btn.querySelector('svg use');
+      if (useEl) useEl.setAttribute('href', `#i-${iconName}`);
+    }
+    const label = btn.querySelector('.btn-label');
+    if (label) label.textContent = text;
+    else btn.textContent = text;
+  }
+
   function formatDurationKo(sec) {
     const sTotal = Math.max(0, Math.round(Number(sec) || 0));
     const m = Math.floor(sTotal / 60);
@@ -339,7 +356,7 @@
   }
 
   function formatFriendlyValidationText(res, tl) {
-    if (res && res.friendlySummary) return res.friendlySummary;
+    if (res && res.friendlySummary) return String(res.friendlySummary).replace(/^[\u2713\u26A0]\s*/, '');
     const scenes = Array.isArray(tl?.scenes) ? tl.scenes : [];
     const totalSec = scenes.reduce((acc, sc) => acc + (Number(sc.durationSec) || 0), 0);
     const fps = Number(tl?.fps || 30);
@@ -348,10 +365,18 @@
     if (res && res.valid === false) {
       const raw = String(res.validationOutput || res.error || '').trim();
       const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || '일부 장면의 사진·시간 설정을 확인해 주세요.';
-      return `⚠ 장면 구성을 점검해 주세요 (${scenes.length}개 장면) · ${firstLine.replace(/^\[ERROR\]\s*/i, '')}`;
+      return `장면 구성을 점검해 주세요 (${scenes.length}개 장면) · ${firstLine.replace(/^\[ERROR\]\s*/i, '')}`;
     }
     const frames = Math.round(totalSec * fps);
-    return `✓ 영상 구성 준비 완료 · 총 ${scenes.length}개 장면 · ${formatDurationKo(totalSec)} (${ar} ${orientLabel}${frames ? ` · ${frames}프레임` : ''})`;
+    return `영상 구성 준비 완료 · 총 ${scenes.length}개 장면 · ${formatDurationKo(totalSec)} (${ar} ${orientLabel}${frames ? ` · ${frames}프레임` : ''})`;
+  }
+
+  function setValidationBannerContent(banner, isValid, text, rawTitle = '') {
+    if (!banner) return;
+    banner.hidden = false;
+    banner.className = `validation-banner ${isValid ? 'ok' : 'err'}`;
+    banner.innerHTML = `${icon(isValid ? 'check' : 'triangle-alert', `ic-sm ${isValid ? 'ic-ok' : 'ic-warn'}`)}<span>${escapeHtml(text)}</span>`;
+    banner.title = rawTitle || '';
   }
 
   function formatFriendlyErrorLine(raw) {
@@ -393,17 +418,17 @@
 
     const stepTotal = Number(job.stepTotal || 0);
     const stepIndex = Number(job.stepIndex || 0);
-    const baseStepName = job.stepName || job.label || '준비 완료';
+    const baseStepName = String(job.stepName || job.label || '준비 완료').replace(/^[\u2713\u26A0\u23F9]\s*/, '');
     if (isRunning) {
       head.textContent = stepTotal > 1 && stepIndex > 0
         ? `[${stepIndex}/${stepTotal}단계] ${baseStepName}`
         : baseStepName;
     } else if (isDone) {
-      head.textContent = `✓ ${baseStepName.replace(/^✓\s*/, '')}`;
+      head.innerHTML = `${icon('check', 'ic-sm ic-ok')}<span>${escapeHtml(baseStepName)}</span>`;
     } else if (isErr) {
-      head.textContent = `⚠ ${job.label || '작업 중 문제가 발생했어요'}`;
+      head.innerHTML = `${icon('triangle-alert', 'ic-sm ic-warn')}<span>${escapeHtml(job.label || '작업 중 문제가 발생했어요')}</span>`;
     } else if (isStopped) {
-      head.textContent = '⏹ 작업이 중지되었습니다';
+      head.innerHTML = `${icon('square', 'ic-sm')}<span>작업이 중지되었습니다</span>`;
     } else {
       head.textContent = '영상 만들 준비가 되었어요';
     }
@@ -457,15 +482,15 @@
         stepsEl.innerHTML = steps
           .map((st, idx) => {
             let stCls = 'pending';
-            let icon = '○';
+            let stIcon = 'circle';
             if (isDone || (stepIndex > 0 && idx + 1 < stepIndex)) {
               stCls = 'done';
-              icon = '✓';
+              stIcon = 'check';
             } else if (stepIndex > 0 && idx + 1 === stepIndex) {
               stCls = isErr ? 'err' : isStopped ? 'pending' : 'active';
-              icon = isErr ? '!' : isStopped ? '⏹' : '●';
+              stIcon = isErr ? 'triangle-alert' : isStopped ? 'square' : 'play';
             }
-            return `<span class="job-mini-step ${stCls}">${icon} ${escapeHtml(st)}</span>`;
+            return `<span class="job-mini-step ${stCls}">${icon(stIcon, 'ic-sm')}<span>${escapeHtml(st)}</span></span>`;
           })
           .join('');
       } else {
@@ -1220,10 +1245,10 @@
               <div class="bgm-row-size">${formatBytes(f.sizeBytes)}</div>
             </div>
             <div class="bgm-row-btns">
-              <button type="button" class="bgm-mini-btn bgm-up" data-name="${escapeHtml(f.name)}" ${!selected || idx === 0 ? 'disabled' : ''}>▲</button>
-              <button type="button" class="bgm-mini-btn bgm-down" data-name="${escapeHtml(f.name)}" ${!selected || idx === state.bgmPlaylist.length - 1 ? 'disabled' : ''}>▼</button>
-              <button type="button" class="bgm-mini-btn bgm-play" data-name="${escapeHtml(f.name)}" data-url="${escapeHtml(f.url)}">▶</button>
-              <button type="button" class="bgm-mini-btn bgm-del" data-name="${escapeHtml(f.name)}">×</button>
+              <button type="button" class="bgm-mini-btn bgm-up" data-name="${escapeHtml(f.name)}" title="위로 이동" aria-label="위로 이동" ${!selected || idx === 0 ? 'disabled' : ''}>${icon('chevron-up', 'ic-sm')}</button>
+              <button type="button" class="bgm-mini-btn bgm-down" data-name="${escapeHtml(f.name)}" title="아래로 이동" aria-label="아래로 이동" ${!selected || idx === state.bgmPlaylist.length - 1 ? 'disabled' : ''}>${icon('chevron-down', 'ic-sm')}</button>
+              <button type="button" class="bgm-mini-btn bgm-play" data-name="${escapeHtml(f.name)}" data-url="${escapeHtml(f.url)}" title="미리듣기" aria-label="미리듣기">${icon('play', 'ic-sm')}</button>
+              <button type="button" class="bgm-mini-btn bgm-del" data-name="${escapeHtml(f.name)}" title="삭제" aria-label="삭제">${icon('x', 'ic-sm')}</button>
             </div>
           </div>
         `;
@@ -1514,7 +1539,7 @@
       sel.innerHTML = state.outputs
         .map(
           (f) =>
-            `<option value="${escapeHtml(f.name)}">${f.kind === 'video' ? '🎬' : '🖼'} ${escapeHtml(f.name)} (${formatBytes(f.sizeBytes)})</option>`
+            `<option value="${escapeHtml(f.name)}">${f.kind === 'video' ? '영상' : '사진'} · ${escapeHtml(f.name)} (${formatBytes(f.sizeBytes)})</option>`
         )
         .join('');
 
@@ -2147,7 +2172,7 @@
             </div>
             <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,24,0.16) 0%,rgba(8,12,24,0.52) 100%);pointer-events:none;"></div>
             <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;pointer-events:none;">
-              ✨ AI 커스텀 TSX · ${escapeHtml(scene.customComponent || 'default')}
+              AI 커스텀 TSX · ${escapeHtml(scene.customComponent || 'default')}
             </div>
             ${assetsHtml}
           </div>
@@ -2227,7 +2252,7 @@
         (ov, ovIdx) => `
           <div class="canvas-ai-overlay ${state.selectedOverlayIdx === ovIdx ? 'selected' : ''}" data-ai-ov-idx="${ovIdx}" style="left:${Math.round(ov.x || 0)}px;top:${Math.round(ov.y || 0)}px;width:${Math.round(ov.width || 300)}px;height:${Math.round(ov.height || 300)}px;opacity:${ov.opacity ?? 1};">
             <img src="${escapeHtml(mediaSrcToPreviewUrl(ov.src))}" alt="" draggable="false" />
-            <button type="button" class="ai-ov-del" data-ai-ov-del="${ovIdx}" title="스티커 삭제">×</button>
+            <button type="button" class="ai-ov-del" data-ai-ov-del="${ovIdx}" title="스티커 삭제" aria-label="스티커 삭제">${icon('x', 'ic-sm')}</button>
             <div class="ai-ov-resize" data-ai-ov-resize="${ovIdx}" title="드래그해 크기 조절"></div>
           </div>
         `
@@ -2718,7 +2743,7 @@
     const recChipsHtml = recChipsList.length
       ? `
         <div class="slot-rec-block">
-          <div class="slot-rec-header">✨ AI 추천 사진 (클릭하면 현재 슬롯에 적용)</div>
+          <div class="slot-rec-header">AI 추천 사진 (클릭하면 현재 슬롯에 적용)</div>
           <div class="slot-rec-chips">
             ${recChipsList
               .slice(0, 5)
@@ -2732,7 +2757,7 @@
               )
               .join('')}
           </div>
-          ${activeRecObj.reason ? `<div class="muted-note" style="font-size:10.5px;">💡 ${escapeHtml(activeRecObj.reason)}</div>` : ''}
+          ${activeRecObj.reason ? `<div class="muted-note" style="font-size:10.5px;">${escapeHtml(activeRecObj.reason)}</div>` : ''}
         </div>
       `
       : '';
@@ -2746,7 +2771,7 @@
     const aiOverlaysHtml = aiImageOverlays.length
       ? `
         <div class="insp-section">
-          <div class="insp-title"><span>✨ 화면 위 AI 이미지 스티커 (${aiImageOverlays.length})</span></div>
+          <div class="insp-title"><span>화면 위 AI 이미지 스티커 (${aiImageOverlays.length})</span></div>
           ${aiImageOverlays
             .map(
               (ov, idx) => `
@@ -2785,13 +2810,13 @@
         </div>
 
         <div class="ai-layout-card">
-          <div style="font-size:11px;font-weight:700;color:var(--accent-amber);">✨ AI 프롬프트 장면 레이아웃</div>
+          <div style="font-size:11px;font-weight:700;color:var(--accent-amber);">AI 프롬프트 장면 레이아웃</div>
           <textarea id="inspAiLayoutPrompt" rows="2" placeholder="예: 왼쪽 큰 대표 사진 1장, 오른쪽 작은 폴라로이드 2장 배치">${escapeHtml(scene.customConfig?.layoutPrompt || '')}</textarea>
           <div class="ai-layout-opts">
             <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutAutoFill" checked /><span>어울리는 사진 자동 추천</span></label>
             <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutUseAgent" /><span>AI 에이전트 심화</span></label>
           </div>
-          <button type="button" class="btn btn-secondary btn-xs" id="btnRunAiSceneLayout">✨ AI로 레이아웃 만들기</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnRunAiSceneLayout">${icon('layout-grid', 'ic-sm')}<span class="btn-label">AI로 레이아웃 만들기</span></button>
         </div>
 
         ${
@@ -2956,7 +2981,7 @@
               ? `
             <div class="video-audio-box">
               <div class="insp-slider-head">
-                <span style="font-weight:700;color:#a9c6ff;">🎬 영상 현장음 · 음량 조절</span>
+                <span class="insp-icon-title" style="font-weight:700;color:#a9c6ff;">${icon('film', 'ic-sm')}<span>영상 현장음 · 음량 조절</span></span>
                 <span class="insp-slider-val">${Math.round(activeVideoVol * 100)}%</span>
               </div>
               <input type="range" id="inspVideoVolume" min="0" max="3.5" step="0.05" value="${activeVideoVol}" />
@@ -2967,7 +2992,7 @@
                 <button type="button" class="vol-chip ${Math.abs(activeVideoVol - 2.6) < 0.05 ? 'active' : ''}" data-vol="2.6">260%</button>
                 <button type="button" class="vol-chip ${Math.abs(activeVideoVol - 3.5) < 0.05 ? 'active' : ''}" data-vol="3.5">350%</button>
               </div>
-              <button type="button" class="btn btn-secondary btn-xs" id="btnPreviewClipAudio">🔊 증폭 음량 미리듣기</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnPreviewClipAudio">${icon('volume-2', 'ic-sm')}<span class="btn-label">증폭 음량 미리듣기</span></button>
               <label class="toggle-inline">
                 <input type="checkbox" id="inspDuckBgm" ${activeItem.duckBgm ? 'checked' : ''} />
                 <span>영상 나올 때 배경음악 자동으로 줄이기</span>
@@ -2992,7 +3017,7 @@
           `
               : `
             <div class="style-transfer-box">
-              <div style="font-size:11px;font-weight:700;color:#a9c6ff;">🎨 나노 바나나 · AI 스타일 변환</div>
+              <div style="font-size:11px;font-weight:700;color:#a9c6ff;">나노 바나나 · AI 스타일 변환</div>
               <div class="style-transfer-row">
                 <select id="inspStylePreset">
                   <option value="Warm Studio Ghibli watercolor film aesthetic, preserve faces and composition">지브리 수채화 감성</option>
@@ -3005,8 +3030,8 @@
               </div>
               <input type="text" id="inspStylePrompt" placeholder="추가 스타일 요청 (선택사항)" />
               <div class="toolbar-row">
-                <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnRunStyleTransfer">✨ 이 사진 AI 스타일 변환</button>
-                ${activeItem._origSrc ? `<button type="button" class="btn btn-ghost btn-xs" id="btnRevertStyleTransfer">↩ 원본 복구</button>` : ''}
+                <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnRunStyleTransfer">${icon('palette', 'ic-sm')}<span class="btn-label">이 사진 AI 스타일 변환</span></button>
+                ${activeItem._origSrc ? `<button type="button" class="btn btn-ghost btn-xs" id="btnRevertStyleTransfer">${icon('undo-2', 'ic-sm')}<span class="btn-label">원본 복구</span></button>` : ''}
               </div>
             </div>
           `
@@ -3099,8 +3124,8 @@
 
       <div class="insp-section">
         <div class="insp-scene-actions">
-          <button type="button" class="btn btn-ghost btn-xs" id="btnSceneMoveLeft" ${state.selectedSceneIdx === 0 ? 'disabled' : ''}>◀ 앞으로</button>
-          <button type="button" class="btn btn-ghost btn-xs" id="btnSceneMoveRight" ${state.selectedSceneIdx >= tl.scenes.length - 1 ? 'disabled' : ''}>뒤로 ▶</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnSceneMoveLeft" ${state.selectedSceneIdx === 0 ? 'disabled' : ''}>${icon('chevron-left', 'ic-sm')}<span class="btn-label">앞으로</span></button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnSceneMoveRight" ${state.selectedSceneIdx >= tl.scenes.length - 1 ? 'disabled' : ''}><span class="btn-label">뒤로</span>${icon('chevron-right', 'ic-sm')}</button>
           <button type="button" class="btn btn-ghost btn-xs" id="btnSceneDup">+ 복제</button>
           <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle" id="btnSceneDel" ${tl.scenes.length <= 1 ? 'disabled' : ''}>삭제</button>
         </div>
@@ -3259,9 +3284,9 @@
           return;
         }
         const btn = $('btnRunAiSceneLayout');
-        const origTxt = btn.textContent;
+        const origTxt = btn.querySelector('.btn-label')?.textContent || 'AI로 레이아웃 만들기';
         btn.disabled = true;
-        btn.textContent = '✨ AI 배치 만드는 중...';
+        setBtnLabel(btn, 'AI 배치 만드는 중...');
         try {
           const res = await apiJson('/api/scenes/ai-layout', {
             method: 'POST',
@@ -3315,12 +3340,12 @@
           renderSceneNavigator();
           renderSceneCanvas();
           renderSceneInspector();
-          toast(`✨ ${res.layoutName || '맞춤 레이아웃'} 적용 완료! 추천 사진 칩이나 직접 첨부로 사진을 바꿀 수 있어요.`);
+          toast(`${res.layoutName || '맞춤 레이아웃'} 적용 완료! 추천 사진 칩이나 직접 첨부로 사진을 바꿀 수 있어요.`);
         } catch (e) {
           toast(`AI 레이아웃 실패: ${e.message}`, 'err');
         } finally {
           btn.disabled = false;
-          btn.textContent = origTxt;
+          setBtnLabel(btn, origTxt);
         }
       });
     }
@@ -3434,7 +3459,7 @@
         if (!item || item.kind !== 'video') return;
         if (_clipPreviewVideoEl) {
           stopClipAudioPreview();
-          $('btnPreviewClipAudio').textContent = '🔊 증폭 음량 미리듣기';
+          setBtnLabel($('btnPreviewClipAudio'), '증폭 음량 미리듣기', 'volume-2');
           return;
         }
         try {
@@ -3457,10 +3482,10 @@
             vid.volume = Math.min(1, vol);
           }
           _clipPreviewVideoEl = vid;
-          $('btnPreviewClipAudio').textContent = '⏹ 미리듣기 중지';
+          setBtnLabel($('btnPreviewClipAudio'), '미리듣기 중지', 'square');
           vid.onended = () => {
             stopClipAudioPreview();
-            if ($('btnPreviewClipAudio')) $('btnPreviewClipAudio').textContent = '🔊 증폭 음량 미리듣기';
+            if ($('btnPreviewClipAudio')) setBtnLabel($('btnPreviewClipAudio'), '증폭 음량 미리듣기', 'volume-2');
           };
           vid.play().catch((err) => {
             stopClipAudioPreview();
@@ -3469,7 +3494,7 @@
           setTimeout(() => {
             if (_clipPreviewVideoEl === vid) {
               stopClipAudioPreview();
-              if ($('btnPreviewClipAudio')) $('btnPreviewClipAudio').textContent = '🔊 증폭 음량 미리듣기';
+              if ($('btnPreviewClipAudio')) setBtnLabel($('btnPreviewClipAudio'), '증폭 음량 미리듣기', 'volume-2');
             }
           }, 6000);
         } catch (err) {
@@ -3513,9 +3538,9 @@
           return;
         }
         const btn = $('btnRunStyleTransfer');
-        const origTxt = btn.textContent;
+        const origTxt = btn.querySelector('.btn-label')?.textContent || '이 사진 AI 스타일 변환';
         btn.disabled = true;
-        btn.textContent = '🎨 변환 중...';
+        setBtnLabel(btn, '변환 중...');
         try {
           const isOpenai = state.nbAuthMode === 'openai';
           const model = isOpenai ? (state.selectedOpenaiModel || 'gpt-image-2.5-sunburst') : (state.selectedGeminiModel || 'gemini-nano-banana-3');
@@ -3538,12 +3563,12 @@
           item.src = res.publicSrc;
           renderSceneCanvas();
           renderSceneInspector();
-          toast('🎨 AI 스타일 변환 완료! "원본 복구" 버튼으로 언제든 되돌릴 수 있어요.');
+          toast('AI 스타일 변환 완료! "원본 복구" 버튼으로 언제든 되돌릴 수 있어요.');
         } catch (err) {
           toast(`AI 스타일 변환 실패: ${err.message}`, 'err');
         } finally {
           btn.disabled = false;
-          btn.textContent = origTxt;
+          setBtnLabel(btn, origTxt);
         }
       });
     }
@@ -3812,10 +3837,7 @@
       renderSceneCanvas();
       renderSceneInspector();
       if (res.validationOutput || state.lastTimelineFriendlySummary) {
-        banner.hidden = false;
-        banner.className = `validation-banner ${res.valid ? 'ok' : 'err'}`;
-        banner.textContent = formatFriendlyValidationText(res, res.timeline);
-        banner.title = res.validationOutput || '';
+        setValidationBannerContent(banner, res.valid, formatFriendlyValidationText(res, res.timeline), res.validationOutput || '');
       }
     } catch (e) {
       console.error('loadTimeline err', e);
@@ -3835,10 +3857,7 @@
       });
       state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, state.timeline);
       const banner = $('validationBanner');
-      banner.hidden = false;
-      banner.className = `validation-banner ${res.valid ? 'ok' : 'err'}`;
-      banner.textContent = formatFriendlyValidationText(res, state.timeline);
-      banner.title = res.validationOutput || '';
+      setValidationBannerContent(banner, res.valid, formatFriendlyValidationText(res, state.timeline), res.validationOutput || '');
       toast(res.valid ? '장면 구성이 저장되고 이상 없이 확인되었습니다!' : '확인할 항목이 있습니다. 안내 문구를 확인해 주세요.', res.valid ? 'ok' : 'err');
       loadStatus();
     } catch (e) {
@@ -3851,11 +3870,11 @@
     const btn = $('btnFastVerify');
     if (!bar || !btn) return;
     btn.disabled = true;
-    const origText = btn.textContent;
-    btn.textContent = '점검 중...';
+    const origText = btn.querySelector('.btn-label')?.textContent || '고속 Rust 검증';
+    setBtnLabel(btn, '점검 중...');
     bar.hidden = false;
     bar.className = 'fast-verify-bar';
-    bar.innerHTML = '<div class="fast-verify-head">⚡ 영상 제작에 문제가 없는지 화면 3곳을 미리 점검하고 있어요...</div>';
+    bar.innerHTML = `<div class="fast-verify-head"><span class="fast-verify-title">${icon('shield-check', 'ic-sm')}<span>영상 제작에 문제가 없는지 화면 3곳을 미리 점검하고 있어요...</span></span></div>`;
     try {
       const res = await apiJson('/api/verify', {
         method: 'POST',
@@ -3880,7 +3899,7 @@
       bar.className = `fast-verify-bar ${res.ok ? 'ok' : 'err'}`;
       bar.innerHTML = `
         <div class="fast-verify-head">
-          <strong>${res.ok ? '✅ 영상 구성과 화면이 모두 정상이에요' : '⚠️ 일부 장면을 다시 확인해 주세요'} (${totalSecTxt}초 소요)</strong>
+          <strong class="fast-verify-title">${icon(res.ok ? 'check' : 'triangle-alert', `ic-sm ${res.ok ? 'ic-ok' : 'ic-warn'}`)}<span>${res.ok ? '영상 구성과 화면이 모두 정상이에요' : '일부 장면을 다시 확인해 주세요'} (${totalSecTxt}초 소요)</span></strong>
           <button type="button" class="btn btn-ghost btn-xs" id="btnCloseFastVerify">닫기</button>
         </div>
         <div class="fast-verify-meta">
@@ -3899,11 +3918,11 @@
       toast(res.ok ? `화면 3장 사전 점검 완료 (${totalSecTxt}초)` : '일부 점검 항목을 확인해 주세요.', res.ok ? 'ok' : 'err');
     } catch (e) {
       bar.className = 'fast-verify-bar err';
-      bar.innerHTML = `<div class="fast-verify-head"><strong>❌ 사전 점검 실패: ${escapeHtml(formatFriendlyErrorLine(e.message) || e.message)}</strong></div>`;
+      bar.innerHTML = `<div class="fast-verify-head"><strong class="fast-verify-title">${icon('circle-x', 'ic-sm ic-danger')}<span>사전 점검 실패: ${escapeHtml(formatFriendlyErrorLine(e.message) || e.message)}</span></strong></div>`;
       toast(`점검 실패: ${e.message}`, 'err');
     } finally {
       btn.disabled = false;
-      btn.textContent = origText;
+      setBtnLabel(btn, origText);
     }
   }
 
@@ -3955,7 +3974,7 @@
     if ($('btnToggleStageZoom')) {
       $('btnToggleStageZoom').addEventListener('click', () => {
         state.stageZoomTall = !state.stageZoomTall;
-        $('btnToggleStageZoom').textContent = state.stageZoomTall ? '🔍 화면에 딱 맞추기' : '🔍 세로 크게 보기';
+        setBtnLabel($('btnToggleStageZoom'), state.stageZoomTall ? '화면에 딱 맞추기' : '세로 크게 보기', state.stageZoomTall ? 'minimize-2' : 'maximize-2');
         updateCanvasScale();
       });
     }
@@ -4089,9 +4108,9 @@
           return;
         }
         const btn = $('btnRunBboxGenerate');
-        const origTxt = btn.textContent;
+        const origTxt = btn.querySelector('.btn-label')?.textContent || '이 영역에 생성 & 배치';
         btn.disabled = true;
-        btn.textContent = '✨ 이미지 생성 중...';
+        setBtnLabel(btn, '이미지 생성 중...');
         try {
           const model = $('aiBboxModel')?.value || state.selectedGeminiModel || 'gemini-nano-banana-3';
           const isOpenai = model.startsWith('gpt-') || state.nbAuthMode === 'openai';
@@ -4127,12 +4146,12 @@
           setCanvasTool('move');
           renderSceneCanvas();
           renderSceneInspector();
-          toast('✨ AI 이미지가 선택한 영역에 바로 배치되었습니다!');
+          toast('AI 이미지가 선택한 영역에 바로 배치되었습니다!');
         } catch (e) {
           toast(`AI 영역 이미지 생성 실패: ${e.message}`, 'err');
         } finally {
           btn.disabled = false;
-          btn.textContent = origTxt;
+          setBtnLabel(btn, origTxt);
         }
       });
     }
@@ -4506,7 +4525,7 @@
       }
       const btn = $('btnNbGenerate');
       btn.disabled = true;
-      btn.textContent = '생성 중...';
+      setBtnLabel(btn, '생성 중...');
       try {
         const res = await apiJson('/api/nanobanana/generate', {
           method: 'POST',
@@ -4528,7 +4547,7 @@
         toast(`이미지 생성 실패: ${e.message}`, 'err');
       } finally {
         btn.disabled = false;
-        btn.textContent = '이미지 생성';
+        setBtnLabel(btn, '이미지 생성');
       }
     });
   }
@@ -4803,17 +4822,17 @@
     const customSpec = (state.customTemplates || []).find((ct) => ct.slug === customKey || ct.id === effectiveId);
 
     if (isAuto) {
-      nameEl.textContent = spec ? `✨ AI 자동 추천 → ${spec.name_ko}` : '✨ AI 자동 추천 모드';
+      nameEl.textContent = spec ? `AI 자동 추천 · ${spec.name_ko}` : 'AI 자동 추천 모드';
       metaEl.textContent = `비율 ${state.aspectRatio} · 미디어/음악 분석 후 자동 매칭`;
     } else if (customSpec) {
       const cCount = (customSpec.customComponents || customSpec.components || []).length;
-      nameEl.textContent = `✨ [AI 커스텀] ${customSpec.nameKo || customSpec.slug}`;
+      nameEl.textContent = `[AI 커스텀] ${customSpec.nameKo || customSpec.slug}`;
       metaEl.textContent = `TSX ${cCount}종 · 비율 ${state.aspectRatio}`;
     } else if (spec) {
-      nameEl.textContent = `🎨 ${spec.name_ko}`;
+      nameEl.textContent = spec.name_ko;
       metaEl.textContent = `${spec.subtitle_ko} · 비율 ${state.aspectRatio}`;
     } else {
-      nameEl.textContent = `🎨 ${state.templateId}`;
+      nameEl.textContent = state.templateId;
       metaEl.textContent = `비율 ${state.aspectRatio}`;
     }
 
@@ -4845,7 +4864,7 @@
         <div class="tpl-preview-scrim"></div>
         ${
           imgUrl
-            ? `<button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(zoomTitle)}" data-zoom-url="${escapeHtml(imgUrl)}">🔍 크게</button>`
+            ? `<button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(zoomTitle)}" data-zoom-url="${escapeHtml(imgUrl)}" title="크게 보기" aria-label="템플릿 미리보기 확대">${icon('maximize-2', 'ic-sm')}<span class="btn-label">크게</span></button>`
             : ''
         }
         <div class="tpl-preview-caption">${escapeHtml(t.subtitle_ko || t.name_en)}</div>
@@ -4893,7 +4912,7 @@
               <div class="tpl-preview-box" style="background:#161b26;">
                 <img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(ct.nameKo || ct.slug)}" class="tpl-preview-img" loading="lazy" />
                 <div class="tpl-preview-scrim"></div>
-                <button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(ct.nameKo || ct.slug)}" data-zoom-url="${escapeHtml(previewSrc)}">🔍 크게</button>
+                <button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(ct.nameKo || ct.slug)}" data-zoom-url="${escapeHtml(previewSrc)}" title="크게 보기" aria-label="템플릿 미리보기 확대">${icon('maximize-2', 'ic-sm')}<span class="btn-label">크게</span></button>
                 <div class="tpl-preview-caption">${escapeHtml(ct.slug)}</div>
               </div>
               <span class="tpl-custom-badge">AI 커스텀 · TSX ${compCount}종</span>
@@ -4965,7 +4984,7 @@
     if (autoBtn) {
       const isAuto = !state.templateId || state.templateId === 'auto';
       autoBtn.classList.toggle('active-mode', isAuto);
-      autoBtn.textContent = isAuto ? '✅ AI 자동 선택 켜짐' : '✨ AI 자동 선택 모드';
+      setBtnLabel(autoBtn, isAuto ? 'AI 자동 선택 켜짐' : 'AI 자동 선택 모드');
     }
 
     if (analysis && ctxEl && sigEl) {
@@ -4987,7 +5006,7 @@
                 ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(rec.name_ko)}" class="tpl-rec-thumb" loading="lazy" />` : ''}
                 <div style="flex:1;min-width:0;">
                   <div class="tpl-rec-head">
-                    <span>${i === 0 ? '🏆 ' : `#${i + 1} `}${escapeHtml(rec.name_ko)}</span>
+                    <span>${i === 0 ? '<span class="rec-badge">추천</span> ' : `#${i + 1} `}${escapeHtml(rec.name_ko)}</span>
                     <span class="tpl-score-pill">매칭 ${rec.score}점</span>
                   </div>
                   <div class="tpl-rec-reason">${escapeHtml(reason)}</div>

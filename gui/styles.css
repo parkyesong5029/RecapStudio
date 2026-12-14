@@ -332,12 +332,53 @@ textarea {
   flex-shrink: 0;
 }
 
+/* Lucide 단일 SVG 아이콘 스타일 */
+.ic {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.ic-sm {
+  width: 14px;
+  height: 14px;
+}
+
+.ic-lg {
+  width: 32px;
+  height: 32px;
+}
+
+.ic-ok {
+  color: var(--accent-green);
+}
+
+.ic-warn {
+  color: var(--accent-amber);
+}
+
+.ic-danger {
+  color: var(--accent-red);
+}
+
+.btn-label {
+  display: inline-block;
+  line-height: 1.2;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   padding: 7px 12px;
@@ -3705,9 +3746,66 @@ textarea {
   border-radius: var(--radius-sm);
   background: var(--bg-input);
   border: 1px solid var(--border);
-  font-size: 11px;
   margin-top: 4px;
 }
+
+/* Phase 1: 아이콘·레이블 수평 정렬 및 상태 아이콘 유틸리티 */
+.validation-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.job-visual-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.job-mini-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tech-log-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.canvas-tool-btn,
+.tpl-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.insp-icon-title,
+.fast-verify-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bgm-mini-btn,
+.ai-ov-del,
+.custom-font-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rec-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft, rgba(229, 154, 60, 0.14));
+  color: var(--accent-amber);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 
 
 

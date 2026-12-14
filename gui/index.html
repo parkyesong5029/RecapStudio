@@ -9,6 +9,40 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <!-- 단일 Lucide SVG 아이콘 스프라이트 (오프라인 내장) -->
+  <svg class="svg-sprite" aria-hidden="true" hidden>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-maximize-2" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></symbol>
+    <symbol id="i-minimize-2" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/></symbol>
+    <symbol id="i-mouse-pointer-2" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></symbol>
+    <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+    <symbol id="i-captions" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+    <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+    <symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-more-horizontal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  </svg>
   <div class="app-shell">
     <!-- Top Command Bar -->
     <header class="topbar">
@@ -32,7 +66,7 @@
         >
           <span class="project-dot"></span>
           <span class="project-name-text" id="activeProjectName">기본 회고 프로젝트</span>
-          <span class="project-caret">▾</span>
+          <span class="project-caret"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-down"></use></svg></span>
         </button>
       </div>
 
@@ -188,7 +222,7 @@
                 <div class="brief-tpl-left">
                   <div class="brief-tpl-swatch" id="briefTplSwatch" style="background:#D9822B;"></div>
                   <div style="min-width:0;">
-                    <div class="brief-tpl-name" id="briefTplName">✨ AI 자동 추천 모드</div>
+                    <div class="brief-tpl-name" id="briefTplName">AI 자동 추천 모드</div>
                     <div class="brief-tpl-meta" id="briefTplMeta">사진·음악 분석 후 최적 템플릿 선택</div>
                   </div>
                 </div>
@@ -249,7 +283,7 @@
                 <input type="text" id="ytUrlInput" placeholder="유튜브 링크 붙여넣기 (https://youtu.be/...)" />
                 <button type="button" class="btn btn-secondary btn-xs" id="btnYtDownloadUrl">가져오기</button>
               </div>
-              <button type="button" class="btn btn-ghost btn-xs btn-block" id="btnOpenYtModal">🔍 유튜브에서 검색해서 영상 클릭으로 선택</button>
+              <button type="button" class="btn btn-ghost btn-xs btn-block" id="btnOpenYtModal"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-search"></use></svg><span class="btn-label">유튜브에서 검색해서 영상 클릭으로 선택</span></button>
               <div class="yt-install-banner" id="ytdlpInstallBanner" hidden>
                 <span>유튜브 추출 도구(yt-dlp)가 아직 설치되지 않았습니다.</span>
                 <button type="button" class="btn btn-primary btn-xs" id="btnInstallYtdlp">1초 자동 설치</button>
@@ -308,8 +342,8 @@
                   <div class="muted-note" id="tplSignalsMeta">사진·영상을 올리면 색감, 세로/가로 비율, BGM 템포를 분석해 가장 어울리는 스타일을 추천합니다.</div>
                 </div>
                 <div class="tpl-ai-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" id="btnReanalyzeTemplates">🔍 다시 분석</button>
-                  <button type="button" class="btn btn-primary btn-xs" id="btnUseAutoTemplate">✨ AI 자동 선택 모드</button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnReanalyzeTemplates"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-refresh-cw"></use></svg><span class="btn-label">다시 분석</span></button>
+                  <button type="button" class="btn btn-primary btn-xs" id="btnUseAutoTemplate"><span class="btn-label">AI 자동 선택 모드</span></button>
                 </div>
               </div>
               <div class="tpl-top-recs" id="tplTopRecommendations"></div>
@@ -323,7 +357,7 @@
                   <strong>AI 자율 커스텀 템플릿 만들기</strong>
                   <span class="muted-note" style="margin:0;">원하는 분위기를 적으면 AI가 전용 Remotion TSX 씬·색상 팔레트·아트워크를 직접 코딩하고 Rust 검증기(스틸 3장)로 검증해 저장합니다.</span>
                 </div>
-                <button type="button" class="btn btn-ghost btn-xs" id="btnSaveCurAsCustomTpl" title="현재 편집 중인 장면 구성을 내 커스텀 템플릿으로 보관">💾 현재 구성 템플릿 보관</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnSaveCurAsCustomTpl" title="현재 편집 중인 장면 구성을 내 커스텀 템플릿으로 보관"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-save"></use></svg><span class="btn-label">현재 구성 템플릿 보관</span></button>
               </div>
               <div class="level3-inputs">
                 <input type="text" id="customTplName" class="level3-name-input" placeholder="템플릿 이름 (예: 노을 바다 필름, 네온 청춘 브이로그)" />
@@ -335,14 +369,14 @@
                   <label class="toggle-inline"><input type="checkbox" id="chkCustomGenArt" checked /><span>맞춤 일러스트·스티커 자동 생성</span></label>
                   <label class="toggle-inline"><input type="checkbox" id="chkCustomAutoSave" checked /><span>완성 후 보관함에 자동 저장</span></label>
                 </div>
-                <button type="button" class="btn btn-primary btn-sm" id="btnCreateCustomTemplate">✨ AI 맞춤 템플릿 창작 시작</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnCreateCustomTemplate"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-plus"></use></svg><span class="btn-label">AI 맞춤 템플릿 창작 시작</span></button>
               </div>
             </div>
 
             <div class="tpl-toolbar-row">
               <div class="tpl-filter-bar" id="tplFilterBar">
                 <button type="button" class="chip-btn active" data-tpl-cat="all">전체 (12)</button>
-                <button type="button" class="chip-btn" data-tpl-cat="custom">✨ 내 커스텀 (<span id="customTplCountBadge">0</span>)</button>
+                <button type="button" class="chip-btn" data-tpl-cat="custom">내 커스텀 (<span id="customTplCountBadge">0</span>)</button>
                 <button type="button" class="chip-btn" data-tpl-cat="travel">여행·브이로그</button>
                 <button type="button" class="chip-btn" data-tpl-cat="cinema">시네마·필름</button>
                 <button type="button" class="chip-btn" data-tpl-cat="reels">릴스·쇼츠</button>
@@ -437,16 +471,16 @@
                 <button type="button" class="aspect-mini-btn" data-sb-aspect="4:5">4:5</button>
                 <button type="button" class="aspect-mini-btn" data-sb-aspect="1:1">1:1</button>
               </div>
-              <button type="button" class="btn btn-ghost btn-xs" id="btnPrevScene" title="이전 장면">◀</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnPrevScene" title="이전 장면" aria-label="이전 장면"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
               <div class="scene-jump-wrap">
                 <span>장면</span>
                 <input type="number" id="sceneJumpInput" min="1" value="1" class="scene-jump-input" aria-label="장면 번호 입력" />
                 <span id="sceneTotalSpan">/ 0</span>
               </div>
-              <button type="button" class="btn btn-ghost btn-xs" id="btnNextScene" title="다음 장면">▶</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnNextScene" title="다음 장면" aria-label="다음 장면"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
               <span class="sb-total-dur" id="sbStatsText">0.0초</span>
               <button type="button" class="btn btn-ghost btn-xs" id="btnFitDuration" title="기본 정보에 적은 목표 영상 길이에 맞춰 모든 장면 시간 자동 비례 조정">목표 길이 맞춤</button>
-              <button type="button" class="btn btn-secondary btn-xs" id="btnFastVerify" title="Rust 린트 + 타입체크 + 캐시 번들 + 스틸 3장 병렬 고속 검증">⚡ 고속 Rust 검증</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnFastVerify" title="Rust 린트 + 타입체크 + 캐시 번들 + 스틸 3장 병렬 고속 검증"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-shield-check"></use></svg><span class="btn-label">고속 Rust 검증</span></button>
               <button type="button" class="btn btn-primary btn-xs" id="btnSaveTimeline">저장 & 검증</button>
             </div>
           </div>
@@ -461,12 +495,12 @@
             <div class="visual-stage-col" id="visualStageCol">
               <div class="canvas-mode-bar" id="canvasModeBar">
                 <div class="canvas-tool-group">
-                  <button type="button" class="canvas-tool-btn active" id="btnToolMove" title="사진·자막·스티커를 직접 마우스로 이동 및 크기 조절">✋ 이동 · 편집</button>
-                  <button type="button" class="canvas-tool-btn" id="btnToolAiBbox" title="화면 위 원하는 위치에 마우스로 사각형 영역을 그려 나노 바나나 이미지를 바로 생성합니다">✨ AI 영역 생성</button>
+                  <button type="button" class="canvas-tool-btn active" id="btnToolMove" title="사진·자막·스티커를 직접 마우스로 이동 및 크기 조절"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-mouse-pointer-2"></use></svg><span class="btn-label">이동 · 편집</span></button>
+                  <button type="button" class="canvas-tool-btn" id="btnToolAiBbox" title="화면 위 원하는 위치에 마우스로 사각형 영역을 그려 나노 바나나 이미지를 바로 생성합니다"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">AI 영역 생성</span></button>
                 </div>
                 <div class="canvas-view-meta">
                   <span class="canvas-aspect-badge" id="canvasAspectBadge">16:9 가로</span>
-                  <button type="button" class="btn btn-ghost btn-xs" id="btnToggleStageZoom" title="세로(9:16)·정사각 화면을 세로로 길게 펼쳐서 정밀 편집합니다" hidden>🔍 세로 크게 보기</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnToggleStageZoom" title="세로(9:16)·정사각 화면을 세로로 길게 펼쳐서 정밀 편집합니다" hidden><svg class="ic ic-sm" aria-hidden="true"><use href="#i-maximize-2"></use></svg><span class="btn-label">세로 크게 보기</span></button>
                 </div>
               </div>
 
@@ -485,7 +519,7 @@
                 <!-- Floating AI Bounding Box Image Generator Popover -->
                 <div class="ai-bbox-popover" id="aiBboxPopover" hidden>
                   <div class="inline-edit-head">
-                    <span>✨ 선택한 영역에 AI 이미지 생성</span>
+                    <span>선택한 영역에 AI 이미지 생성</span>
                     <span class="bbox-dims-badge" id="aiBboxDimsLabel">320 × 320</span>
                     <button type="button" class="btn btn-ghost btn-xs" id="btnCancelBbox">닫기</button>
                   </div>
@@ -502,7 +536,7 @@
                     </label>
                   </div>
                   <div class="ai-bbox-actions">
-                    <button type="button" class="btn btn-primary btn-xs flex-1" id="btnRunBboxGenerate">✨ 이 영역에 생성 & 배치</button>
+                    <button type="button" class="btn btn-primary btn-xs flex-1" id="btnRunBboxGenerate"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">이 영역에 생성 & 배치</span></button>
                   </div>
                 </div>
 
@@ -523,7 +557,7 @@
               </div>
 
               <div class="canvas-quickbar">
-                <span class="canvas-tip" id="canvasTipText">화면의 사진·제목·자막·스티커를 드래그해 이동하거나, '✨ AI 영역 생성'을 켜고 박스를 그려 이미지를 생성하세요.</span>
+                <span class="canvas-tip" id="canvasTipText">화면의 사진·제목·자막·스티커를 드래그해 이동하거나, 'AI 영역 생성'을 켜고 박스를 그려 이미지를 생성하세요.</span>
                 <div class="canvas-quick-btns">
                   <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditTitle">제목 편집</button>
                   <button type="button" class="btn btn-ghost btn-xs" id="btnQuickEditCaption">자막 편집</button>
@@ -657,7 +691,7 @@
                   <input type="checkbox" id="chkNbTransparent" />
                   <span>투명 배경 PNG로 바로 생성 (배경 제거 불필요)</span>
                 </label>
-                <button class="btn btn-primary" id="btnNbGenerate">이미지 생성</button>
+                <button class="btn btn-primary" id="btnNbGenerate"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">이미지 생성</span></button>
               </div>
             </div>
 
@@ -732,7 +766,7 @@
         <!-- Collapsed Technical Log Drawer (Hidden by default for general users) -->
         <details class="tech-log-drawer" id="techLogDetails">
           <summary class="tech-log-summary">
-            <span class="tech-log-title">📋 세부 실행 기록 보기</span>
+            <span class="tech-log-title"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-terminal"></use></svg><span>세부 실행 기록 보기</span></span>
             <span class="tech-log-summary-right">
               <span class="tech-log-count" id="logCountBadge">1줄</span>
               <button type="button" class="btn btn-ghost btn-xs" id="btnClearLogs">지우기</button>
@@ -763,9 +797,9 @@
           </div>
 
           <div class="quick-prompts">
-            <button type="button" class="chip-btn chip-accent" data-quick="full">✨ 처음부터 끝까지 자동 제작</button>
-            <button type="button" class="chip-btn" data-quick="direct">🪄 장면 구성 새로 짜기</button>
-            <button type="button" class="chip-btn" data-quick="captions">💬 자막·문구 다듬기</button>
+            <button type="button" class="chip-btn chip-accent" data-quick="full"><span class="btn-label">처음부터 끝까지 자동 제작</span></button>
+            <button type="button" class="chip-btn" data-quick="direct"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-layout-grid"></use></svg><span class="btn-label">장면 구성 새로 짜기</span></button>
+            <button type="button" class="chip-btn" data-quick="captions"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-captions"></use></svg><span class="btn-label">자막·문구 다듬기</span></button>
           </div>
 
           <textarea
