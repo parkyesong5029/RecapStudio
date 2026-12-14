@@ -364,11 +364,11 @@
     const orientLabel = ar === '9:16' || ar === '4:5' ? '세로형' : ar === '1:1' ? '정사각형' : '가로형';
     if (res && res.valid === false) {
       const raw = String(res.validationOutput || res.error || '').trim();
-      const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || '일부 장면의 사진·시간 설정을 확인해 주세요.';
-      return `장면 구성을 점검해 주세요 (${scenes.length}개 장면) · ${firstLine.replace(/^\[ERROR\]\s*/i, '')}`;
+      const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || '일부 장면의 사진과 시간 설정을 확인해요.';
+      return `장면 구성을 확인해요 (${scenes.length}개 장면) · ${firstLine.replace(/^\[ERROR\]\s*/i, '')}`;
     }
     const frames = Math.round(totalSec * fps);
-    return `영상 구성 준비 완료 · 총 ${scenes.length}개 장면 · ${formatDurationKo(totalSec)} (${ar} ${orientLabel}${frames ? ` · ${frames}프레임` : ''})`;
+    return `문제 없음 · ${scenes.length}개 장면 · ${formatDurationKo(totalSec)} (${ar} ${orientLabel})`;
   }
 
   function setValidationBannerContent(banner, isValid, text, rawTitle = '') {
@@ -382,11 +382,11 @@
   function formatFriendlyErrorLine(raw) {
     const t = String(raw || '').trim();
     if (!t) return '';
-    if (t.includes('FFmpeg') || t.includes('ffmpeg')) return '영상 변환 도구(FFmpeg)가 설치되지 않았거나 찾을 수 없습니다. 설정 탭에서 자동 설치를 눌러보세요.';
-    if (t.includes('Chrome') || t.includes('browser') || t.includes('chromium')) return '영상 화면을 그리는 브라우저를 실행하지 못했습니다. 인터넷/필수 프로그램 설치 상태를 확인해 주세요.';
-    if (t.includes('timeline.json') || t.includes('not found')) return '아직 영상 장면 구성이 만들어지지 않았습니다. 먼저 AI 구성 버튼을 실행해 장면을 만들어 주세요.';
-    if (t.includes('401') || t.includes('로그인') || t.includes('credentials')) return '로그인 인증이나 API 키 확인이 필요합니다. 설정 탭에서 계정/API 키를 확인해 주세요.';
-    if (t.includes('ENOENT') || t.includes('No such file')) return '사용하려는 사진·음악 파일 중 일부를 찾을 수 없습니다. 미디어 목록을 새로고침해 주세요.';
+    if (t.includes('FFmpeg') || t.includes('ffmpeg')) return '영상 변환 도구를 찾을 수 없어요. 설정에서 자동 설치를 진행해요.';
+    if (t.includes('Chrome') || t.includes('browser') || t.includes('chromium')) return '화면 렌더링 브라우저를 실행하지 못했어요. 필수 도구 설치 상태를 확인해요.';
+    if (t.includes('timeline.json') || t.includes('not found')) return '아직 장면 구성이 없어요. 먼저 요청 보내기로 장면을 만들어요.';
+    if (t.includes('401') || t.includes('로그인') || t.includes('credentials')) return '계정 로그인이나 API 키를 확인해요.';
+    if (t.includes('ENOENT') || t.includes('No such file')) return '일부 사진·음악 파일을 찾을 수 없어요. 목록을 새로고침해요.';
     return `일시적인 오류가 발생했어요: ${t.slice(0, 160)}`;
   }
 
@@ -428,22 +428,22 @@
     } else if (isErr) {
       head.innerHTML = `${icon('triangle-alert', 'ic-sm ic-warn')}<span>${escapeHtml(job.label || '작업 중 문제가 발생했어요')}</span>`;
     } else if (isStopped) {
-      head.innerHTML = `${icon('square', 'ic-sm')}<span>작업이 중지되었습니다</span>`;
+      head.innerHTML = `${icon('square', 'ic-sm')}<span>작업을 멈췄어요</span>`;
     } else {
-      head.textContent = '영상 만들 준비가 되었어요';
+      head.textContent = '준비 완료';
     }
 
     if (sub) {
       if (isRunning) {
-        sub.textContent = job.subDetail || '잠시만 기다려 주세요. 진행 상황을 자동으로 업데이트하고 있습니다...';
+        sub.textContent = job.subDetail || '작업을 진행하고 있어요...';
       } else if (isDone) {
-        sub.textContent = job.subDetail || '완료되었습니다! 가운데 미리보기나 장면 편집 탭에서 바로 확인해 보세요.';
+        sub.textContent = job.subDetail || '미리보기와 장면 편집에서 결과를 확인해요.';
       } else if (isErr) {
-        sub.textContent = job.subDetail || '문제가 발생해 작업이 멈췄습니다. 아래 안내를 확인해 주세요.';
+        sub.textContent = job.subDetail || '문제가 생겨 멈췄어요. 안내 내용을 확인해요.';
       } else if (isStopped) {
-        sub.textContent = '사용자의 요청으로 작업이 중지되었습니다.';
+        sub.textContent = '작업을 멈췄어요.';
       } else {
-        sub.textContent = '왼쪽에서 사진·음악·요청사항을 확인하고 오른쪽 버튼을 누르면 자동으로 영상이 완성됩니다.';
+        sub.textContent = '';
       }
     }
 
@@ -536,13 +536,26 @@
     return `${m}:${String(s).padStart(2, '0')}`;
   }
 
-  function toast(msg, kind = 'ok') {
+  function toast(msg, kind = 'ok', action = null) {
     const container = $('toastContainer');
     const el = document.createElement('div');
     el.className = `toast ${kind}`;
-    el.textContent = msg;
+    const span = document.createElement('span');
+    span.textContent = msg;
+    el.appendChild(span);
+    if (action && action.label && typeof action.onClick === 'function') {
+      const actBtn = document.createElement('button');
+      actBtn.type = 'button';
+      actBtn.className = 'toast-action-btn';
+      actBtn.textContent = action.label;
+      actBtn.addEventListener('click', () => {
+        action.onClick();
+        el.remove();
+      });
+      el.appendChild(actBtn);
+    }
     container.appendChild(el);
-    setTimeout(() => el.remove(), 3500);
+    setTimeout(() => el.remove(), action ? 5500 : 3500);
   }
 
   async function apiJson(url, opts = {}) {
@@ -704,10 +717,9 @@
       }
 
       const hwParts = [];
-      hwParts.push(s.gpuName || 'CPU 모드');
+      hwParts.push(s.gpuName || 'CPU');
       if (s.hasFfmpeg) hwParts.push('FFmpeg');
       if (s.hasYtdlp) hwParts.push('yt-dlp');
-      if (s.hasNode) hwParts.push('Remotion');
       $('hwBadge').textContent = hwParts.join(' · ');
     } catch (e) {
       console.error('status err', e);
@@ -720,7 +732,7 @@
       const projects = res.projects || [];
       const host = $('projectList');
       if (!projects.length) {
-        host.innerHTML = '<div class="muted-note">저장된 프로젝트가 없습니다.</div>';
+        host.innerHTML = '<div class="muted-note">저장된 프로젝트가 없어요.</div>';
         return;
       }
       host.innerHTML = projects
@@ -756,7 +768,7 @@
               body: JSON.stringify({ id: b.dataset.id }),
             });
             $('projectModal').hidden = true;
-            toast('프로젝트를 전환했습니다.');
+            toast('프로젝트를 전환했어요');
             await refreshWorkspace();
             await loadBrief();
           } catch (e) {
@@ -767,7 +779,7 @@
 
       host.querySelectorAll('.proj-rename').forEach((b) => {
         b.addEventListener('click', async () => {
-          const nextName = window.prompt('새 프로젝트 이름을 입력하세요:', b.dataset.name || '');
+          const nextName = window.prompt('새 프로젝트 이름을 적어요:', b.dataset.name || '');
           if (!nextName || !nextName.trim()) return;
           try {
             await apiJson('/api/projects/rename', {
@@ -788,7 +800,7 @@
           if (!window.confirm(`"${b.dataset.name}" 프로젝트와 포함된 미디어를 모두 삭제할까요?`)) return;
           try {
             await apiJson(`/api/projects/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
-            toast('프로젝트를 삭제했습니다.');
+            toast('프로젝트를 삭제했어요');
             await loadProjectsModal();
             await refreshWorkspace();
             await loadBrief();
@@ -817,7 +829,7 @@
     $('btnCreateProject').addEventListener('click', async () => {
       const name = $('newProjName').value.trim();
       if (!name) {
-        toast('새 프로젝트 이름을 입력하세요.', 'err');
+        toast('새 프로젝트 이름을 적어요', 'err');
         return;
       }
       const durVal = $('newProjDur').value;
@@ -835,7 +847,7 @@
         });
         $('newProjName').value = '';
         $('projectModal').hidden = true;
-        toast(`새 프로젝트 "${name}" 가 생성되었습니다.`);
+        toast(`새 프로젝트 "${name}"을 만들었어요`);
         await refreshWorkspace();
         await loadBrief();
       } catch (e) {
@@ -893,7 +905,7 @@
     $('customAgentWrap').hidden = state.selectedAgentId !== 'custom';
     const cur = state.agents.find((a) => a.id === state.selectedAgentId);
     if (cur) {
-      const stTxt = cur.id === 'custom' ? '커스텀 CLI' : cur.installed ? `연결 가능 · ${cur.command}` : `미설치 (${cur.command})`;
+      const stTxt = cur.id === 'custom' ? '사용자 지정' : cur.installed ? '연결됨' : '미설치';
       $('wbAgentSummary').textContent = `${cur.name} (${stTxt})`;
     }
   }
@@ -974,7 +986,7 @@
         }),
       });
       if (!silent) {
-        toast('기본 정보가 저장되었습니다.');
+        toast('기본 정보를 저장했어요');
         loadStatus();
       }
       return true;
@@ -1082,7 +1094,7 @@
       const list = $('mediaList');
       if (!state.mediaFiles.length) {
         list.innerHTML =
-          '<div class="muted-note" style="grid-column: 1 / -1; padding: 12px 4px;">올려진 사진·영상이 없습니다. 파일을 끌어다 놓거나 상단 "데모 체험"을 눌러보세요.</div>';
+          '<div class="muted-note" style="grid-column: 1 / -1; padding: 12px 4px;">사진·영상이 없어요. 파일을 끌어다 놓거나 데모 체험을 열어봐요.</div>';
         updateMediaBulkBarUI();
         return;
       }
@@ -1132,7 +1144,7 @@
       list.querySelectorAll('.btn-del').forEach((btn) => {
         btn.addEventListener('click', async () => {
           await apiJson(`/api/media/${encodeURIComponent(btn.dataset.name)}`, { method: 'DELETE' });
-          toast('파일을 삭제했습니다.');
+          toast('파일을 삭제했어요');
           await loadMedia();
           loadStatus();
         });
@@ -1165,7 +1177,7 @@
           body: JSON.stringify({ names, deleteAll: false }),
         });
         state.selectedMediaNames.clear();
-        toast(`${names.length}개 파일 삭제 완료`);
+        toast(`${names.length}개 파일을 삭제했어요`);
         await loadMedia();
         await loadPublicMedia();
         loadStatus();
@@ -1184,7 +1196,7 @@
           body: JSON.stringify({ deleteAll: true }),
         });
         state.selectedMediaNames.clear();
-        toast('사진·영상 목록을 모두 비웠습니다.');
+        toast('사진·영상 목록을 비웠어요');
         await loadMedia();
         await loadPublicMedia();
         loadStatus();
@@ -1212,7 +1224,7 @@
   function renderBgmList() {
     const host = $('bgmList');
     if (!state.bgmFiles.length) {
-      host.innerHTML = '<div class="muted-note">등록된 음악이 없습니다. 파일을 올리거나 유튜브에서 가져오세요.</div>';
+      host.innerHTML = '<div class="muted-note">등록된 음악이 없어요. 파일을 올리거나 유튜브에서 가져와요.</div>';
       $('bgmPlayerBox').hidden = true;
       return;
     }
@@ -1308,7 +1320,7 @@
     host.querySelectorAll('.bgm-del').forEach((b) => {
       b.addEventListener('click', async () => {
         await apiJson(`/api/bgm/${encodeURIComponent(b.dataset.name)}`, { method: 'DELETE' });
-        toast('배경음악을 삭제했습니다.');
+        toast('배경음악을 삭제했어요');
         await loadBgm();
         loadStatus();
       });
@@ -1318,7 +1330,7 @@
   function initYouTubeAndBgm() {
     $('btnApplyBgmPlaylist').addEventListener('click', async () => {
       if (!state.bgmPlaylist.length) {
-        toast('사용할 음악을 1곡 이상 체크해주세요.', 'err');
+        toast('사용할 음악을 1곡 이상 선택해요', 'err');
         return;
       }
       const btn = $('btnApplyBgmPlaylist');
@@ -1330,7 +1342,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playlist: state.bgmPlaylist }),
         });
-        toast(`배경음악 ${state.bgmPlaylist.length}곡 순서 적용 & 박자 분석 완료!`);
+        toast(`배경음악 ${state.bgmPlaylist.length}곡 순서와 박자를 반영했어요`);
         await Promise.all([loadAudioMap(), loadTimeline(), loadStatus()]);
       } catch (e) {
         toast(`음악 적용 실패: ${e.message}`, 'err');
@@ -1348,7 +1360,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deleteAll: true }),
       });
-      toast('배경음악 목록을 비웠습니다.');
+      toast('배경음악 목록을 비웠어요');
       await loadBgm();
       await loadAudioMap();
       loadStatus();
@@ -1360,14 +1372,14 @@
       btn.textContent = '설치 중...';
       try {
         await apiJson('/api/tools/install-ytdlp', { method: 'POST' });
-        toast('yt-dlp 설치 완료! 이제 유튜브 링크/검색을 사용할 수 있습니다.');
+        toast('추출 도구 설치를 마쳤어요. 유튜브 음악을 가져올 수 있어요');
         await loadBgm();
         loadStatus();
       } catch (e) {
         toast(`yt-dlp 설치 실패: ${e.message}`, 'err');
       } finally {
         btn.disabled = false;
-        btn.textContent = '1초 자동 설치';
+        btn.textContent = '자동 설치';
       }
     });
 
@@ -1385,7 +1397,7 @@
     $('btnYtDownloadUrl').addEventListener('click', async () => {
       const url = $('ytUrlInput').value.trim();
       if (!url) {
-        toast('유튜브 링크를 붙여넣으세요.', 'err');
+        toast('유튜브 링크를 붙여넣어요', 'err');
         return;
       }
       const btn = $('btnYtDownloadUrl');
@@ -1427,10 +1439,10 @@
         });
         const items = res.results || [];
         if (!items.length) {
-          $('ytResultsStatus').textContent = '검색 결과가 없습니다.';
+          $('ytResultsStatus').textContent = '검색 결과가 없어요.';
           return;
         }
-        $('ytResultsStatus').textContent = '원하는 영상을 클릭하면 오디오만 자동으로 내려받아 배경음악에 추가합니다.';
+        $('ytResultsStatus').textContent = '원하는 영상을 클릭하면 오디오만 배경음악에 추가해요.';
         $('ytResultsGrid').innerHTML = items
           .map(
             (v) => `
@@ -1452,7 +1464,7 @@
         $('ytResultsGrid').querySelectorAll('.yt-card').forEach((card) => {
           card.addEventListener('click', async () => {
             const url = card.dataset.url;
-            $('ytResultsStatus').textContent = '선택한 영상에서 음악을 추출하는 중입니다... 잠시만 기다려주세요.';
+            $('ytResultsStatus').textContent = '선택한 영상에서 음악을 가져오고 있어요...';
             try {
               await downloadYtUrl(url);
               $('ytModal').hidden = true;
@@ -1482,7 +1494,7 @@
       const res = await apiJson('/api/audio-map');
       const box = $('audioMapBody');
       if (!res.exists || !res.data) {
-        box.textContent = "음악을 선택하고 '적용 & 박자 분석'을 눌러주세요.";
+        box.textContent = '음악을 고르고 순서 적용을 눌러요.';
         return;
       }
       const d = res.data;
@@ -1588,7 +1600,7 @@
           $('outputDirInput').value = res.path;
           await saveOutputSettings();
         } else if (res.unsupported) {
-          toast('저장 위치 입력칸에 원하시는 폴더 경로를 직접 적고 "저장"을 눌러주세요.');
+          toast('저장 위치 입력칸에 폴더 경로를 적고 저장을 눌러요');
           $('outputDirInput').focus();
         }
       } catch (e) {
@@ -1607,7 +1619,7 @@
           }),
         });
         $('outputDirInput').value = res.effectiveOutputDir || $('outputDirInput').value;
-        toast('저장 위치와 파일 이름 설정이 저장되었습니다.');
+        toast('저장 위치와 파일 이름을 저장했어요');
         await loadOutputs(true);
         loadStatus();
       } catch (e) {
@@ -1729,7 +1741,7 @@
 
     if (!tl || !Array.isArray(tl.scenes) || !tl.scenes.length) {
       stage.innerHTML =
-        `<div style="width:${tlW}px;height:${tlH}px;display:flex;align-items:center;justify-content:center;color:#9a968e;font-size:38px;">아직 장면 구성이 없습니다.</div>`;
+        `<div style="width:${tlW}px;height:${tlH}px;display:flex;align-items:center;justify-content:center;color:#9a968e;font-size:38px;">아직 장면 구성이 없어요.</div>`;
       updateCanvasScale();
       return;
     }
@@ -2172,7 +2184,7 @@
             </div>
             <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,24,0.16) 0%,rgba(8,12,24,0.52) 100%);pointer-events:none;"></div>
             <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;pointer-events:none;">
-              AI 커스텀 TSX · ${escapeHtml(scene.customComponent || 'default')}
+              맞춤 장면 · ${escapeHtml(scene.customComponent || 'default')}
             </div>
             ${assetsHtml}
           </div>
@@ -2472,7 +2484,7 @@
             ovEl.style.height = `${nh}px`;
             if (dragHud) {
               dragHud.hidden = false;
-              dragHud.textContent = `AI 스티커 크기 · ${nw} × ${nh} px`;
+              dragHud.textContent = `스티커 크기 · ${nw} × ${nh} px`;
             }
           };
 
@@ -2515,7 +2527,7 @@
           ovEl.style.top = `${ny}px`;
           if (dragHud) {
             dragHud.hidden = false;
-            dragHud.textContent = `AI 스티커 위치 · X: ${nx}px, Y: ${ny}px`;
+            dragHud.textContent = `스티커 위치 · X: ${nx}px, Y: ${ny}px`;
           }
         };
 
@@ -2551,7 +2563,7 @@
     subWrap.hidden = true;
 
     if (field === 'caption') {
-      lbl.textContent = '화면 자막 바로 수정';
+      lbl.textContent = '자막 수정';
       inp.value = scene.caption?.text || '';
     } else if (field === 'title') {
       lbl.textContent = '메인 제목 & 부제목 수정';
@@ -2677,7 +2689,7 @@
           'collage-grid': '콜라주',
           'cutout-hero': '누끼',
           'notebook-outro': '엔딩편지',
-          custom: 'AI커스텀',
+          custom: '맞춤 장면',
         };
         return `<button type="button" class="scene-num-pill ${i === state.selectedSceneIdx ? 'active' : ''}" data-idx="${i}">${i + 1}. ${typeNames[s.type] || s.type}</button>`;
       })
@@ -2694,7 +2706,7 @@
     const insp = $('sceneInspector');
     const tl = state.timeline;
     if (!tl || !tl.scenes?.length) {
-      insp.innerHTML = '<div class="muted-note">편집할 장면이 없습니다.</div>';
+      insp.innerHTML = '<div class="muted-note">편집할 장면이 없어요.</div>';
       return;
     }
 
@@ -2743,7 +2755,7 @@
     const recChipsHtml = recChipsList.length
       ? `
         <div class="slot-rec-block">
-          <div class="slot-rec-header">AI 추천 사진 (클릭하면 현재 슬롯에 적용)</div>
+          <div class="slot-rec-header">추천 사진 (클릭해 적용)</div>
           <div class="slot-rec-chips">
             ${recChipsList
               .slice(0, 5)
@@ -2771,7 +2783,7 @@
     const aiOverlaysHtml = aiImageOverlays.length
       ? `
         <div class="insp-section">
-          <div class="insp-title"><span>화면 위 AI 이미지 스티커 (${aiImageOverlays.length})</span></div>
+          <div class="insp-title"><span>이미지 스티커 (${aiImageOverlays.length})</span></div>
           ${aiImageOverlays
             .map(
               (ov, idx) => `
@@ -2805,18 +2817,18 @@
             <option value="collage-grid" ${scene.type === 'collage-grid' ? 'selected' : ''}>벤토·테이프 콜라주 (1~4장)</option>
             <option value="cutout-hero" ${scene.type === 'cutout-hero' ? 'selected' : ''}>인물 누끼 주인공 강조</option>
             <option value="notebook-outro" ${scene.type === 'notebook-outro' ? 'selected' : ''}>엔딩 노트북 편지</option>
-            <option value="custom" ${scene.type === 'custom' ? 'selected' : ''}>AI 맞춤 레이아웃 / 커스텀 씬</option>
+            <option value="custom" ${scene.type === 'custom' ? 'selected' : ''}>맞춤 레이아웃</option>
           </select>
         </div>
 
         <div class="ai-layout-card">
-          <div style="font-size:11px;font-weight:700;color:var(--accent-amber);">AI 프롬프트 장면 레이아웃</div>
+          <div style="font-size:11px;font-weight:700;color:var(--accent-amber);">맞춤 장면 배치</div>
           <textarea id="inspAiLayoutPrompt" rows="2" placeholder="예: 왼쪽 큰 대표 사진 1장, 오른쪽 작은 폴라로이드 2장 배치">${escapeHtml(scene.customConfig?.layoutPrompt || '')}</textarea>
           <div class="ai-layout-opts">
             <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutAutoFill" checked /><span>어울리는 사진 자동 추천</span></label>
-            <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutUseAgent" /><span>AI 에이전트 심화</span></label>
+            <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutUseAgent" /><span>에이전트 정밀 배치</span></label>
           </div>
-          <button type="button" class="btn btn-secondary btn-xs" id="btnRunAiSceneLayout">${icon('layout-grid', 'ic-sm')}<span class="btn-label">AI로 레이아웃 만들기</span></button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnRunAiSceneLayout">${icon('layout-grid', 'ic-sm')}<span class="btn-label">레이아웃 만들기</span></button>
         </div>
 
         ${
@@ -2922,12 +2934,12 @@
         <div class="form-group">
           <label for="inspMediaSelect">사진/영상 바꾸기</label>
           <select id="inspMediaSelect">
-            ${mediaOptions || '<option value="">(먼저 사진·영상 정리를 실행하세요)</option>'}
+            ${mediaOptions || '<option value="">(먼저 소재 정리를 실행해요)</option>'}
           </select>
         </div>
 
         <div class="quick-attach-row">
-          <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnAttachSceneMedia">+ 내 PC에서 사진 바로 첨부</button>
+          <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnAttachSceneMedia">내 PC에서 첨부</button>
         </div>
 
         ${recChipsHtml}
@@ -3017,7 +3029,7 @@
           `
               : `
             <div class="style-transfer-box">
-              <div style="font-size:11px;font-weight:700;color:#a9c6ff;">나노 바나나 · AI 스타일 변환</div>
+              <div style="font-size:11px;font-weight:700;color:#a9c6ff;">스타일 변환</div>
               <div class="style-transfer-row">
                 <select id="inspStylePreset">
                   <option value="Warm Studio Ghibli watercolor film aesthetic, preserve faces and composition">지브리 수채화 감성</option>
@@ -3030,7 +3042,7 @@
               </div>
               <input type="text" id="inspStylePrompt" placeholder="추가 스타일 요청 (선택사항)" />
               <div class="toolbar-row">
-                <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnRunStyleTransfer">${icon('palette', 'ic-sm')}<span class="btn-label">이 사진 AI 스타일 변환</span></button>
+                <button type="button" class="btn btn-secondary btn-xs flex-1" id="btnRunStyleTransfer">${icon('palette', 'ic-sm')}<span class="btn-label">스타일 변환</span></button>
                 ${activeItem._origSrc ? `<button type="button" class="btn btn-ghost btn-xs" id="btnRevertStyleTransfer">${icon('undo-2', 'ic-sm')}<span class="btn-label">원본 복구</span></button>` : ''}
               </div>
             </div>
@@ -3271,7 +3283,7 @@
         }
         renderSceneCanvas();
         renderSceneInspector();
-        toast(`슬롯 #${slotIdx + 1}에 추천 사진을 넣었습니다!`);
+        toast(`슬롯 #${slotIdx + 1}에 추천 사진을 넣었어요`);
       });
     });
 
@@ -3279,14 +3291,14 @@
       $('btnRunAiSceneLayout').addEventListener('click', async () => {
         const prompt = ($('inspAiLayoutPrompt')?.value || '').trim();
         if (!prompt) {
-          toast('원하는 화면 배치 설명(예: 왼쪽 큰 사진 1장, 오른쪽 폴라로이드 2장)을 적어주세요.', 'err');
+          toast('원하는 화면 배치를 적어요', 'err');
           $('inspAiLayoutPrompt')?.focus();
           return;
         }
         const btn = $('btnRunAiSceneLayout');
-        const origTxt = btn.querySelector('.btn-label')?.textContent || 'AI로 레이아웃 만들기';
+        const origTxt = btn.querySelector('.btn-label')?.textContent || '레이아웃 만들기';
         btn.disabled = true;
-        setBtnLabel(btn, 'AI 배치 만드는 중...');
+        setBtnLabel(btn, '배치 만드는 중...');
         try {
           const res = await apiJson('/api/scenes/ai-layout', {
             method: 'POST',
@@ -3340,9 +3352,9 @@
           renderSceneNavigator();
           renderSceneCanvas();
           renderSceneInspector();
-          toast(`${res.layoutName || '맞춤 레이아웃'} 적용 완료! 추천 사진 칩이나 직접 첨부로 사진을 바꿀 수 있어요.`);
+          toast(`${res.layoutName || '맞춤'} 레이아웃을 적용했어요`);
         } catch (e) {
-          toast(`AI 레이아웃 실패: ${e.message}`, 'err');
+          toast(`레이아웃 실패: ${e.message}`, 'err');
         } finally {
           btn.disabled = false;
           setBtnLabel(btn, origTxt);
@@ -3371,7 +3383,7 @@
         if (!multiPhotos || multiPhotos.length >= maxPhotosAllowed) return;
         const cand = state.publicMedia[multiPhotos.length] || state.publicMedia[0];
         if (!cand) {
-          toast('먼저 좌측에서 사진·영상 정리를 실행하세요.', 'err');
+          toast('먼저 왼쪽에서 소재 정리를 실행해요', 'err');
           return;
         }
         multiPhotos.push({ src: cand.src, kind: cand.kind, focusX: 0.5, focusY: 0.5, kenBurns: 'none' });
@@ -3527,18 +3539,18 @@
       $('btnRunStyleTransfer').addEventListener('click', async () => {
         const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
         if (!item || item.kind !== 'image') {
-          toast('사진 슬롯을 먼저 선택해 주세요.', 'err');
+          toast('사진 슬롯을 먼저 선택해요', 'err');
           return;
         }
         const preset = $('inspStylePreset')?.value || '';
         const customPrompt = ($('inspStylePrompt')?.value || '').trim();
         const combined = customPrompt ? (preset ? `${preset}, ${customPrompt}` : customPrompt) : preset;
         if (!combined) {
-          toast('변환할 스타일이나 설명을 선택/입력해 주세요.', 'err');
+          toast('변환할 스타일이나 설명을 입력해요', 'err');
           return;
         }
         const btn = $('btnRunStyleTransfer');
-        const origTxt = btn.querySelector('.btn-label')?.textContent || '이 사진 AI 스타일 변환';
+        const origTxt = btn.querySelector('.btn-label')?.textContent || '스타일 변환';
         btn.disabled = true;
         setBtnLabel(btn, '변환 중...');
         try {
@@ -3563,9 +3575,20 @@
           item.src = res.publicSrc;
           renderSceneCanvas();
           renderSceneInspector();
-          toast('AI 스타일 변환 완료! "원본 복구" 버튼으로 언제든 되돌릴 수 있어요.');
+          toast('스타일을 바꿨어요', 'ok', {
+            label: '되돌리기',
+            onClick: () => {
+              if (item && item._origSrc) {
+                item.src = item._origSrc;
+                delete item._origSrc;
+                renderSceneCanvas();
+                renderSceneInspector();
+                toast('원본 사진으로 되돌렸어요');
+              }
+            },
+          });
         } catch (err) {
-          toast(`AI 스타일 변환 실패: ${err.message}`, 'err');
+          toast(`스타일 변환 실패: ${err.message}`, 'err');
         } finally {
           btn.disabled = false;
           setBtnLabel(btn, origTxt);
@@ -3581,7 +3604,7 @@
           delete item._origSrc;
           renderSceneCanvas();
           renderSceneInspector();
-          toast('원본 사진으로 복구했습니다.');
+          toast('원본 사진으로 되돌렸어요');
         }
       });
     }
@@ -3638,12 +3661,12 @@
     }
 
     $('inspCapPos').addEventListener('change', (e) => {
-      scene.caption = scene.caption || { text: '자막을 입력하세요', position: e.target.value, style: 'handwritten' };
+      scene.caption = scene.caption || { text: '자막을 적어요', position: e.target.value, style: 'handwritten' };
       scene.caption.position = e.target.value;
       renderSceneCanvas();
     });
     $('inspCapStyle').addEventListener('change', (e) => {
-      scene.caption = scene.caption || { text: '자막을 입력하세요', position: 'bottom-center', style: e.target.value };
+      scene.caption = scene.caption || { text: '자막을 적어요', position: 'bottom-center', style: e.target.value };
       scene.caption.style = e.target.value;
       renderSceneCanvas();
     });
@@ -3699,7 +3722,7 @@
 
         renderSceneCanvas();
         renderSceneInspector();
-        toast('선택한 글씨체를 전체 장면에 적용했습니다! 상단 "저장 & 검증"을 눌러 반영하세요.');
+        toast('글씨체를 전체 장면에 적용했어요. 상단 저장 버튼을 눌러 반영해요');
       });
     }
     if ($('btnUploadCustomFont') && $('customFontFileInput')) {
@@ -3721,7 +3744,7 @@
         if (lastFont && lastFont.id) {
           scene.captionFontFamily = lastFont.id;
           if (scene.caption) scene.caption.fontFamily = lastFont.id;
-          toast(`'${lastFont.label}' 폰트를 불러와 자막에 적용했습니다! "저장 & 검증"을 눌러 반영하세요.`);
+          toast(`'${lastFont.label}' 폰트를 적용했어요. 상단 저장 버튼을 눌러 반영해요`);
         }
         renderSceneCanvas();
         renderSceneInspector();
@@ -3753,7 +3776,7 @@
             if (s.titleOverlay?.fontFamily === removedId) s.titleOverlay.fontFamily = 'default';
           });
           await loadCustomFonts();
-          toast('업로드된 폰트를 삭제했습니다.');
+          toast('폰트를 삭제했어요');
           renderSceneCanvas();
           renderSceneInspector();
         } catch (err) {
@@ -3846,7 +3869,7 @@
 
   async function saveAndValidateTimeline() {
     if (!state.timeline) {
-      toast('저장할 장면 구성이 없습니다.', 'err');
+      toast('저장할 장면 구성이 없어요', 'err');
       return;
     }
     try {
@@ -3858,7 +3881,7 @@
       state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, state.timeline);
       const banner = $('validationBanner');
       setValidationBannerContent(banner, res.valid, formatFriendlyValidationText(res, state.timeline), res.validationOutput || '');
-      toast(res.valid ? '장면 구성이 저장되고 이상 없이 확인되었습니다!' : '확인할 항목이 있습니다. 안내 문구를 확인해 주세요.', res.valid ? 'ok' : 'err');
+      toast(res.valid ? '장면 구성을 저장했어요' : '확인이 필요한 항목이 있어요', res.valid ? 'ok' : 'err');
       loadStatus();
     } catch (e) {
       toast(`저장 실패: ${e.message}`, 'err');
@@ -3870,11 +3893,11 @@
     const btn = $('btnFastVerify');
     if (!bar || !btn) return;
     btn.disabled = true;
-    const origText = btn.querySelector('.btn-label')?.textContent || '고속 Rust 검증';
+    const origText = btn.querySelector('.btn-label')?.textContent || '점검';
     setBtnLabel(btn, '점검 중...');
     bar.hidden = false;
     bar.className = 'fast-verify-bar';
-    bar.innerHTML = `<div class="fast-verify-head"><span class="fast-verify-title">${icon('shield-check', 'ic-sm')}<span>영상 제작에 문제가 없는지 화면 3곳을 미리 점검하고 있어요...</span></span></div>`;
+    bar.innerHTML = `<div class="fast-verify-head"><span class="fast-verify-title">${icon('shield-check', 'ic-sm')}<span>화면 3곳을 점검하고 있어요...</span></span></div>`;
     try {
       const res = await apiJson('/api/verify', {
         method: 'POST',
@@ -3899,13 +3922,13 @@
       bar.className = `fast-verify-bar ${res.ok ? 'ok' : 'err'}`;
       bar.innerHTML = `
         <div class="fast-verify-head">
-          <strong class="fast-verify-title">${icon(res.ok ? 'check' : 'triangle-alert', `ic-sm ${res.ok ? 'ic-ok' : 'ic-warn'}`)}<span>${res.ok ? '영상 구성과 화면이 모두 정상이에요' : '일부 장면을 다시 확인해 주세요'} (${totalSecTxt}초 소요)</span></strong>
+          <strong class="fast-verify-title">${icon(res.ok ? 'check' : 'triangle-alert', `ic-sm ${res.ok ? 'ic-ok' : 'ic-warn'}`)}<span>${res.ok ? '문제 없음' : '점검 확인 필요'} (${totalSecTxt}초)</span></strong>
           <button type="button" class="btn btn-ghost btn-xs" id="btnCloseFastVerify">닫기</button>
         </div>
         <div class="fast-verify-meta">
-          <span class="fast-verify-pill ${res.lintOk !== false ? 'hit' : ''}">스크립트 이상 없음</span>
-          <span class="fast-verify-pill ${res.tscOk !== false ? 'hit' : ''}">렌더 준비 완료</span>
-          <span class="fast-verify-pill">미리보기 스냅샷 ${(res.stills || []).length}장 확인</span>
+          <span class="fast-verify-pill ${res.lintOk !== false ? 'hit' : ''}">구성 정상</span>
+          <span class="fast-verify-pill ${res.tscOk !== false ? 'hit' : ''}">출력 준비</span>
+          <span class="fast-verify-pill">미리보기 ${(res.stills || []).length}장</span>
         </div>
         ${stillsHtml ? `<div class="fast-verify-stills">${stillsHtml}</div>` : ''}
       `;
@@ -3915,10 +3938,10 @@
       bar.querySelectorAll('.fast-verify-still-card').forEach((card) => {
         card.addEventListener('click', () => openLightbox(card.dataset.name, card.dataset.url));
       });
-      toast(res.ok ? `화면 3장 사전 점검 완료 (${totalSecTxt}초)` : '일부 점검 항목을 확인해 주세요.', res.ok ? 'ok' : 'err');
+      toast(res.ok ? `점검을 마쳤어요 (${totalSecTxt}초)` : '점검 결과를 확인해요', res.ok ? 'ok' : 'err');
     } catch (e) {
       bar.className = 'fast-verify-bar err';
-      bar.innerHTML = `<div class="fast-verify-head"><strong class="fast-verify-title">${icon('circle-x', 'ic-sm ic-danger')}<span>사전 점검 실패: ${escapeHtml(formatFriendlyErrorLine(e.message) || e.message)}</span></strong></div>`;
+      bar.innerHTML = `<div class="fast-verify-head"><strong class="fast-verify-title">${icon('circle-x', 'ic-sm ic-danger')}<span>점검 실패: ${escapeHtml(formatFriendlyErrorLine(e.message) || e.message)}</span></strong></div>`;
       toast(`점검 실패: ${e.message}`, 'err');
     } finally {
       btn.disabled = false;
@@ -3938,7 +3961,7 @@
       if ($('aiBboxPopover')) $('aiBboxPopover').hidden = true;
       state.bboxDraft = null;
     } else {
-      toast('화면 위에서 마우스를 드래그해 이미지를 넣을 영역(네모)을 그려주세요.');
+      toast('화면 위를 드래그해 영역을 그려요');
     }
   }
 
@@ -3974,7 +3997,7 @@
     if ($('btnToggleStageZoom')) {
       $('btnToggleStageZoom').addEventListener('click', () => {
         state.stageZoomTall = !state.stageZoomTall;
-        setBtnLabel($('btnToggleStageZoom'), state.stageZoomTall ? '화면에 딱 맞추기' : '세로 크게 보기', state.stageZoomTall ? 'minimize-2' : 'maximize-2');
+        setBtnLabel($('btnToggleStageZoom'), state.stageZoomTall ? '화면 맞춤' : '크게 보기', state.stageZoomTall ? 'minimize-2' : 'maximize-2');
         updateCanvasScale();
       });
     }
@@ -4037,7 +4060,7 @@
         const hud = $('canvasDragHud');
         if (hud) {
           hud.hidden = false;
-          hud.textContent = `AI 생성 영역: ${Math.round(wClient / scale)} × ${Math.round(hClient / scale)} px`;
+          hud.textContent = `생성 영역 · ${Math.round(wClient / scale)} × ${Math.round(hClient / scale)} px`;
         }
       });
 
@@ -4098,17 +4121,17 @@
       $('btnRunBboxGenerate').addEventListener('click', async () => {
         const scene = state.timeline?.scenes?.[state.selectedSceneIdx];
         if (!scene || !state.bboxDraft) {
-          toast('먼저 화면에 이미지를 생성할 영역을 드래그해 주세요.', 'err');
+          toast('먼저 화면에서 영역을 드래그해요', 'err');
           return;
         }
         const prompt = ($('aiBboxPrompt')?.value || '').trim();
         if (!prompt) {
-          toast('생성할 이미지 내용(프롬프트)을 입력해 주세요.', 'err');
+          toast('이미지 설명을 입력해요', 'err');
           $('aiBboxPrompt')?.focus();
           return;
         }
         const btn = $('btnRunBboxGenerate');
-        const origTxt = btn.querySelector('.btn-label')?.textContent || '이 영역에 생성 & 배치';
+        const origTxt = btn.querySelector('.btn-label')?.textContent || '이 영역에 생성';
         btn.disabled = true;
         setBtnLabel(btn, '이미지 생성 중...');
         try {
@@ -4146,9 +4169,9 @@
           setCanvasTool('move');
           renderSceneCanvas();
           renderSceneInspector();
-          toast('AI 이미지가 선택한 영역에 바로 배치되었습니다!');
+          toast('이미지를 배치했어요');
         } catch (e) {
-          toast(`AI 영역 이미지 생성 실패: ${e.message}`, 'err');
+          toast(`영역 이미지 생성 실패: ${e.message}`, 'err');
         } finally {
           btn.disabled = false;
           setBtnLabel(btn, origTxt);
@@ -4198,7 +4221,7 @@
       if (!tl?.scenes?.length) return;
       const target = getConfiguredDurationSec() || state.targetDurationSec;
       if (!target) {
-        toast('먼저 좌측 "기본 정보 -> 목표 영상 길이"에서 원하는 길이를 설정하세요.', 'err');
+        toast('먼저 왼쪽 기본 정보에서 길이를 설정해요', 'err');
         return;
       }
       const curTotal = tl.scenes.reduce((a, s) => a + (Number(s.durationSec) || 1), 0);
@@ -4208,7 +4231,7 @@
       });
       renderSceneNavigator();
       renderSceneInspector();
-      toast(`전체 장면 길이를 약 ${target}초에 맞춰 자동 비율 조정했습니다. '저장 & 검증'을 눌러주세요.`);
+      toast(`전체 길이를 약 ${target}초로 맞췄어요. 상단 저장을 눌러 반영해요`);
     });
 
     if ($('btnFastVerify')) {
@@ -4241,7 +4264,7 @@
       const sheets = res.sheets || [];
       if (!sheets.length) {
         grid.innerHTML =
-          '<div class="muted-note">생성된 전체 사진표가 없습니다. 좌측 사진·영상 탭에서 "사진·영상 정리"를 실행하세요.</div>';
+          '<div class="muted-note">아직 사진표가 없어요. 상단 소재 정리를 먼저 실행해요.</div>';
         return;
       }
       grid.innerHTML = sheets
@@ -4277,7 +4300,7 @@
     { id: 'gpt-image-2.5-flare', label: 'GPT Image 2.5 Flare (라이팅·화보)' },
     { id: 'gpt-image-1.5', label: 'GPT Image 1.5 (고정밀)' },
     { id: 'gpt-image-1', label: 'GPT Image 1 (표준 안정)' },
-    { id: 'gpt-image-1-mini', label: 'GPT Image 1 Mini (초고속)' },
+    { id: 'gpt-image-1-mini', label: 'GPT Image 1 Mini (빠름)' },
   ];
 
   function populateNbModelOptions(mode) {
@@ -4325,10 +4348,10 @@
       const dot = $('agyAuthDot');
       dot.className = `agent-dot ${s.loggedIn ? 'installed' : s.installed ? 'custom' : ''}`;
       $('agyAuthTitle').textContent = s.loggedIn
-        ? 'Antigravity Google 계정 연결됨 (나노/네온 바나나 3 준비)'
+        ? 'Antigravity Google 계정 연결됨'
         : s.installed
           ? 'Antigravity Google 계정 로그인 필요'
-          : 'Antigravity CLI (agy) 미설치';
+          : 'Antigravity 도구 미설치';
       $('agyAuthSub').textContent = s.statusText || '';
     } catch {
       $('agyAuthTitle').textContent = 'Antigravity 상태 확인 실패';
@@ -4372,7 +4395,7 @@
       ];
       const host = $('nbGallery');
       if (!items.length) {
-        host.innerHTML = '<div class="muted-note">아직 생성된 AI 이미지가 없습니다.</div>';
+        host.innerHTML = '<div class="muted-note">생성된 이미지가 없어요.</div>';
         return;
       }
       host.innerHTML = items
@@ -4443,7 +4466,7 @@
     $('btnAgyLogin').addEventListener('click', async () => {
       try {
         const res = await apiJson('/api/auth/antigravity-login', { method: 'POST' });
-        toast(res.message || '터미널 및 브라우저에서 Google 로그인을 완료한 뒤 새로고침을 누르세요.');
+        toast(res.message || '브라우저에서 로그인을 마친 뒤 새로고침을 눌러요');
       } catch (e) {
         toast(`로그인 실행 실패: ${e.message}`, 'err');
       }
@@ -4451,7 +4474,7 @@
     $('btnAgyRefresh').addEventListener('click', refreshAntigravityAuth);
     $('btnAgyLogout').addEventListener('click', async () => {
       await apiJson('/api/auth/antigravity-logout', { method: 'POST' });
-      toast('Antigravity 로그아웃 완료');
+      toast('로그아웃했어요');
       refreshAntigravityAuth();
     });
 
@@ -4464,7 +4487,7 @@
     $('btnSaveApiKey').addEventListener('click', async () => {
       const key = $('geminiApiKeyInput').value.trim();
       if (!key) {
-        toast('Gemini API 키를 입력하세요.', 'err');
+        toast('Gemini API 키를 입력해요', 'err');
         return;
       }
       await apiJson('/api/settings', {
@@ -4473,7 +4496,7 @@
         body: JSON.stringify({ geminiApiKey: key, defaultModel: state.selectedGeminiModel || $('nbModel').value }),
       });
       $('geminiApiKeyInput').value = '';
-      toast('Gemini API 키가 안전하게 저장되었습니다.');
+      toast('Gemini API 키를 저장했어요');
       loadSettings();
     });
 
@@ -4483,7 +4506,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ clearApiKey: true }),
       });
-      toast('Gemini API 키가 삭제되었습니다.');
+      toast('Gemini API 키를 삭제했어요');
       loadSettings();
     });
 
@@ -4491,7 +4514,7 @@
       $('btnSaveOpenaiKey').addEventListener('click', async () => {
         const key = $('openaiApiKeyInput').value.trim();
         if (!key) {
-          toast('OpenAI API 키를 입력하세요.', 'err');
+          toast('OpenAI API 키를 입력해요', 'err');
           return;
         }
         await apiJson('/api/settings', {
@@ -4500,7 +4523,7 @@
           body: JSON.stringify({ openaiApiKey: key, openaiImageModel: state.selectedOpenaiModel || $('nbModel').value }),
         });
         $('openaiApiKeyInput').value = '';
-        toast('OpenAI GPT Image 키가 안전하게 저장되었습니다.');
+        toast('OpenAI API 키를 저장했어요');
         loadSettings();
       });
     }
@@ -4512,7 +4535,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ clearOpenaiApiKey: true }),
         });
-        toast('OpenAI API 키가 삭제되었습니다.');
+        toast('OpenAI API 키를 삭제했어요');
         loadSettings();
       });
     }
@@ -4520,7 +4543,7 @@
     $('btnNbGenerate').addEventListener('click', async () => {
       const prompt = $('nbPrompt').value.trim();
       if (!prompt) {
-        toast('만들고 싶은 이미지 설명을 입력하세요.', 'err');
+        toast('이미지 설명을 입력해요', 'err');
         return;
       }
       const btn = $('btnNbGenerate');
@@ -4541,7 +4564,7 @@
             target: $('nbTarget').value,
           }),
         });
-        toast(`AI 이미지 생성 완료 (${res.model || res.provider || ''}): ${res.filename}`);
+        toast(`이미지를 만들었어요: ${res.filename}`);
         await Promise.all([loadNbGallery(), loadMedia(), loadStatus()]);
       } catch (e) {
         toast(`이미지 생성 실패: ${e.message}`, 'err');
@@ -4606,11 +4629,11 @@
           const scCount = state.timeline?.scenes?.length || 0;
           toast(
             scCount > 0
-              ? `완료: ${job.label} (장면 ${scCount}개가 '장면 편집'에 반영되었습니다)`
+              ? `완료: ${job.label} (장면 ${scCount}개 반영)`
               : `완료: ${job.label}`
           );
         } else if (job?.status === 'failed') {
-          toast(`작업이 중단되었어요. 위 안내 메시지를 확인해 주세요.`, 'err');
+          toast('작업이 멈췄어요. 안내 내용을 확인해요', 'err');
         }
       }
     } catch {
@@ -4652,7 +4675,7 @@
         stepIndex: 1,
         stepTotal: 1,
         progressPct: 4,
-        subDetail: '작업을 준비하고 있습니다. 잠시만 기다려 주세요...',
+        subDetail: '작업을 준비하고 있어요...',
         elapsedMs: 0,
       });
       toast(`시작: ${res.label}`);
@@ -4737,7 +4760,7 @@
     $('btnRunAgent').addEventListener('click', () => {
       const prompt = $('agentPromptInput').value.trim();
       if (!prompt) {
-        toast('AI에게 요청할 내용을 입력하세요.', 'err');
+        toast('요청할 내용을 입력해요', 'err');
         return;
       }
       startJob({ action: 'agent', prompt });
@@ -4752,7 +4775,7 @@
 
     $('btnStopJob').addEventListener('click', async () => {
       await apiJson('/api/jobs/stop', { method: 'POST' });
-      toast('작업 중지 요청을 보냈습니다.');
+      toast('작업 중지를 요청했어요');
     });
 
     $('customAgentInput').addEventListener('change', () => {
@@ -4766,9 +4789,9 @@
     $('btnShutdownApp').addEventListener('click', async () => {
       try {
         await apiJson('/api/shutdown', { method: 'POST' });
-        toast('Recap Studio 서버가 종료됩니다.');
+        toast('서버를 종료해요');
       } catch {
-        toast('서버가 이미 종료되었습니다.');
+        toast('서버가 이미 종료됐어요');
       }
     });
   }
@@ -4822,12 +4845,11 @@
     const customSpec = (state.customTemplates || []).find((ct) => ct.slug === customKey || ct.id === effectiveId);
 
     if (isAuto) {
-      nameEl.textContent = spec ? `AI 자동 추천 · ${spec.name_ko}` : 'AI 자동 추천 모드';
-      metaEl.textContent = `비율 ${state.aspectRatio} · 미디어/음악 분석 후 자동 매칭`;
+      nameEl.textContent = spec ? `자동 추천 · ${spec.name_ko}` : '자동 추천';
+      metaEl.textContent = `비율 ${state.aspectRatio}`;
     } else if (customSpec) {
-      const cCount = (customSpec.customComponents || customSpec.components || []).length;
-      nameEl.textContent = `[AI 커스텀] ${customSpec.nameKo || customSpec.slug}`;
-      metaEl.textContent = `TSX ${cCount}종 · 비율 ${state.aspectRatio}`;
+      nameEl.textContent = customSpec.nameKo || customSpec.slug;
+      metaEl.textContent = `맞춤 스타일 · 비율 ${state.aspectRatio}`;
     } else if (spec) {
       nameEl.textContent = spec.name_ko;
       metaEl.textContent = `${spec.subtitle_ko} · 비율 ${state.aspectRatio}`;
@@ -4888,7 +4910,7 @@
 
     if (!customList.length) {
       cGrid.innerHTML =
-        '<div class="muted-note" style="padding:10px 4px;">아직 저장된 AI 커스텀 템플릿이 없습니다. 위 "AI 자율 커스텀 템플릿 만들기" 카드에서 나만의 스타일을 창작하거나 현재 구성을 보관해보세요.</div>';
+        '<div class="muted-note" style="padding:10px 4px;">저장된 내 템플릿이 없어요. 위에서 새 템플릿을 만들거나 현재 구성을 보관해요.</div>';
       return;
     }
 
@@ -4915,21 +4937,21 @@
                 <button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(ct.nameKo || ct.slug)}" data-zoom-url="${escapeHtml(previewSrc)}" title="크게 보기" aria-label="템플릿 미리보기 확대">${icon('maximize-2', 'ic-sm')}<span class="btn-label">크게</span></button>
                 <div class="tpl-preview-caption">${escapeHtml(ct.slug)}</div>
               </div>
-              <span class="tpl-custom-badge">AI 커스텀 · TSX ${compCount}종</span>
+              <span class="tpl-custom-badge">맞춤 스타일</span>
             </div>
             <div class="tpl-card-body">
               <div class="tpl-card-title-row">
                 <span class="tpl-card-name">${escapeHtml(ct.nameKo || ct.slug)}</span>
                 <span class="muted-note" style="margin:0;font-size:10px;">${escapeHtml(ct.theme || 'custom')}</span>
               </div>
-              <div class="tpl-card-desc">${escapeHtml(ct.stylePrompt || 'AI 자율 디자인 커스텀 템플릿')}</div>
+              <div class="tpl-card-desc">${escapeHtml(ct.stylePrompt || '맞춤 스타일 템플릿')}</div>
               <div class="tpl-card-aspect-row">
                 <div class="tpl-card-aspect-pills">${ratioPillsHtml}</div>
                 <span class="tpl-rec-aspect-note">4종 비율 가능</span>
               </div>
             </div>
             <div class="tpl-card-foot">
-              <button type="button" class="btn btn-primary btn-xs flex-1 custom-tpl-apply" data-custom-slug="${escapeHtml(ct.slug)}">바로 적용</button>
+              <button type="button" class="btn btn-primary btn-xs flex-1 custom-tpl-apply" data-custom-slug="${escapeHtml(ct.slug)}">적용</button>
               <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle custom-tpl-del" data-custom-slug="${escapeHtml(ct.slug)}">삭제</button>
             </div>
           </div>
@@ -4984,7 +5006,8 @@
     if (autoBtn) {
       const isAuto = !state.templateId || state.templateId === 'auto';
       autoBtn.classList.toggle('active-mode', isAuto);
-      setBtnLabel(autoBtn, isAuto ? 'AI 자동 선택 켜짐' : 'AI 자동 선택 모드');
+      autoBtn.setAttribute('aria-checked', String(isAuto));
+      setBtnLabel(autoBtn, '자동 선택');
     }
 
     if (analysis && ctxEl && sigEl) {
@@ -5050,7 +5073,7 @@
       .map((t) => {
         const sc = scoresMap[t.id];
         const isSelected = state.templateId === t.id || (state.templateId === 'auto' && t.id === recId);
-        const badgeText = t.id === recId ? `AI 1순위 · ${sc?.score ?? 90}점` : `${sc?.score ?? 65}점`;
+        const badgeText = t.id === recId ? `추천 · ${sc?.score ?? 90}점` : `${sc?.score ?? 65}점`;
         const tagsHtml = (t.reference_tags || []).map((tag) => `<span class="tpl-tag">${escapeHtml(tag)}</span>`).join('');
         const activeCardAspect = state.templateCardAspects[t.id] || state.aspectRatio || t.recommended_aspect || '16:9';
         const ratioPillsHtml = ratios
@@ -5081,7 +5104,7 @@
                 ${state.templateId === t.id ? '선택됨' : '선택'}
               </button>
               <button type="button" class="btn btn-primary btn-xs flex-1 tpl-apply-btn" data-tpl-id="${escapeHtml(t.id)}">
-                바로 적용
+                적용
               </button>
             </div>
           </div>
@@ -5130,7 +5153,7 @@
       if (res.activeAspectRatio) syncAspectUi(res.activeAspectRatio);
       updateBriefTemplateCard();
       renderTemplatesTab();
-      if (showToast) toast('사진·음악·브리프 분석 및 추천 순위를 갱신했습니다.');
+      if (showToast) toast('추천 목록을 새로고침했어요');
     } catch (e) {
       console.error('loadTemplates err', e);
     }
@@ -5148,7 +5171,7 @@
       updateBriefTemplateCard();
       renderTemplatesTab();
       await Promise.all([loadTimeline(), loadStatus()]);
-      toast(`AI 커스텀 템플릿 적용 완료: ${res.template?.nameKo || slug} · ${aspectRatio || state.aspectRatio}`);
+      toast(`템플릿을 적용했어요: ${res.template?.nameKo || slug} (${aspectRatio || state.aspectRatio})`);
       if (jumpToStoryboard) {
         const sbTab = document.querySelector('[data-center-tab="storyboard"]');
         if (sbTab) sbTab.click();
@@ -5200,7 +5223,7 @@
       }
       await loadStatus();
 
-      const label = res.templateId === 'auto' ? `AI 자동 (${res.resolvedTemplateId})` : res.resolvedTemplateId;
+      const label = res.templateId === 'auto' ? `자동 추천 (${res.resolvedTemplateId})` : res.resolvedTemplateId;
       toast(res.timelineRegenerated ? `템플릿 적용 완료: ${label} · ${res.aspectRatio}` : `설정 저장됨: ${label} · ${res.aspectRatio}`);
 
       if (jumpToStoryboard) {
@@ -5232,7 +5255,9 @@
 
     if ($('btnUseAutoTemplate')) {
       $('btnUseAutoTemplate').addEventListener('click', () => {
-        applyTemplateOrAspect({ templateId: 'auto', regenerateTimeline: true });
+        const isAuto = !state.templateId || state.templateId === 'auto';
+        const fallbackId = state.templateAnalysis?.recommended_template_id || state.templatesCatalog?.[0]?.id || 'warm-retreat';
+        applyTemplateOrAspect({ templateId: isAuto ? fallbackId : 'auto', regenerateTimeline: !isAuto });
       });
     }
 
@@ -5241,11 +5266,11 @@
         const prompt = $('customTplPrompt')?.value.trim() || '';
         const customName = $('customTplName')?.value.trim() || '';
         if (!prompt && !customName) {
-          toast('만들고 싶은 템플릿 이름이나 분위기 설명을 입력하세요.', 'err');
+          toast('템플릿 이름이나 분위기를 입력해요', 'err');
           $('customTplPrompt')?.focus();
           return;
         }
-        const effectivePrompt = prompt || `${customName} 테마의 독창적인 맞춤 영상 템플릿을 창작해주세요.`;
+        const effectivePrompt = prompt || `${customName} 분위기의 맞춤 영상 템플릿을 만들어 주세요.`;
         startJob({
           action: 'create-custom-template',
           prompt: effectivePrompt,
@@ -5270,7 +5295,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ nameKo, stylePrompt }),
           });
-          toast(`커스텀 템플릿 보관 완료: ${res.template?.nameKo || res.template?.slug}`);
+          toast(`템플릿을 보관했어요: ${res.template?.nameKo || res.template?.slug}`);
           await loadTemplates();
         } catch (e) {
           toast(`보관 실패: ${e.message}`, 'err');

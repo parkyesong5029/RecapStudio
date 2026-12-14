@@ -2176,6 +2176,10 @@ textarea {
 }
 
 .toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
@@ -2184,6 +2188,21 @@ textarea {
   font-size: 12.5px;
   font-weight: 500;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.toast-action-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-hover);
+  color: var(--accent-amber);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.toast-action-btn:hover {
+  background: var(--bg-panel);
 }
 
 .toast.ok {
@@ -2371,10 +2390,52 @@ textarea {
   align-items: center;
 }
 
-.tpl-ai-actions .btn.active-mode {
-  background: #38b27a;
-  color: #0b1912;
-  border-color: #38b27a;
+.switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.switch-btn:hover {
+  background: var(--bg-hover);
+}
+
+.switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.switch-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transform: translateX(2px);
+}
+
+.switch-btn[aria-checked="true"] .switch-track {
+  background: var(--accent-amber);
+  border-color: var(--accent-amber);
+}
+
+.switch-btn[aria-checked="true"] .switch-thumb {
+  background: #1a1206;
+  transform: translateX(14px);
 }
 
 .tpl-top-recs {
