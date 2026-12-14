@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.6 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v2.7 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Gaegu:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Song+Myung&display=swap" />
   <link rel="stylesheet" href="/styles.css" />
@@ -519,7 +519,7 @@
             </div>
           </div>
 
-          <div class="scene-pills-strip" id="scenePillsStrip"></div>
+          <div class="scene-pills-strip" id="scenePillsStrip" hidden></div>
           <div class="validation-banner" id="validationBanner" hidden></div>
           <div class="fast-verify-bar" id="fastVerifyResultBar" hidden></div>
 
@@ -605,6 +605,8 @@
               <!-- Populated cleanly for the active scene -->
             </aside>
           </div>
+
+          <div class="sb-filmstrip" id="sbFilmstrip" role="listbox" aria-label="장면 타임라인 필름스트립"></div>
 
           <!-- Contact Sheets Subview -->
           <div class="storyboard-body" id="sbSheetsView" hidden>
@@ -806,7 +808,7 @@
             </span>
           </summary>
           <div class="console-log" id="consoleLog" aria-live="polite">
-            <div class="log-line info">Recap Studio v2.6 준비 완료.</div>
+            <div class="log-line info">Recap Studio v2.7 준비 완료.</div>
           </div>
         </details>
 
@@ -857,7 +859,7 @@
         <span class="statusbar-sep" aria-hidden="true">·</span>
         <span class="wb-agent-active statusbar-item" id="wbAgentSummary">에이전트 확인 중</span>
         <span class="statusbar-sep" aria-hidden="true">·</span>
-        <span class="statusbar-ver">v2.6</span>
+        <span class="statusbar-ver">v2.7</span>
       </div>
     </footer>
   </div>

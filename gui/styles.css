@@ -1376,6 +1376,131 @@ textarea {
   flex-shrink: 0;
 }
 
+.scene-pills-strip[hidden],
+.sb-filmstrip[hidden] {
+  display: none;
+}
+
+.sb-filmstrip {
+  height: 64px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px 12px;
+  background: var(--bg-1);
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.sb-film-empty-msg {
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+
+.sb-film-item {
+  flex: 0 0 88px;
+  height: 50px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  color: var(--text-2);
+  overflow: hidden;
+  cursor: pointer;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.sb-film-item:hover {
+  border-color: var(--line-strong);
+}
+
+.sb-film-item.active {
+  border: 2px solid var(--accent);
+  color: var(--text-1);
+}
+
+.sb-film-item.dragging {
+  opacity: 0.45;
+}
+
+.sb-film-item.drag-over {
+  border: 2px dashed var(--accent);
+}
+
+.sb-film-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.sb-film-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  background: var(--bg-2);
+}
+
+.sb-film-num {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  background: rgba(20, 21, 24, 0.84);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-11);
+  font-weight: var(--fw-semibold);
+  line-height: 1.35;
+}
+
+.sb-film-item.active .sb-film-num {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.sb-film-meta {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 1px 4px;
+  background: rgba(20, 21, 24, 0.82);
+  color: var(--text-1);
+  font-size: var(--fs-11);
+  line-height: 1.3;
+}
+
+.sb-film-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-film-dur {
+  flex-shrink: 0;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-11);
+}
+
 .scene-num-pill {
   border: 1px solid var(--line);
   background: var(--bg-1);

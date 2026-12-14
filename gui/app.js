@@ -686,7 +686,8 @@
         $('sbTimelineView').hidden = view !== 'timeline';
         $('sbSheetsView').hidden = view !== 'sheets';
         $('sceneNavControls').hidden = view !== 'timeline';
-        $('scenePillsStrip').hidden = view !== 'timeline';
+        $('scenePillsStrip').hidden = true;
+        if ($('sbFilmstrip')) $('sbFilmstrip').hidden = view !== 'timeline';
         if (view === 'sheets') loadSheets();
         else requestAnimationFrame(updateCanvasScale);
       });
@@ -2692,15 +2693,42 @@
     renderSceneCanvas();
   }
 
+  function getSceneThumbItem(scene) {
+    if (!scene || typeof scene !== 'object') return null;
+    if (scene.type === 'split') return scene.leftMedia || scene.rightMedia || null;
+    if (scene.type === 'notebook-outro') return (Array.isArray(scene.outroPhotos) && scene.outroPhotos[0]) || scene.media || null;
+    if (scene.type === 'custom') {
+      if (Array.isArray(scene.photos) && scene.photos[0]) return scene.photos[0];
+      if (Array.isArray(scene.customConfig?.slots)) {
+        const sl = scene.customConfig.slots.find((x) => x && x.src);
+        if (sl) return sl;
+      }
+      return scene.media || scene.bgMedia || null;
+    }
+    if (Array.isArray(scene.photos) && scene.photos[0]) return scene.photos[0];
+    return scene.media || scene.bgMedia || null;
+  }
+
+  let filmstripDragSrcIdx = null;
+
   function renderSceneNavigator() {
     const tl = state.timeline;
     const strip = $('scenePillsStrip');
+    const filmstrip = $('sbFilmstrip');
     const badge = $('sbSceneCountBadge');
+    if (strip) {
+      strip.hidden = true;
+      strip.innerHTML = '';
+    }
     if (!tl || !Array.isArray(tl.scenes) || !tl.scenes.length) {
       $('sceneTotalSpan').textContent = '/ 0';
       $('sceneJumpInput').value = '0';
       $('sbStatsText').textContent = '0.0초';
-      strip.innerHTML = '';
+      if ($('btnPrevScene')) $('btnPrevScene').disabled = true;
+      if ($('btnNextScene')) $('btnNextScene').disabled = true;
+      if (filmstrip) {
+        filmstrip.innerHTML = '<span class="sb-film-empty-msg">장면이 아직 없어요.</span>';
+      }
       if (badge) {
         badge.textContent = '0';
         badge.hidden = true;
@@ -2721,30 +2749,88 @@
     $('btnPrevScene').disabled = state.selectedSceneIdx <= 0;
     $('btnNextScene').disabled = state.selectedSceneIdx >= total - 1;
 
-    strip.innerHTML = tl.scenes
+    if (!filmstrip) return;
+    const typeNames = {
+      single: '단독',
+      split: '분할',
+      postcard: '엽서',
+      'polaroid-stack': '폴라로이드',
+      'film-strip': '필름레일',
+      'magazine-grid': '매거진',
+      'kinetic-title': '키네틱',
+      'collage-grid': '콜라주',
+      'cutout-hero': '누끼',
+      'notebook-outro': '엔딩편지',
+      custom: '맞춤',
+    };
+
+    filmstrip.innerHTML = tl.scenes
       .map((s, i) => {
-        const typeNames = {
-          single: '단독',
-          split: '분할',
-          postcard: '엽서',
-          'polaroid-stack': '폴라로이드',
-          'film-strip': '필름레일',
-          'magazine-grid': '매거진',
-          'kinetic-title': '키네틱',
-          'collage-grid': '콜라주',
-          'cutout-hero': '누끼',
-          'notebook-outro': '엔딩편지',
-          custom: '맞춤 장면',
-        };
-        return `<button type="button" class="scene-num-pill ${i === state.selectedSceneIdx ? 'active' : ''}" data-idx="${i}">${i + 1}. ${typeNames[s.type] || s.type}</button>`;
+        const isActive = i === state.selectedSceneIdx;
+        const thumb = getSceneThumbItem(s);
+        let mediaHtml = `<div class="sb-film-placeholder">${icon('film', 'ic-sm')}</div>`;
+        if (thumb?.src) {
+          const thumbUrl = mediaSrcToPreviewUrl(thumb.src);
+          mediaHtml =
+            thumb.kind === 'video'
+              ? `<video class="sb-film-img" src="${escapeHtml(thumbUrl)}#t=0.5" muted playsinline preload="metadata" draggable="false"></video>`
+              : `<img class="sb-film-img" src="${escapeHtml(thumbUrl)}" alt="장면 ${i + 1}" loading="lazy" draggable="false" />`;
+        }
+        const durText = `${Number(s.durationSec || 0).toFixed(1)}초`;
+        const typeLabel = typeNames[s.type] || s.type || '장면';
+        return `<button type="button" class="sb-film-item ${isActive ? 'active' : ''}" data-idx="${i}" draggable="true" role="option" aria-selected="${isActive}" title="#${i + 1} ${escapeHtml(typeLabel)} · ${durText}">${mediaHtml}<span class="sb-film-num">${i + 1}</span><span class="sb-film-meta"><span class="sb-film-type">${escapeHtml(typeLabel)}</span><span class="sb-film-dur">${durText}</span></span></button>`;
       })
       .join('');
 
-    strip.querySelectorAll('.scene-num-pill').forEach((b) => {
-      b.addEventListener('click', () => {
-        goToScene(Number(b.dataset.idx));
+    filmstrip.querySelectorAll('.sb-film-item').forEach((btn) => {
+      const idx = Number(btn.dataset.idx);
+      btn.addEventListener('click', () => {
+        goToScene(idx);
+      });
+      btn.addEventListener('dragstart', (e) => {
+        filmstripDragSrcIdx = idx;
+        btn.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(idx));
+        }
+      });
+      btn.addEventListener('dragend', () => {
+        filmstripDragSrcIdx = null;
+        btn.classList.remove('dragging');
+        filmstrip.querySelectorAll('.sb-film-item.drag-over').forEach((el) => el.classList.remove('drag-over'));
+      });
+      btn.addEventListener('dragover', (e) => {
+        if (filmstripDragSrcIdx === null || filmstripDragSrcIdx === idx) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        btn.classList.add('drag-over');
+      });
+      btn.addEventListener('dragleave', () => {
+        btn.classList.remove('drag-over');
+      });
+      btn.addEventListener('drop', (e) => {
+        e.preventDefault();
+        btn.classList.remove('drag-over');
+        const fromIdx = filmstripDragSrcIdx !== null ? filmstripDragSrcIdx : Number(e.dataTransfer?.getData('text/plain'));
+        filmstripDragSrcIdx = null;
+        if (!Number.isInteger(fromIdx) || fromIdx < 0 || fromIdx >= tl.scenes.length || fromIdx === idx) return;
+        const [moved] = tl.scenes.splice(fromIdx, 1);
+        tl.scenes.splice(idx, 0, moved);
+        state.selectedSceneIdx = idx;
+        state.selectedPhotoIdx = 0;
+        state.selectedOverlayIdx = -1;
+        renderSceneNavigator();
+        renderSceneCanvas();
+        renderSceneInspector();
+        toast('장면 순서를 바꿨어요. 저장을 눌러 반영해요');
       });
     });
+
+    const activeBtn = filmstrip.querySelector('.sb-film-item.active');
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   function renderSceneInspector() {
@@ -3326,6 +3412,7 @@
             if (fy != null && Number.isFinite(fy)) item.focusY = fy;
           }
         }
+        renderSceneNavigator();
         renderSceneCanvas();
         renderSceneInspector();
         toast(`슬롯 #${slotIdx + 1}에 추천 사진을 넣었어요`);
@@ -3418,6 +3505,7 @@
           item.src = newSrc;
           item.kind = newKind;
         }
+        renderSceneNavigator();
         renderSceneCanvas();
         renderSceneInspector();
       });
@@ -3434,6 +3522,7 @@
         multiPhotos.push({ src: cand.src, kind: cand.kind, focusX: 0.5, focusY: 0.5, kenBurns: 'none' });
         scene.photoLayout = 'spread';
         state.selectedPhotoIdx = multiPhotos.length - 1;
+        renderSceneNavigator();
         renderSceneCanvas();
         renderSceneInspector();
       });
@@ -3444,6 +3533,7 @@
         if (!multiPhotos || multiPhotos.length <= 1) return;
         multiPhotos.splice(state.selectedPhotoIdx, 1);
         state.selectedPhotoIdx = Math.max(0, state.selectedPhotoIdx - 1);
+        renderSceneNavigator();
         renderSceneCanvas();
         renderSceneInspector();
       });
@@ -4022,6 +4112,18 @@
   function initStoryboardControls() {
     $('btnPrevScene').addEventListener('click', () => goToScene(state.selectedSceneIdx - 1));
     $('btnNextScene').addEventListener('click', () => goToScene(state.selectedSceneIdx + 1));
+    if ($('sbFilmstrip')) {
+      $('sbFilmstrip').addEventListener(
+        'wheel',
+        (e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            $('sbFilmstrip').scrollLeft += e.deltaY;
+            e.preventDefault();
+          }
+        },
+        { passive: false }
+      );
+    }
     $('sceneJumpInput').addEventListener('change', () => {
       const num = parseInt($('sceneJumpInput').value, 10);
       if (Number.isFinite(num) && num >= 1) {
@@ -4249,6 +4351,7 @@
                 arr[slotIdx].kind = data.kind;
               }
             }
+            renderSceneNavigator();
             renderSceneCanvas();
             renderSceneInspector();
             toast(`사진 첨부 완료: ${data.name}`);

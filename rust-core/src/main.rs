@@ -35,7 +35,7 @@ pub enum RenderMode {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Launch local Recap Studio v2.6 Desktop GUI server
+    /// Launch local Recap Studio v2.7 Desktop GUI server
     Gui {
         #[arg(long, default_value_t = 3456)]
         port: u16,
