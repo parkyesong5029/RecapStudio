@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.7 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v2.7.1 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Gaegu:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Song+Myung&display=swap" />
   <link rel="stylesheet" href="/styles.css" />
@@ -265,7 +265,7 @@
               <label>템플릿</label>
               <div class="brief-tpl-card" id="briefTemplateSummary">
                 <div class="brief-tpl-left">
-                  <div class="brief-tpl-swatch" id="briefTplSwatch"></div>
+                  <div class="brief-tpl-swatch" id="briefTplSwatch"><svg class="ic" aria-hidden="true"><use href="#i-layout-grid"></use></svg></div>
                   <div class="min-w-0">
                     <div class="brief-tpl-name" id="briefTplName">자동 추천</div>
                     <div class="brief-tpl-meta" id="briefTplMeta">소재를 분석해 어울리는 스타일을 찾아요</div>
@@ -424,7 +424,7 @@
             <div class="tpl-toolbar-row">
               <div class="tpl-filter-bar" id="tplFilterBar">
                 <button type="button" class="chip-btn active" data-tpl-cat="all">전체 (12)</button>
-                <button type="button" class="chip-btn" data-tpl-cat="custom">내 템플릿 (<span id="customTplCountBadge">0</span>)</button>
+                <button type="button" class="chip-btn" data-tpl-cat="custom"><span>내 템플릿 (<span id="customTplCountBadge">0</span>)</span></button>
                 <button type="button" class="chip-btn" data-tpl-cat="travel">여행·브이로그</button>
                 <button type="button" class="chip-btn" data-tpl-cat="cinema">시네마·필름</button>
                 <button type="button" class="chip-btn" data-tpl-cat="reels">릴스·쇼츠</button>
@@ -533,7 +533,7 @@
                   <button type="button" class="canvas-tool-btn" id="btnToolAiBbox" title="화면 위 영역을 드래그해 이미지를 생성해요"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">영역 생성</span></button>
                 </div>
                 <div class="canvas-view-meta">
-                  <span class="canvas-aspect-badge" id="canvasAspectBadge">16:9 가로</span>
+                  <span class="canvas-aspect-badge" id="canvasAspectBadge" hidden>16:9 가로</span>
                   <button type="button" class="btn btn-ghost btn-xs" id="btnToggleStageZoom" title="세로 화면을 크게 펼쳐서 편집해요" hidden><svg class="ic ic-sm" aria-hidden="true"><use href="#i-maximize-2"></use></svg><span class="btn-label">크게 보기</span></button>
                 </div>
               </div>
@@ -622,7 +622,7 @@
                 <h3>이미지 생성</h3>
               </div>
               <div class="nb-auth-mode-switch" role="group" aria-label="이미지 생성 계정 방식" title="Google 계정 로그인 또는 API 키로 이미지를 생성해요">
-                <button type="button" class="subtab-pill active" data-nb-auth="antigravity">안티그래비티 Pro 구글 계정</button>
+                <button type="button" class="subtab-pill active" data-nb-auth="antigravity">Google 계정</button>
                 <button type="button" class="subtab-pill" data-nb-auth="apikey">Gemini API 키</button>
                 <button type="button" class="subtab-pill" data-nb-auth="openai">GPT Image (OpenAI)</button>
               </div>
@@ -672,8 +672,8 @@
 
             <div class="nb-controls">
               <div class="form-group">
-                <label for="nbPrompt">만들고 싶은 이미지 설명 (한국어 / 영어)</label>
-                <textarea id="nbPrompt" rows="2" placeholder="예: 따뜻한 햇살이 비치는 여름 제주 바다 위를 날아가는 하얀 종이비행기, 35mm 필름 감성 일러스트, 텍스트 없음"></textarea>
+                <label for="nbPrompt">설명</label>
+                <textarea id="nbPrompt" rows="2" placeholder="예: 여름 바다 위를 나는 종이비행기, 필름 감성"></textarea>
               </div>
 
               <div class="nb-chip-row">
@@ -709,14 +709,14 @@
                   <label for="nbSize">해상도</label>
                   <select id="nbSize">
                     <option value="1K">1K (빠름)</option>
-                    <option value="2K" selected>2K (추천 선명도)</option>
+                    <option value="2K" selected>2K (추천)</option>
                     <option value="4K">4K (초고해상도)</option>
                   </select>
                 </div>
                 <div class="form-group">
                   <label for="nbTarget">저장 위치</label>
                   <select id="nbTarget">
-                    <option value="media">사진·영상 (장면 사진)</option>
+                    <option value="media">장면 사진</option>
                     <option value="cutouts">스티커·누끼 에셋</option>
                   </select>
                 </div>
@@ -780,17 +780,17 @@
               <span class="job-dot idle" id="jobDot"></span>
             </div>
             <div class="job-visual-main">
-              <div class="job-visual-head" id="jobLabel">준비 완료</div>
+              <div class="job-visual-head" id="jobLabel">소재를 추가해 주세요</div>
               <div class="job-visual-sub" id="jobSubDetail"></div>
             </div>
             <div class="job-visual-meta">
-              <span class="job-eta-badge" id="jobEtaPill">대기 중</span>
+              <span class="job-eta-badge" id="jobEtaPill" hidden></span>
               <span class="job-elapsed-mini" id="jobElapsed"></span>
-              <span class="job-pct-badge" id="jobPctPill">0%</span>
+              <span class="job-pct-badge" id="jobPctPill" hidden>0%</span>
             </div>
           </div>
 
-          <div class="job-progress-track" aria-hidden="true">
+          <div class="job-progress-track" id="jobProgressTrack" aria-hidden="true" hidden>
             <div class="job-progress-fill" id="jobProgressFill" style="width:0%"></div>
           </div>
 
@@ -832,7 +832,7 @@
           </div>
 
           <div class="quick-prompts">
-            <button type="button" class="chip-btn chip-accent" data-quick="full"><span class="btn-label">전체 자동 제작</span></button>
+            <button type="button" class="chip-btn" data-quick="full"><span class="btn-label">전체 자동 제작</span></button>
             <button type="button" class="chip-btn" data-quick="direct"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-layout-grid"></use></svg><span class="btn-label">장면 재구성</span></button>
             <button type="button" class="chip-btn" data-quick="captions"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-captions"></use></svg><span class="btn-label">자막 다듬기</span></button>
           </div>
@@ -859,7 +859,7 @@
         <span class="statusbar-sep" aria-hidden="true">·</span>
         <span class="wb-agent-active statusbar-item" id="wbAgentSummary">에이전트 확인 중</span>
         <span class="statusbar-sep" aria-hidden="true">·</span>
-        <span class="statusbar-ver">v2.7</span>
+        <span class="statusbar-ver">v2.7.1</span>
       </div>
     </footer>
   </div>

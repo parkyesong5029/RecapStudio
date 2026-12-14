@@ -390,6 +390,12 @@
     return `일시적인 오류가 발생했어요: ${t.slice(0, 160)}`;
   }
 
+  function isReadinessComplete() {
+    return ['pillBrief', 'pillMedia', 'pillAudio', 'pillTimeline'].every((id) =>
+      $(id)?.classList.contains('ready')
+    );
+  }
+
   function renderJobProgressUI(job) {
     if (!job) return;
     state.lastJob = job;
@@ -401,6 +407,7 @@
     const etaPill = $('jobEtaPill');
     const elapsedEl = $('jobElapsed');
     const pctPill = $('jobPctPill');
+    const track = $('jobProgressTrack') || card?.querySelector('.job-progress-track');
     const fill = $('jobProgressFill');
     const stepsEl = $('jobMiniSteps');
     const errEl = $('jobFriendlyError');
@@ -418,19 +425,26 @@
 
     const stepTotal = Number(job.stepTotal || 0);
     const stepIndex = Number(job.stepIndex || 0);
-    const baseStepName = String(job.stepName || job.label || '준비 완료').replace(/^[\u2713\u26A0\u23F9]\s*/, '');
+    // 대기/완료/실패 문구와 구분되도록 작업 중 단계명만 추출
+    const baseStepName = String(job.stepName || job.label || '').replace(/^[\u2713\u26A0\u23F9]\s*/, '');
     if (isRunning) {
+      const runningLabel = baseStepName || '진행 중';
       head.textContent = stepTotal > 1 && stepIndex > 0
-        ? `[${stepIndex}/${stepTotal}단계] ${baseStepName}`
-        : baseStepName;
+        ? `[${stepIndex}/${stepTotal}단계] ${runningLabel}`
+        : runningLabel;
     } else if (isDone) {
-      head.innerHTML = `${icon('check', 'ic-sm ic-ok')}<span>${escapeHtml(baseStepName)}</span>`;
+      head.innerHTML = `${icon('check', 'ic-sm ic-ok')}<span>완료</span>`;
     } else if (isErr) {
-      head.innerHTML = `${icon('triangle-alert', 'ic-sm ic-warn')}<span>${escapeHtml(job.label || '작업 중 문제가 발생했어요')}</span>`;
+      head.innerHTML = `${icon('triangle-alert', 'ic-sm ic-danger')}<span>문제가 생겼어요</span>`;
+      const errKey = `${job.label || ''}|${job.subDetail || ''}|${job.elapsedMs || ''}`;
+      if ($('techLogDetails') && state.lastAutoOpenedErrKey !== errKey) {
+        $('techLogDetails').open = true;
+        state.lastAutoOpenedErrKey = errKey;
+      }
     } else if (isStopped) {
       head.innerHTML = `${icon('square', 'ic-sm')}<span>작업을 멈췄어요</span>`;
     } else {
-      head.textContent = '준비 완료';
+      head.textContent = isReadinessComplete() ? '제작할 수 있어요' : '소재를 추가해 주세요';
     }
 
     if (sub) {
@@ -439,7 +453,7 @@
       } else if (isDone) {
         sub.textContent = job.subDetail || '미리보기와 장면 편집에서 결과를 확인해요.';
       } else if (isErr) {
-        sub.textContent = job.subDetail || '문제가 생겨 멈췄어요. 안내 내용을 확인해요.';
+        sub.textContent = job.subDetail || '문제가 생겨 멈췄어요. 실행 로그를 확인해요.';
       } else if (isStopped) {
         sub.textContent = '작업을 멈췄어요.';
       } else {
@@ -449,30 +463,30 @@
 
     const pct = Math.max(0, Math.min(100, Math.round(Number(job.progressPct ?? (isDone ? 100 : 0)))));
     fill.style.width = `${pct}%`;
-    if (pctPill) pctPill.textContent = `${pct}%`;
+    if (track) track.hidden = !isRunning;
+    if (pctPill) {
+      pctPill.hidden = !isRunning;
+      pctPill.textContent = `${pct}%`;
+    }
 
     if (etaPill) {
       if (isRunning) {
+        etaPill.hidden = false;
         if (job.etaSec != null && Number.isFinite(Number(job.etaSec))) {
           const eta = Math.max(1, Math.round(Number(job.etaSec)));
           etaPill.textContent = `약 ${formatDurationKo(eta)} 남음`;
         } else {
           etaPill.textContent = '진행 중';
         }
-      } else if (isDone) {
-        etaPill.textContent = '완료됨';
-      } else if (isErr) {
-        etaPill.textContent = '확인 필요';
-      } else if (isStopped) {
-        etaPill.textContent = '중지됨';
       } else {
-        etaPill.textContent = '대기 중';
+        etaPill.hidden = true;
+        etaPill.textContent = '';
       }
     }
 
     if (elapsedEl) {
       const sec = Math.max(0, Math.round(Number(job.elapsedMs || 0) / 1000));
-      elapsedEl.textContent = sec > 0 ? `경과 ${formatDurationKo(sec)}` : '';
+      elapsedEl.textContent = isRunning && sec > 0 ? `경과 ${formatDurationKo(sec)}` : '';
     }
 
     if (stepsEl) {
@@ -753,6 +767,10 @@
       $('pillMedia').classList.toggle('ready', (s.mediaCount ?? 0) > 0);
       $('pillAudio').classList.toggle('ready', Boolean(s.hasAudioMap));
       $('pillTimeline').classList.toggle('ready', Boolean(s.hasTimeline));
+
+      if (!state.isJobRunning && (!state.lastJob || (state.lastJob.status || 'idle') === 'idle')) {
+        renderJobProgressUI(state.lastJob || { status: 'idle', progressPct: 0 });
+      }
 
       if ($('outputDirInput') && document.activeElement !== $('outputDirInput')) {
         $('outputDirInput').value = s.outputDir || '';
@@ -4469,11 +4487,7 @@
     // Always keep model selector enabled across Antigravity Google Login, Gemini API, and OpenAI modes
     sel.disabled = false;
     if (lbl) {
-      lbl.textContent = isOpenAi
-        ? '모델 선택 (OpenAI GPT Image)'
-        : mode === 'antigravity'
-          ? '모델 선택 (나노/네온 바나나 3 자유 선택)'
-          : '모델 선택 (Gemini API)';
+      lbl.textContent = '모델';
     }
   }
 
@@ -4499,10 +4513,10 @@
         ? 'Antigravity Google 계정 연결됨'
         : s.installed
           ? 'Antigravity Google 계정 로그인 필요'
-          : 'Antigravity 도구 미설치';
+          : 'Antigravity 미설치';
       $('agyAuthTitle').textContent = titleText;
       const cleanSub = String(s.statusText || '')
-        .replace(/\s*CLI\s*\(agy\)/gi, ' 도구')
+        .replace(/\s*CLI\s*\(agy\)/gi, '')
         .replace(/\s+/g, ' ')
         .trim();
       $('agyAuthSub').textContent = cleanSub && cleanSub !== titleText ? cleanSub : '';
@@ -4887,6 +4901,7 @@
 
     document.querySelectorAll('[data-quick]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-quick]').forEach((b) => b.classList.toggle('active', b === btn));
         const key = btn.dataset.quick;
         if (key === 'full') {
           const typedPrompt = $('agentPromptInput').value.trim();
@@ -5016,15 +5031,16 @@
     }
 
     const customThumb = customSpec?.previewImage || customSpec?.previewUrl;
-    if (customThumb) {
-      swatchEl.style.setProperty('--tpl-bg', '#181c26');
+    swatchEl.style.removeProperty('--tpl-bg');
+    if (isAuto) {
+      // 자동 추천 상태에서는 단색 강조 사각형 대신 중립 아이콘 표시
+      swatchEl.innerHTML = icon('layout-grid');
+    } else if (customThumb) {
       swatchEl.innerHTML = `<img src="${escapeHtml(customThumb)}" alt="${escapeHtml(customSpec.nameKo || '')}" class="brief-tpl-thumb" />`;
     } else if (spec?.preview_image) {
-      swatchEl.style.setProperty('--tpl-bg', spec.bg_hex || '#181c26');
       swatchEl.innerHTML = `<img src="${escapeHtml(spec.preview_image)}" alt="${escapeHtml(spec.name_ko || '')}" class="brief-tpl-thumb" />`;
-    } else if (spec?.accent_hex) {
-      swatchEl.innerHTML = '';
-      swatchEl.style.setProperty('--tpl-bg', spec.accent_hex || spec.bg_hex || '#222');
+    } else {
+      swatchEl.innerHTML = icon('layout-grid');
     }
   }
 

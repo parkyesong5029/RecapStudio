@@ -192,7 +192,7 @@ textarea {
 
 /* Top Bar */
 .topbar {
-  height: 54px;
+  height: 46px;
   flex-shrink: 0;
   background: var(--bg-1);
   border-bottom: 1px solid var(--line);
@@ -218,8 +218,8 @@ textarea {
 }
 
 .brand-logo {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--r-md);
   flex-shrink: 0;
 }
@@ -457,11 +457,6 @@ textarea {
   white-space: nowrap;
 }
 
-.btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 .btn-sm {
   padding: 5px 8px;
   font-size: var(--fs-12);
@@ -582,11 +577,6 @@ textarea {
 .pane-tab:hover {
   color: var(--text-1);
   background: var(--bg-2);
-}
-
-.pane-tab.active {
-  color: var(--text-1);
-  border-bottom-color: var(--accent);
 }
 
 .tab-count {
@@ -1096,11 +1086,6 @@ textarea {
   color: var(--text-1);
 }
 
-.center-tab.active {
-  color: var(--text-1);
-  border-bottom-color: var(--accent);
-}
-
 .hw-badge {
   font-family: var(--font-mono);
   font-size: var(--fs-11);
@@ -1311,6 +1296,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  row-gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -1340,6 +1326,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
 .scene-jump-wrap {
@@ -1528,6 +1516,9 @@ textarea {
   font-size: var(--fs-12);
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .validation-banner.ok {
@@ -1620,7 +1611,8 @@ textarea {
 }
 
 .canvas-clickable-text {
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
   outline: 3px dashed transparent;
   transition: border-color var(--dur-fast) var(--ease);
 }
@@ -1630,7 +1622,8 @@ textarea {
 }
 
 .canvas-photo-slot {
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
   transition: opacity var(--dur-fast) var(--ease);
 }
 
@@ -2138,7 +2131,7 @@ textarea {
   align-items: center;
   gap: var(--sp-1);
   border: 1px solid var(--line);
-  background: var(--bg-2);
+  background: transparent;
   color: var(--text-2);
   padding: 4px 8px;
   border-radius: var(--r-md);
@@ -2153,9 +2146,10 @@ textarea {
   border-color: var(--line-strong);
 }
 
-.chip-accent {
-  border-color: var(--accent);
-  color: var(--warn);
+.chip-btn.active {
+  background: var(--bg-2);
+  color: var(--text-1);
+  border-color: var(--line-strong);
 }
 
 .composer-actions {
@@ -2506,6 +2500,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--bg-2);
+  color: var(--text-3);
   border: 1px solid var(--line-strong);
 }
 
@@ -2862,7 +2858,7 @@ textarea {
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  background: var(--bg-1);
+  background: var(--tpl-bg, var(--bg-0));
   border-bottom: 1px solid var(--line);
 }
 
@@ -2976,6 +2972,7 @@ textarea {
 }
 
 .insp-font-sample-title {
+  font-family: var(--cf-title, var(--font-sans));
   font-size: var(--fs-15);
   font-weight: var(--fw-semibold);
   color: var(--text-1);
@@ -2983,6 +2980,7 @@ textarea {
 }
 
 .insp-font-sample-cap {
+  font-family: var(--cf-cap, var(--font-sans));
   font-size: var(--fs-12);
   color: var(--text-2);
   line-height: 1.35;
@@ -3227,16 +3225,6 @@ textarea {
   white-space: nowrap;
 }
 
-.canvas-clickable-text {
-  cursor: grab;
-  touch-action: none;
-}
-
-.canvas-photo-slot {
-  cursor: grab;
-  touch-action: none;
-}
-
 .canvas-clickable-text.is-dragging,
 .canvas-photo-slot.is-dragging {
   cursor: grabbing;
@@ -3279,6 +3267,7 @@ textarea {
   border: none;
   padding: 0;
   color: var(--text-1);
+  font-family: var(--cf-fam, var(--font-sans));
   font-size: var(--fs-12);
   cursor: pointer;
   overflow: hidden;
@@ -3305,17 +3294,7 @@ textarea {
   color: var(--danger);
 }
 
-/* ---------- v2.6.0 Friendly Progress Card, Responsive 9:16 Stage, AI BBox & Clip Audio ---------- */
-.storyboard-toolbar {
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-
-.scene-nav-controls {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
+/* ---------- 상태 진행 카드 · 반응형 9:16 스테이지 · 영역 지정 · 현장음 ---------- */
 @keyframes spinRing {
   0% { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
@@ -3420,6 +3399,9 @@ textarea {
 }
 
 .job-visual-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-13);
   font-weight: var(--fw-semibold);
   color: var(--text-1);
@@ -3451,22 +3433,10 @@ textarea {
   font-weight: var(--fw-semibold);
   padding: 2px 7px;
   border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--info) 16%, transparent);
-  color: var(--info);
-  border: 1px solid color-mix(in srgb, var(--info) 35%, transparent);
+  background: var(--bg-2);
+  color: var(--text-2);
+  border: 1px solid var(--line);
   white-space: nowrap;
-}
-
-.job-visual-card.done .job-eta-badge {
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
-  color: var(--ok);
-  border-color: var(--ok);
-}
-
-.job-visual-card.err .job-eta-badge {
-  background: color-mix(in srgb, var(--danger) 16%, transparent);
-  color: var(--danger);
-  border-color: var(--danger);
 }
 
 .job-elapsed-mini {
@@ -3978,24 +3948,6 @@ textarea {
 }
 
 /* Phase 1: 아이콘·레이블 수평 정렬 및 상태 아이콘 유틸리티 */
-.validation-banner {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.job-visual-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.job-mini-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .tech-log-title {
   display: inline-flex;
   align-items: center;
@@ -4126,28 +4078,8 @@ textarea {
   font-size: var(--fs-11);
 }
 
-.custom-font-chip-apply {
-  font-family: var(--cf-fam, var(--font-sans));
-}
-
-.insp-font-sample-title {
-  font-family: var(--cf-title, var(--font-sans));
-}
-
 .insp-font-sample-title.is-italic {
   font-style: italic;
-}
-
-.insp-font-sample-cap {
-  font-family: var(--cf-cap, var(--font-sans));
-}
-
-.brief-tpl-swatch {
-  background: var(--tpl-bg, var(--accent));
-}
-
-.tpl-preview-box {
-  background: var(--tpl-bg, var(--bg-0));
 }
 
 /* ---------- 1080p 스테이지 WYSIWYG 미리보기 (.st-*) ---------- */
@@ -4969,15 +4901,6 @@ textarea {
 }
 
 /* ---------- Phase 4: 상단 드롭다운 · 하단 상태바 · 단일 비율 컨트롤 · 빈 화면 · 접이식 섹션 ---------- */
-.topbar {
-  height: 46px;
-}
-
-.brand-logo {
-  width: 24px;
-  height: 24px;
-}
-
 .agent-dropdown-wrap,
 .more-menu-wrap {
   position: relative;
