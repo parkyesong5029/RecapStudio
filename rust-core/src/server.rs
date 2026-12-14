@@ -47,6 +47,7 @@ const TPL_CITY_NIGHT_NEON_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_city
 const TPL_MINIMAL_LOOKBOOK_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_minimal_lookbook.jpg");
 const TPL_PASTEL_WES_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_pastel_wes.jpg");
 const TPL_DYNAMIC_HIGHLIGHTS_JPG: &[u8] = include_bytes!("../../gui/assets/tpl_dynamic_highlights.jpg");
+const PRETENDARD_VARIABLE_WOFF2: &[u8] = include_bytes!("../../gui/assets/fonts/PretendardVariable.woff2");
 
 #[derive(Clone, Serialize)]
 struct LogLine {
@@ -4837,6 +4838,10 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             }
             "/assets/logo.png" => {
                 let _ = req.respond(bytes_resp(200, "image/png", LOGO_PNG));
+                return;
+            }
+            "/assets/fonts/PretendardVariable.woff2" => {
+                let _ = req.respond(bytes_resp(200, "font/woff2", PRETENDARD_VARIABLE_WOFF2));
                 return;
             }
             "/assets/studio_hero.jpg" => {

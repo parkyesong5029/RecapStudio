@@ -203,7 +203,7 @@
                const active = fonts.capFontId === f.id || fonts.titleFontId === f.id;
                return `
                  <div class="custom-font-chip ${active ? 'active' : ''}" title="${escapeHtml(f.label)} (${escapeHtml(f.fileName)})">
-                   <button type="button" class="custom-font-chip-apply" data-apply-custom-font="${escapeHtml(f.id)}" style="font-family:'${escapeHtml(f.familyName)}','Noto Sans KR',sans-serif;">
+                   <button type="button" class="custom-font-chip-apply" data-apply-custom-font="${escapeHtml(f.id)}" style="--cf-fam:'${escapeHtml(f.familyName)}','Noto Sans KR',sans-serif;">
                      Aa ${escapeHtml(f.label)}
                    </button>
                    <button type="button" class="custom-font-del-btn" data-del-custom-font="${escapeHtml(f.fileName)}" title="이 폰트 삭제" aria-label="이 폰트 삭제">${icon('x', 'ic-sm')}</button>
@@ -238,9 +238,9 @@
           <input type="file" id="customFontFileInput" accept=".ttf,.otf,.woff2,.woff" multiple hidden />
         </div>
         ${customChipsHtml}
-        <div class="insp-font-preview" id="inspFontPreview">
-          <div class="insp-font-sample-title" style="font-family:${fonts.titleCss};font-style:${fonts.titleItalicOk ? 'italic' : 'normal'};">${escapeHtml(sampleTitle)}</div>
-          <div class="insp-font-sample-cap" style="font-family:${fonts.capCss};">${escapeHtml(sampleCap)}</div>
+        <div class="insp-font-preview" id="inspFontPreview" style="--cf-title:${escapeHtml(fonts.titleCss)};--cf-cap:${escapeHtml(fonts.capCss)};">
+          <div class="insp-font-sample-title ${fonts.titleItalicOk ? 'is-italic' : ''}">${escapeHtml(sampleTitle)}</div>
+          <div class="insp-font-sample-cap">${escapeHtml(sampleCap)}</div>
         </div>
       </div>
     `;
@@ -742,14 +742,14 @@
           return `
             <div class="project-row ${active ? 'active' : ''}">
               <div>
-                <div style="font-weight:700;font-size:13px;">${escapeHtml(p.name)}</div>
+                <div class="project-row-name">${escapeHtml(p.name)}</div>
                 <div class="project-row-meta">테마: ${escapeHtml(p.theme || 'warm-retreat')} · 사진/영상 ${p.mediaCount}개 · 음악 ${p.bgmCount}곡 · 목표길이: ${durText}</div>
               </div>
               <div class="project-row-actions">
                 ${
                   active
-                    ? '<span class="btn btn-xs" style="background:rgba(56,178,122,0.2);color:#7ee0ad;cursor:default;">현재 열림</span>'
-                    : `<button type="button" class="btn btn-primary btn-xs proj-switch" data-id="${escapeHtml(p.id)}">열기</button>`
+                    ? '<span class="project-active-pill">현재 열림</span>'
+                    : `<button type="button" class="btn btn-secondary btn-xs proj-switch" data-id="${escapeHtml(p.id)}">열기</button>`
                 }
                 <button type="button" class="btn btn-ghost btn-xs proj-rename" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}">이름</button>
                 <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle proj-del" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}">삭제</button>
@@ -1454,7 +1454,7 @@
               <div class="yt-card-body">
                 <div class="yt-card-title">${escapeHtml(v.title)}</div>
                 <div class="yt-card-chan">${escapeHtml(v.channel)}</div>
-                <button type="button" class="btn btn-primary btn-xs" style="margin-top:auto;">이 음악 선택</button>
+                <button type="button" class="btn btn-secondary btn-xs mt-auto">이 음악 선택</button>
               </div>
             </div>
           `
@@ -1501,15 +1501,13 @@
       const sections = Array.isArray(d.sections) ? d.sections : [];
       const tracks = Array.isArray(d.tracks) ? d.tracks : [];
       const total = d.durationSec || 1;
-      const colors = ['#35588a', '#4c8bf5', '#d08b36', '#e59a3c', '#3d8f6b', '#52657a'];
-
       const secHtml = sections.length
         ? `<div class="section-bar">${sections
             .map((sec, idx) => {
               const sStart = sec.startSec ?? 0;
               const sEnd = sec.endSec ?? total;
               const pct = Math.max(6, ((sEnd - sStart) / total) * 100);
-              return `<div class="section-seg" style="width:${pct.toFixed(1)}%;background:${colors[idx % colors.length]}" title="${escapeHtml(sec.label || '')}">${escapeHtml(sec.label || '')}</div>`;
+              return `<div class="section-seg sec-seg-${idx % 6}" style="width:${pct.toFixed(1)}%" title="${escapeHtml(sec.label || '')}">${escapeHtml(sec.label || '')}</div>`;
             })
             .join('')}</div>`
         : '';
@@ -1711,7 +1709,7 @@
 
   function renderMediaImgOrVidHtml(item, extraStyle = '', applyOffset = false) {
     if (!item || !item.src) {
-      return '<div style="width:100%;height:100%;background:#2a2d35;display:flex;align-items:center;justify-content:center;color:#999;font-size:28px;">사진 없음</div>';
+      return '<div class="st-empty-media">사진 없음</div>';
     }
     const url = mediaSrcToPreviewUrl(item.src);
     const fx = Math.round((item.focusX ?? 0.5) * 100);
@@ -1740,8 +1738,7 @@
     const isSquare = Math.abs(tlW - tlH) < Math.min(tlW, tlH) * 0.12;
 
     if (!tl || !Array.isArray(tl.scenes) || !tl.scenes.length) {
-      stage.innerHTML =
-        `<div style="width:${tlW}px;height:${tlH}px;display:flex;align-items:center;justify-content:center;color:#9a968e;font-size:38px;">아직 장면 구성이 없어요.</div>`;
+      stage.innerHTML = `<div class="st-empty-stage" style="width:${tlW}px;height:${tlH}px;">아직 장면 구성이 없어요.</div>`;
       updateCanvasScale();
       return;
     }
@@ -1759,7 +1756,7 @@
 
     if (scene.type === 'single' || scene.type === 'full-bleed') {
       bodyHtml = `
-        <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;">
+        <div class="canvas-photo-slot st-abs-full ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media">
           ${renderMediaImgOrVidHtml(scene.media, '', true)}
         </div>
       `;
@@ -1774,22 +1771,22 @@
         ? isDiag ? 'clip-path:polygon(0 16%,100% 0,100% 100%,0 100%);' : ''
         : isDiag ? 'clip-path:polygon(16.5% 0,100% 0,100% 100%,0 100%);' : '';
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:${palette.cream};overflow:hidden;">
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;left:0;top:0;width:${paneW};height:${paneH};overflow:hidden;${lClip}">
+        <div class="st-fill st-bg-crm">
+          <div class="canvas-photo-slot st-split-pane ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="left:0;top:0;width:${paneW};height:${paneH};${lClip}">
             ${renderMediaImgOrVidHtml(scene.leftMedia, '', true)}
           </div>
-          <div class="canvas-photo-slot ${state.selectedPhotoIdx === 1 ? 'active-photo' : ''}" data-photo-idx="1" data-drag-mode="media" style="position:absolute;right:0;bottom:0;width:${paneW};height:${paneH};overflow:hidden;${rClip}">
+          <div class="canvas-photo-slot st-split-pane ${state.selectedPhotoIdx === 1 ? 'active-photo' : ''}" data-photo-idx="1" data-drag-mode="media" style="right:0;bottom:0;width:${paneW};height:${paneH};${rClip}">
             ${renderMediaImgOrVidHtml(scene.rightMedia, '', true)}
           </div>
           ${
             isPortrait
-              ? `<svg viewBox="0 0 1080 1920" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;"><line x1="0" y1="${isDiag ? 1046 : 960}" x2="1080" y2="${isDiag ? 874 : 960}" stroke="#FFFFFF" stroke-width="10"/></svg>`
-              : `<svg viewBox="0 0 1920 1080" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;"><line x1="${isDiag ? 1046 : 960}" y1="0" x2="${isDiag ? 874 : 960}" y2="1080" stroke="#FFFFFF" stroke-width="10"/></svg>`
+              ? `<svg viewBox="0 0 1080 1920" class="st-split-svg"><line x1="0" y1="${isDiag ? 1046 : 960}" x2="1080" y2="${isDiag ? 874 : 960}" stroke="#FFFFFF" stroke-width="10"/></svg>`
+              : `<svg viewBox="0 0 1920 1080" class="st-split-svg"><line x1="${isDiag ? 1046 : 960}" y1="0" x2="${isDiag ? 874 : 960}" y2="1080" stroke="#FFFFFF" stroke-width="10"/></svg>`
           }
-          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '21%'};${isPortrait ? 'top:24%;' : 'bottom:22%;'}transform:translateX(-50%) rotate(-2deg);background:${palette.cream};color:${palette.textDark};font-family:${capCss};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
+          <div class="canvas-clickable-text st-split-label st-split-l" data-edit-field="splitLabels">
             ${escapeHtml(scene.leftLabel || '왼쪽 문구 (클릭 수정)')}
           </div>
-          <div class="canvas-clickable-text" data-edit-field="splitLabels" style="position:absolute;left:${isPortrait ? '50%' : '77%'};bottom:${isPortrait ? '16%' : '22%'};transform:translateX(-50%) rotate(1.8deg);background:${palette.cream};color:${palette.textDark};font-family:${capCss};font-size:36px;padding:10px 26px;box-shadow:0 8px 24px rgba(15,24,48,0.22);border-radius:3px;z-index:30;">
+          <div class="canvas-clickable-text st-split-label st-split-r" data-edit-field="splitLabels">
             ${escapeHtml(scene.rightLabel || '오른쪽 문구 (클릭 수정)')}
           </div>
         </div>
@@ -1845,23 +1842,34 @@
           const rot = p.rotationDeg ?? l.rot;
           const sc = p.cardScale ?? 1;
           return `
-            <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${l.left}" data-base-top="${l.top}"
-                 style="position:absolute;left:${lp}px;top:${tp}px;width:${l.width}px;height:${l.height}px;background:#fff;padding:16px 16px 52px 16px;border-radius:3px;box-shadow:0 16px 40px rgba(18,28,52,0.24);transform:rotate(${rot}deg) scale(${sc});z-index:${10 + idx};display:flex;flex-direction:column;">
-              <div style="width:100%;flex:1;overflow:hidden;background:#eae6dc;">${renderMediaImgOrVidHtml(p)}</div>
-              ${p.label ? `<div style="height:36px;display:flex;align-items:center;justify-content:center;font-family:${capCss};font-size:28px;color:${palette.textDark};margin-top:8px;">${escapeHtml(p.label)}</div>` : ''}
+            <div class="canvas-photo-slot st-card-paper ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${l.left}" data-base-top="${l.top}"
+                 style="left:${lp}px;top:${tp}px;width:${l.width}px;height:${l.height}px;transform:rotate(${rot}deg) scale(${sc});z-index:${10 + idx};">
+              <div class="st-card-photo-well">${renderMediaImgOrVidHtml(p)}</div>
+              ${p.label ? `<div class="st-card-label">${escapeHtml(p.label)}</div>` : ''}
             </div>
           `;
         })
         .join('');
 
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;padding:${isPortrait || isSquare ? 18 : 28}px;background:repeating-linear-gradient(-45deg,${sa} 0 24px,${palette.cream} 24px 44px,${sb} 44px 68px,${palette.cream} 68px 88px);">
-          <div style="position:relative;width:100%;height:100%;background:${palette.cream};border-radius:4px;overflow:hidden;">
-            <div class="canvas-clickable-text" data-edit-field="location" style="position:absolute;left:${isPortrait || isSquare ? 64 : 110}px;top:${isPortrait ? 68 : isSquare ? 48 : 220}px;width:${isPortrait || isSquare ? tlW - 160 : 580}px;z-index:20;">
-              <div style="font-family:${titleCss};font-style:${titleItalicOk ? 'italic' : 'normal'};font-weight:700;font-size:${isPortrait ? 78 : isSquare ? 74 : 120}px;line-height:1.02;color:${palette.primary};transform:${isPortrait || isSquare ? 'rotate(-2.5deg)' : 'rotate(-6deg)'};transform-origin:left center;">
+        <div class="st-postcard-frame">
+          <svg class="st-svg-bg" viewBox="0 0 ${tlW} ${tlH}" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <pattern id="stAirmailPat" width="88" height="88" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                <rect x="0" y="0" width="24" height="88" fill="${escapeHtml(sa)}"/>
+                <rect x="24" y="0" width="20" height="88" fill="${escapeHtml(palette.cream)}"/>
+                <rect x="44" y="0" width="24" height="88" fill="${escapeHtml(sb)}"/>
+                <rect x="68" y="0" width="20" height="88" fill="${escapeHtml(palette.cream)}"/>
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#stAirmailPat)"/>
+          </svg>
+          <div class="st-postcard-inner">
+            <div class="canvas-clickable-text st-location-box" data-edit-field="location" style="width:${isPortrait || isSquare ? tlW - 160 : 580}px;">
+              <div class="st-location-title">
                 ${escapeHtml(scene.locationTitle || 'Memories')}
               </div>
-              <div style="margin-top:${isPortrait ? 18 : 42}px;margin-left:18px;font-family:${capCss};font-size:${isPortrait ? 24 : 28}px;font-weight:600;letter-spacing:4px;color:${palette.textDark};opacity:0.78;">
+              <div class="st-location-sub">
                 ${escapeHtml(scene.locationSubtitle || '부제 클릭하여 수정')}
               </div>
             </div>
@@ -1913,7 +1921,7 @@
       const heroIdx = photos.length >= 3 ? 1 : 0;
 
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
+        <div class="st-fill st-bg-nvy">
           ${photos
             .map((p, idx) => {
               const s = cards[idx] || cards[0];
@@ -1924,10 +1932,10 @@
               const sc = p.cardScale ?? 1;
               const lbl = isHero ? scene.stackCaption || p.label : p.label;
               return `
-                <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${s.left}" data-base-top="${s.top}"
-                     style="position:absolute;left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;background:#fff;padding:${isHero ? '22px 22px 76px 22px' : '16px 16px 56px 16px'};border-radius:4px;box-shadow:0 24px 60px rgba(5,10,26,0.5);transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};display:flex;flex-direction:column;">
-                  <div style="width:100%;flex:1;overflow:hidden;background:#e5e1d8;">${renderMediaImgOrVidHtml(p)}</div>
-                  <div ${isHero ? 'class="canvas-clickable-text" data-edit-field="stackCaption"' : ''} style="position:absolute;left:20px;right:20px;bottom:14px;text-align:center;font-family:${capCss};font-size:${isHero ? 38 : 26}px;color:${palette.textDark};">
+                <div class="canvas-photo-slot st-polaroid-card ${isHero ? 'st-polaroid-hero' : ''} ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${s.left}" data-base-top="${s.top}"
+                     style="left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};">
+                  <div class="st-polaroid-well">${renderMediaImgOrVidHtml(p)}</div>
+                  <div ${isHero ? 'class="canvas-clickable-text st-polaroid-cap"' : 'class="st-polaroid-cap"'}${isHero ? ' data-edit-field="stackCaption"' : ''}>
                     ${escapeHtml(lbl || (isHero ? '문구 클릭 수정' : ''))}
                   </div>
                 </div>
@@ -1939,11 +1947,11 @@
     } else if (scene.type === 'cutout-hero') {
       const cutUrl = scene.cutoutSrc ? mediaSrcToPreviewUrl(scene.cutoutSrc) : '';
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:${scene.bgColor || palette.cream};overflow:hidden;">
-          ${scene.bgMedia ? `<div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;opacity:0.45;filter:blur(8px);">${renderMediaImgOrVidHtml(scene.bgMedia, '', true)}</div>` : ''}
-          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:${isPortrait ? 520 : 680}px;height:${isPortrait ? 520 : 680}px;border-radius:50%;background:${palette.secondary};opacity:0.45;pointer-events:none;"></div>
-          ${cutUrl ? `<img src="${escapeHtml(cutUrl)}" draggable="false" style="position:relative;z-index:10;height:86%;margin:7% auto 0;display:block;object-fit:contain;filter:drop-shadow(0 0 14px #fff);pointer-events:none;" />` : ''}
-          <div class="canvas-clickable-text" data-edit-field="heroWord" style="position:absolute;right:${isPortrait ? '60px' : '130px'};top:38%;z-index:20;font-size:${isPortrait ? 72 : 100}px;font-weight:700;color:${palette.navy};">
+        <div class="st-fill st-bg-cutout">
+          ${scene.bgMedia ? `<div class="canvas-photo-slot st-abs-full st-cutout-blur ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media">${renderMediaImgOrVidHtml(scene.bgMedia, '', true)}</div>` : ''}
+          <div class="st-cutout-orb"></div>
+          ${cutUrl ? `<img src="${escapeHtml(cutUrl)}" draggable="false" class="st-cutout-img" />` : ''}
+          <div class="canvas-clickable-text st-hero-word" data-edit-field="heroWord">
             ${escapeHtml(scene.heroWord || 'Moments')}
           </div>
         </div>
@@ -1992,8 +2000,16 @@
       const closing = (scene.closingLines || ['내년에도,', '같은 마음으로 함께 걷자.']).map((l) => `<div>${escapeHtml(l)}</div>`).join('');
 
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background-color:${palette.cream};background-image:repeating-linear-gradient(to bottom,transparent 0 47px,rgba(110,134,178,0.22) 47px 49px);overflow:hidden;">
-          <div style="position:absolute;left:84px;top:0;bottom:0;width:2px;background:rgba(220,110,110,0.22);"></div>
+        <div class="st-fill st-bg-crm">
+          <svg class="st-svg-bg" viewBox="0 0 ${tlW} ${tlH}" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <pattern id="stNotebookPat" width="49" height="49" patternUnits="userSpaceOnUse">
+                <line x1="0" y1="48" x2="49" y2="48" stroke="rgba(110,134,178,0.22)" stroke-width="2"/>
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#stNotebookPat)"/>
+          </svg>
+          <div class="st-notebook-margin"></div>
           ${photos
             .map((p, idx) => {
               const s = slots[idx] || slots[0];
@@ -2002,50 +2018,52 @@
               const rot = p.rotationDeg ?? s.rot;
               const sc = p.cardScale ?? 1;
               return `
-                <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${s.left}" data-base-top="${s.top}"
-                     style="position:absolute;left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;background:#fff;padding:16px 16px 52px 16px;border-radius:4px;box-shadow:0 18px 42px rgba(20,32,60,0.22);transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};display:flex;flex-direction:column;">
-                  <div style="width:100%;flex:1;overflow:hidden;background:#eae6dc;">${renderMediaImgOrVidHtml(p)}</div>
-                  ${p.label ? `<div style="position:absolute;left:16px;right:16px;bottom:10px;text-align:center;font-family:${capCss};font-size:28px;color:${palette.textDark};">${escapeHtml(p.label)}</div>` : ''}
+                <div class="canvas-photo-slot st-notebook-card ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="card" data-base-left="${s.left}" data-base-top="${s.top}"
+                     style="left:${lp}px;top:${tp}px;width:${s.w}px;height:${s.h}px;transform:rotate(${rot}deg) scale(${sc});z-index:${s.z};">
+                  <div class="st-card-photo-well">${renderMediaImgOrVidHtml(p)}</div>
+                  ${p.label ? `<div class="st-notebook-card-label">${escapeHtml(p.label)}</div>` : ''}
                 </div>
               `;
             })
             .join('')}
-          <div class="canvas-clickable-text" data-edit-field="closing" style="position:absolute;left:${isPortrait || isSquare ? 84 : 980}px;top:${isPortrait ? Math.round(tlH * 0.56) : isSquare ? 690 : 310}px;width:${isPortrait || isSquare ? tlW - 168 : 780}px;z-index:25;">
-            <div style="font-family:${capCss};font-size:${isPortrait || isSquare ? 42 : 56}px;line-height:1.45;color:${palette.textDark};">${closing}</div>
-            <div style="width:${isPortrait || isSquare ? 320 : 550}px;height:3px;background:${palette.primary};margin-top:20px;"></div>
-            <div style="margin-top:22px;margin-left:${isPortrait || isSquare ? 40 : 240}px;font-family:${titleCss};font-size:${isPortrait || isSquare ? 38 : 52}px;font-style:${titleItalicOk ? 'italic' : 'normal'};color:${palette.primary};">${escapeHtml(scene.signature || '서명 클릭 수정')}</div>
+          <div class="canvas-clickable-text st-closing-box" data-edit-field="closing" style="top:${isPortrait ? Math.round(tlH * 0.56) : isSquare ? 690 : 310}px;width:${isPortrait || isSquare ? tlW - 168 : 780}px;">
+            <div class="st-closing-lines">${closing}</div>
+            <div class="st-closing-rule"></div>
+            <div class="st-closing-sig">${escapeHtml(scene.signature || '서명 클릭 수정')}</div>
           </div>
         </div>
       `;
     } else if (scene.type === 'film-strip') {
       const photos = (scene.photos && scene.photos.length ? scene.photos : scene.media ? [scene.media] : []).slice(0, 2);
-      const padH = isPortrait ? 76 : 92;
-      const padV = isPortrait ? 86 : 90;
-      const railH = isPortrait
-        ? 'background-image:repeating-linear-gradient(to bottom,rgba(255,255,255,0.18) 0 40px,transparent 40px 84px);'
-        : 'background-image:repeating-linear-gradient(90deg,rgba(255,255,255,0.18) 0 40px,transparent 40px 84px);';
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:#120F0D;overflow:hidden;">
-          <div style="position:absolute;inset:16px;pointer-events:none;opacity:0.6;${railH}"></div>
-          <div style="position:absolute;top:${padV}px;bottom:${padV}px;left:${padH}px;right:${padH}px;display:flex;flex-direction:${isPortrait ? 'column' : 'row'};gap:24px;">
+        <div class="st-fill st-film-bg">
+          <svg class="st-svg-bg st-film-rails-svg" viewBox="0 0 ${tlW} ${tlH}" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <pattern id="stFilmRailPat" width="84" height="84" patternUnits="userSpaceOnUse">
+                <rect x="8" y="12" width="38" height="22" rx="4" fill="rgba(255,255,255,0.18)"/>
+              </pattern>
+            </defs>
+            <rect x="16" y="16" width="${tlW - 32}" height="52" fill="url(#stFilmRailPat)"/>
+            <rect x="16" y="${tlH - 68}" width="${tlW - 32}" height="52" fill="url(#stFilmRailPat)"/>
+          </svg>
+          <div class="st-film-slots">
             ${photos
               .map(
                 (p, idx) => `
-              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media"
-                   style="flex:1;position:relative;overflow:hidden;border-radius:8px;border:3px solid rgba(255,240,215,0.24);background:#1a1512;">
+              <div class="canvas-photo-slot st-film-frame ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media">
                 ${renderMediaImgOrVidHtml(p, '', true)}
               </div>
             `
               )
               .join('')}
           </div>
-          <div style="position:absolute;top:${isPortrait ? 24 : 84}px;left:${padH + 10}px;right:${padH + 10}px;display:flex;justify-content:space-between;color:${palette.secondary};font-size:22px;font-weight:700;pointer-events:none;">
+          <div class="st-film-meta">
             <span>${escapeHtml(scene.dateStamp || '35MM · KODAK PORTRA')}</span>
-            <span style="color:#ffb25c;">REC ● FILM</span>
+            <span class="st-film-rec">REC ● FILM</span>
           </div>
           ${
             scene.locationTitle
-              ? `<div style="position:absolute;bottom:${padV + 16}px;left:${padH + 18}px;color:#fff7ea;font-size:${isPortrait ? 42 : 52}px;font-weight:700;text-shadow:0 4px 16px rgba(0,0,0,0.8);pointer-events:none;">${escapeHtml(scene.locationTitle)}</div>`
+              ? `<div class="st-film-title">${escapeHtml(scene.locationTitle)}</div>`
               : ''
           }
         </div>
@@ -2054,20 +2072,19 @@
       const photos = (scene.photos && scene.photos.length ? scene.photos : scene.media ? [scene.media] : []).slice(0, 3);
       const cols = isPortrait ? (photos.length >= 2 ? '1fr 1fr' : '1fr') : photos.length === 1 ? '1fr' : photos.length === 2 ? '1.3fr 1fr' : '1.35fr 1fr 1fr';
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:${palette.cream};color:${palette.textDark};padding:${isPortrait ? 48 : 68}px;display:flex;flex-direction:column;gap:20px;">
-          <div style="border-bottom:2px solid ${palette.textDark}24;padding-bottom:10px;display:flex;justify-content:space-between;font-size:20px;font-weight:700;color:${palette.primary};letter-spacing:3px;">
+        <div class="st-fill st-mag-wrap">
+          <div class="st-mag-header">
             <span>${escapeHtml(scene.issueLabel || 'TRAVEL EDITION')}</span>
             <span>${escapeHtml(scene.kickerText || 'CURATED')}</span>
           </div>
-          <div style="font-size:${isPortrait ? 52 : 68}px;font-weight:800;line-height:1.06;">${escapeHtml(scene.bigHeadline || scene.locationTitle || 'EDITORIAL ISSUE')}</div>
-          <div style="flex:1;min-height:0;display:grid;grid-template-columns:${cols};gap:20px;">
+          <div class="st-mag-headline">${escapeHtml(scene.bigHeadline || scene.locationTitle || 'EDITORIAL ISSUE')}</div>
+          <div class="st-mag-grid" style="grid-template-columns:${cols};">
             ${photos
               .map(
                 (p, idx) => `
-              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media"
-                   style="position:relative;overflow:hidden;border-radius:6px;border:1.5px solid ${palette.textDark}22;">
+              <div class="canvas-photo-slot st-mag-card ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media">
                 ${renderMediaImgOrVidHtml(p, '', true)}
-                <div style="position:absolute;top:12px;left:12px;padding:4px 10px;border-radius:4px;background:${palette.cream};color:${palette.textDark};font-size:16px;font-weight:700;pointer-events:none;">0${idx + 1}</div>
+                <div class="st-mag-num">0${idx + 1}</div>
               </div>
             `
               )
@@ -2078,13 +2095,13 @@
     } else if (scene.type === 'kinetic-title') {
       const m = scene.media || (scene.photos && scene.photos[0]);
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
-          ${m ? `<div class="canvas-photo-slot active-photo" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;">${renderMediaImgOrVidHtml(m, '', true)}</div>` : ''}
-          <div style="position:absolute;inset:0;background:linear-gradient(160deg,${palette.navy}95 0%,rgba(0,0,0,0.4) 50%,${palette.navy}CC 100%);pointer-events:none;"></div>
-          <div style="position:relative;z-index:20;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 72px;text-align:center;pointer-events:none;">
-            <div style="padding:10px 24px;border-radius:999px;background:${palette.accent || palette.primary};color:#fff;font-size:24px;font-weight:800;letter-spacing:3px;">${escapeHtml(scene.kickerText || scene.dateStamp || 'HIGHLIGHT REEL')}</div>
-            <div style="margin-top:26px;font-size:${isPortrait ? 78 : 104}px;font-weight:800;color:#fff;line-height:1.08;text-shadow:0 8px 30px rgba(0,0,0,0.75);">${escapeHtml(scene.bigHeadline || scene.locationTitle || 'ON THE MOVE')}</div>
-            ${scene.subHeadline ? `<div style="margin-top:18px;padding:8px 22px;border-radius:10px;background:rgba(10,12,20,0.58);color:${palette.secondary};font-size:28px;font-weight:600;">${escapeHtml(scene.subHeadline)}</div>` : ''}
+        <div class="st-fill st-bg-nvy">
+          ${m ? `<div class="canvas-photo-slot st-abs-full active-photo" data-photo-idx="0" data-drag-mode="media">${renderMediaImgOrVidHtml(m, '', true)}</div>` : ''}
+          <div class="st-kinetic-scrim"></div>
+          <div class="st-kinetic-body">
+            <div class="st-kinetic-kicker">${escapeHtml(scene.kickerText || scene.dateStamp || 'HIGHLIGHT REEL')}</div>
+            <div class="st-kinetic-headline">${escapeHtml(scene.bigHeadline || scene.locationTitle || 'ON THE MOVE')}</div>
+            ${scene.subHeadline ? `<div class="st-kinetic-sub">${escapeHtml(scene.subHeadline)}</div>` : ''}
           </div>
         </div>
       `;
@@ -2093,18 +2110,17 @@
       const cols = photos.length === 1 ? '1fr' : photos.length === 2 && isPortrait ? '1fr' : '1fr 1fr';
       const rows = photos.length <= 2 && !isPortrait ? '1fr' : '1fr 1fr';
       bodyHtml = `
-        <div style="position:relative;width:100%;height:100%;background:${palette.cream};padding:${isPortrait ? 48 : 64}px;display:flex;flex-direction:column;gap:22px;overflow:hidden;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <div style="font-size:${isPortrait ? 38 : 46}px;font-weight:800;color:${palette.textDark};">${escapeHtml(scene.locationTitle || scene.bigHeadline || 'MEMORY COLLAGE')}</div>
-            ${scene.dateStamp ? `<div style="padding:6px 16px;border-radius:999px;background:${palette.secondary};color:${palette.textDark};font-size:26px;font-weight:700;">${escapeHtml(scene.dateStamp)}</div>` : ''}
+        <div class="st-fill st-collage-wrap">
+          <div class="st-collage-head">
+            <div class="st-collage-title">${escapeHtml(scene.locationTitle || scene.bigHeadline || 'MEMORY COLLAGE')}</div>
+            ${scene.dateStamp ? `<div class="st-collage-stamp">${escapeHtml(scene.dateStamp)}</div>` : ''}
           </div>
-          <div style="flex:1;min-height:0;display:grid;grid-template-columns:${cols};grid-template-rows:${rows};gap:20px;">
+          <div class="st-collage-grid" style="grid-template-columns:${cols};grid-template-rows:${rows};">
             ${photos
               .map(
                 (p, idx) => `
-              <div class="canvas-photo-slot ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media"
-                   style="position:relative;background:#fff;padding:12px;border-radius:14px;box-shadow:0 12px 28px rgba(15,22,42,0.16);display:flex;flex-direction:column;">
-                <div style="flex:1;overflow:hidden;border-radius:8px;">${renderMediaImgOrVidHtml(p, '', true)}</div>
+              <div class="canvas-photo-slot st-collage-card ${state.selectedPhotoIdx === idx ? 'active-photo' : ''}" data-photo-idx="${idx}" data-drag-mode="media">
+                <div class="st-collage-photo">${renderMediaImgOrVidHtml(p, '', true)}</div>
               </div>
             `
               )
@@ -2117,14 +2133,14 @@
       const slots = Array.isArray(cfg.slots) ? cfg.slots : [];
       if (slots.length > 0) {
         const bgMode = cfg.background || 'navy';
-        const bgStyle =
+        const bgCls =
           bgMode === 'cream'
-            ? `background:${palette.cream};`
+            ? 'st-bg-crm'
             : bgMode === 'dark-film'
-              ? 'background:#101217;'
+              ? 'st-bg-dark-film'
               : bgMode === 'gradient'
-                ? `background:linear-gradient(135deg, ${palette.navy}, ${palette.primary});`
-                : `background:${palette.navy};`;
+                ? 'st-bg-pri'
+                : 'st-bg-nvy';
         const mediaPool = Array.isArray(scene.photos) && scene.photos.length ? scene.photos : scene.media ? [scene.media] : [];
         const padBase = Math.round(Math.min(tlW, tlH) * 0.015);
         const slotsHtml = slots
@@ -2139,30 +2155,22 @@
             const wPx = Math.round((Number(sl.w || 35) / 100) * tlW);
             const hPx = Math.round((Number(sl.h || 35) / 100) * tlH);
             const frameKind = sl.frame || cfg.frameStyle || 'card';
-            let outerStyle = `border-radius:18px;overflow:hidden;border:4px solid rgba(255,255,255,0.88);box-shadow:0 18px 44px rgba(0,0,0,0.38);`;
-            let innerRadius = 'border-radius:14px;';
-            if (frameKind === 'polaroid') {
-              outerStyle = `background:#FFFDF9;padding:${padBase}px ${padBase}px ${Math.round(padBase * 2.8)}px ${padBase}px;border-radius:10px;box-shadow:0 18px 42px rgba(0,0,0,0.34);display:flex;flex-direction:column;`;
-              innerRadius = 'border-radius:4px;flex:1;overflow:hidden;';
-            } else if (frameKind === 'film') {
-              outerStyle = `background:#141416;padding:${Math.round(padBase * 1.1)}px;border-radius:8px;border:3px solid rgba(255,255,255,0.22);box-shadow:0 18px 42px rgba(0,0,0,0.45);display:flex;`;
-              innerRadius = 'border-radius:4px;flex:1;overflow:hidden;';
-            } else if (frameKind === 'circle') {
-              outerStyle = `border-radius:50%;overflow:hidden;border:6px solid #fff;box-shadow:0 16px 38px rgba(0,0,0,0.35);`;
-              innerRadius = 'width:100%;height:100%;overflow:hidden;border-radius:50%;';
-            } else if (frameKind === 'clean') {
-              outerStyle = `border-radius:14px;overflow:hidden;box-shadow:0 14px 32px rgba(0,0,0,0.28);`;
-              innerRadius = 'width:100%;height:100%;overflow:hidden;border-radius:14px;';
-            }
+            const frameCls = ['card', 'polaroid', 'film', 'circle', 'clean'].includes(frameKind) ? `st-cslot-${frameKind}` : 'st-cslot-card';
+            const padStyle =
+              frameKind === 'polaroid'
+                ? `padding:${padBase}px ${padBase}px ${Math.round(padBase * 2.8)}px ${padBase}px;`
+                : frameKind === 'film'
+                  ? `padding:${Math.round(padBase * 1.1)}px;`
+                  : '';
             return `
-              <div class="canvas-photo-slot ${state.selectedPhotoIdx === i ? 'active-photo' : ''}" data-photo-idx="${i}" data-drag-mode="card" data-base-left="${baseLeft}" data-base-top="${baseTop}" style="position:absolute;left:${baseLeft + ox}px;top:${baseTop + oy}px;width:${wPx}px;height:${hPx}px;transform:scale(${sc}) rotate(${rot}deg);transform-origin:center center;box-sizing:border-box;z-index:${10 + i};${outerStyle}">
-                <div style="width:100%;height:100%;${innerRadius}">${renderMediaImgOrVidHtml(m, '', false)}</div>
+              <div class="canvas-photo-slot st-cslot ${frameCls} ${state.selectedPhotoIdx === i ? 'active-photo' : ''}" data-photo-idx="${i}" data-drag-mode="card" data-base-left="${baseLeft}" data-base-top="${baseTop}" style="left:${baseLeft + ox}px;top:${baseTop + oy}px;width:${wPx}px;height:${hPx}px;transform:scale(${sc}) rotate(${rot}deg);z-index:${10 + i};${padStyle}">
+                <div class="st-cslot-inner">${renderMediaImgOrVidHtml(m, '', false)}</div>
               </div>
             `;
           })
           .join('');
         bodyHtml = `
-          <div style="position:relative;width:100%;height:100%;${bgStyle}overflow:hidden;">
+          <div class="st-fill ${bgCls}">
             ${slotsHtml}
           </div>
         `;
@@ -2170,20 +2178,20 @@
         const heroMedia = scene.media || (Array.isArray(scene.photos) && scene.photos[0]) || null;
         const assets = Array.isArray(scene.customAssets) ? scene.customAssets : [];
         const assetsHtml = assets.length
-          ? `<div style="position:absolute;top:24px;right:24px;display:flex;gap:10px;z-index:26;pointer-events:none;">
+          ? `<div class="st-custom-assets">
                ${assets
                  .slice(0, 3)
-                 .map((a) => `<img src="${escapeHtml(mediaSrcToPreviewUrl(a))}" alt="" style="height:${isPortrait ? 92 : 112}px;width:auto;border-radius:10px;border:2px solid rgba(255,255,255,0.45);background:rgba(0,0,0,0.28);object-fit:contain;padding:4px;" />`)
+                 .map((a) => `<img src="${escapeHtml(mediaSrcToPreviewUrl(a))}" alt="" class="st-custom-asset-img" />`)
                  .join('')}
              </div>`
           : '';
         bodyHtml = `
-          <div style="position:relative;width:100%;height:100%;background:${palette.navy};overflow:hidden;">
-            <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;overflow:hidden;">
-              ${heroMedia ? renderMediaImgOrVidHtml(heroMedia, '', true) : `<div style="width:100%;height:100%;background:radial-gradient(circle at 30% 25%, ${palette.primary}, ${palette.navy});"></div>`}
+          <div class="st-fill st-bg-nvy">
+            <div class="canvas-photo-slot st-abs-full ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media">
+              ${heroMedia ? renderMediaImgOrVidHtml(heroMedia, '', true) : '<div class="st-custom-fallback-bg"></div>'}
             </div>
-            <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,24,0.16) 0%,rgba(8,12,24,0.52) 100%);pointer-events:none;"></div>
-            <div style="position:absolute;top:26px;left:28px;z-index:26;padding:8px 18px;border-radius:999px;background:rgba(15,20,34,0.72);border:1px solid ${palette.accent};color:#fff;font-size:24px;font-weight:700;pointer-events:none;">
+            <div class="st-custom-scrim"></div>
+            <div class="st-custom-pill">
               맞춤 장면 · ${escapeHtml(scene.customComponent || 'default')}
             </div>
             ${assetsHtml}
@@ -2193,23 +2201,14 @@
     } else {
       const m = scene.media || (scene.photos && scene.photos[0]) || null;
       bodyHtml = `
-        <div class="canvas-photo-slot ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media" style="position:absolute;inset:0;overflow:hidden;">
+        <div class="canvas-photo-slot st-abs-full ${state.selectedPhotoIdx === 0 ? 'active-photo' : ''}" data-photo-idx="0" data-drag-mode="media">
           ${renderMediaImgOrVidHtml(m, '', true)}
         </div>
       `;
     }
 
-    // Outer frame wrapping (7 frames)
     const frameStyle = scene.outerFrame || 'none';
-    let outerPad = '';
-    if (frameStyle === 'cream') outerPad = `padding:34px;background:${palette.cream};`;
-    else if (frameStyle === 'navy') outerPad = `padding:34px;background:${palette.navy};`;
-    else if (frameStyle === 'tilted-cream') outerPad = `padding:38px;background:${palette.cream};`;
-    else if (frameStyle === 'cinema') outerPad = `padding:${isPortrait ? 90 : 96}px 0;background:#07090D;`;
-    else if (frameStyle === 'filmstrip') outerPad = `padding:40px 28px;background:#100E0C;`;
-    else if (frameStyle === 'minimal-white') outerPad = `padding:44px;background:#FFFFFF;`;
 
-    // Title Overlay (matches TitleCardOverlay.tsx positioning + offsetX/offsetY)
     const titleOx = Number(scene.titleOverlay?.offsetX) || 0;
     const titleOy = Number(scene.titleOverlay?.offsetY) || 0;
     const titlePos = scene.titleOverlay?.position || 'center';
@@ -2227,14 +2226,13 @@
 
     const titleHtml = scene.titleOverlay
       ? `
-        <div class="canvas-clickable-text" data-edit-field="title" data-draggable-text="title" style="position:absolute;${titleAnchorCss}z-index:35;text-shadow:0 6px 26px rgba(10,16,32,0.55);padding:12px 28px;border-radius:12px;background:rgba(16,22,38,0.22);max-width:88%;">
-          <div style="font-family:${titleCss};font-size:${isPortrait ? 70 : 112}px;font-weight:700;font-style:${titleItalicOk ? 'italic' : 'normal'};color:#FFFFFF;line-height:1.05;">${escapeHtml(scene.titleOverlay.title || '')}</div>
-          ${scene.titleOverlay.subtitle ? `<div style="font-family:${capCss};font-size:${isPortrait ? 28 : 38}px;color:#F8F5EF;margin-top:14px;">${escapeHtml(scene.titleOverlay.subtitle)}</div>` : ''}
+        <div class="canvas-clickable-text st-title-box" data-edit-field="title" data-draggable-text="title" style="${titleAnchorCss}">
+          <div class="st-title-main">${escapeHtml(scene.titleOverlay.title || '')}</div>
+          ${scene.titleOverlay.subtitle ? `<div class="st-title-sub">${escapeHtml(scene.titleOverlay.subtitle)}</div>` : ''}
         </div>
       `
       : '';
 
-    // Caption Overlay (matches EmotionalCaption.tsx positioning + offsetX/offsetY)
     const capOx = Number(scene.caption?.offsetX) || 0;
     const capOy = Number(scene.caption?.offsetY) || 0;
     const pos = scene.caption?.position || 'bottom-center';
@@ -2250,13 +2248,10 @@
     else if (pos === 'mid-left') capPosStyle = `left:10%;top:44%;transform:${buildCaptionTransformCss(pos, capOx, capOy)};text-align:left;`;
 
     const capStyle = scene.caption?.style || 'handwritten';
-    const capBg =
-      capStyle === 'note-tag'
-        ? `background:${palette.cream};color:${palette.textDark};padding:14px 32px;border-radius:6px;box-shadow:0 8px 26px rgba(15,24,48,0.3);`
-        : 'background:rgba(16,20,30,0.48);color:#FFFFFF;padding:12px 28px;border-radius:10px;text-shadow:0 4px 14px rgba(0,0,0,0.65);';
+    const capCls = capStyle === 'note-tag' ? 'st-caption-note' : 'st-caption-dark';
 
     const captionHtml = scene.caption?.text
-      ? `<div class="canvas-clickable-text" data-edit-field="caption" data-draggable-text="caption" style="position:absolute;${capPosStyle}font-family:${capCss};font-size:${isPortrait ? 38 : 44}px;font-weight:600;z-index:38;max-width:${Math.round(tlW * 0.84)}px;white-space:pre-wrap;${capBg}">${escapeHtml(scene.caption.text)}</div>`
+      ? `<div class="canvas-clickable-text st-caption-box ${capCls}" data-edit-field="caption" data-draggable-text="caption" style="${capPosStyle}max-width:${Math.round(tlW * 0.84)}px;">${escapeHtml(scene.caption.text)}</div>`
       : '';
 
     const aiImageOverlaysHtml = (Array.isArray(scene.imageOverlays) ? scene.imageOverlays : [])
@@ -2272,8 +2267,8 @@
       .join('');
 
     stage.innerHTML = `
-      <div style="position:relative;width:${tlW}px;height:${tlH}px;font-family:${titleCss};${outerPad}">
-        <div style="position:relative;width:100%;height:100%;overflow:hidden;border-radius:${frameStyle === 'none' || frameStyle === 'cinema' ? '0' : '8px'};box-shadow:${frameStyle === 'none' ? 'none' : '0 14px 36px rgba(0,0,0,0.35)'};transform:${frameStyle === 'tilted-cream' ? 'rotate(-1.2deg)' : 'none'};">
+      <div class="st-stage ${isPortrait ? 'st-portrait' : isSquare ? 'st-square' : 'st-landscape'} st-frame-${escapeHtml(frameStyle)}" style="width:${tlW}px;height:${tlH}px;--st-pri:${palette.primary};--st-sec:${palette.secondary};--st-acc:${palette.accent};--st-crm:${palette.cream};--st-nvy:${palette.navy};--st-td:${palette.textDark};--st-tf:${escapeHtml(titleCss)};--st-cf:${escapeHtml(capCss)};--st-ts:${titleItalicOk ? 'italic' : 'normal'};--st-bgc:${escapeHtml(scene.bgColor || palette.cream)};--st-am0:${escapeHtml(palette.airmailColors[0])};--st-am1:${escapeHtml(palette.airmailColors[1])};">
+        <div class="st-frame-inner">
           ${bodyHtml}
           ${aiImageOverlaysHtml}
           ${titleHtml}
@@ -2769,7 +2764,7 @@
               )
               .join('')}
           </div>
-          ${activeRecObj.reason ? `<div class="muted-note" style="font-size:10.5px;">${escapeHtml(activeRecObj.reason)}</div>` : ''}
+          ${activeRecObj.reason ? `<div class="muted-note insp-note-sm">${escapeHtml(activeRecObj.reason)}</div>` : ''}
         </div>
       `
       : '';
@@ -2802,7 +2797,7 @@
       <div class="insp-section">
         <div class="insp-title">
           <span>장면 #${state.selectedSceneIdx + 1} 구성</span>
-          <span style="font-size:10px;color:var(--text-muted);">${Number(scene.durationSec || 3).toFixed(1)}초</span>
+          <span class="insp-dur-text">${Number(scene.durationSec || 3).toFixed(1)}초</span>
         </div>
         <div class="form-group">
           <label for="inspType">화면 레이아웃 (11종)</label>
@@ -2822,7 +2817,7 @@
         </div>
 
         <div class="ai-layout-card">
-          <div style="font-size:11px;font-weight:700;color:var(--accent-amber);">맞춤 장면 배치</div>
+          <div class="insp-accent-title">맞춤 장면 배치</div>
           <textarea id="inspAiLayoutPrompt" rows="2" placeholder="예: 왼쪽 큰 대표 사진 1장, 오른쪽 작은 폴라로이드 2장 배치">${escapeHtml(scene.customConfig?.layoutPrompt || '')}</textarea>
           <div class="ai-layout-opts">
             <label class="toggle-inline"><input type="checkbox" id="chkAiLayoutAutoFill" checked /><span>어울리는 사진 자동 추천</span></label>
@@ -2993,7 +2988,7 @@
               ? `
             <div class="video-audio-box">
               <div class="insp-slider-head">
-                <span class="insp-icon-title" style="font-weight:700;color:#a9c6ff;">${icon('film', 'ic-sm')}<span>영상 현장음 · 음량 조절</span></span>
+                <span class="insp-icon-title insp-sub-accent">${icon('film', 'ic-sm')}<span>영상 현장음 · 음량 조절</span></span>
                 <span class="insp-slider-val">${Math.round(activeVideoVol * 100)}%</span>
               </div>
               <input type="range" id="inspVideoVolume" min="0" max="3.5" step="0.05" value="${activeVideoVol}" />
@@ -3029,7 +3024,7 @@
           `
               : `
             <div class="style-transfer-box">
-              <div style="font-size:11px;font-weight:700;color:#a9c6ff;">스타일 변환</div>
+              <div class="insp-sub-accent insp-sub-title">스타일 변환</div>
               <div class="style-transfer-row">
                 <select id="inspStylePreset">
                   <option value="Warm Studio Ghibli watercolor film aesthetic, preserve faces and composition">지브리 수채화 감성</option>
@@ -4860,14 +4855,14 @@
 
     const customThumb = customSpec?.previewImage || customSpec?.previewUrl;
     if (customThumb) {
-      swatchEl.style.background = '#181c26';
+      swatchEl.style.setProperty('--tpl-bg', '#181c26');
       swatchEl.innerHTML = `<img src="${escapeHtml(customThumb)}" alt="${escapeHtml(customSpec.nameKo || '')}" class="brief-tpl-thumb" />`;
     } else if (spec?.preview_image) {
-      swatchEl.style.background = spec.bg_hex || '#181c26';
+      swatchEl.style.setProperty('--tpl-bg', spec.bg_hex || '#181c26');
       swatchEl.innerHTML = `<img src="${escapeHtml(spec.preview_image)}" alt="${escapeHtml(spec.name_ko || '')}" class="brief-tpl-thumb" />`;
     } else if (spec?.accent_hex) {
       swatchEl.innerHTML = '';
-      swatchEl.style.background = `linear-gradient(135deg, ${spec.accent_hex}, ${spec.bg_hex || '#222'})`;
+      swatchEl.style.setProperty('--tpl-bg', spec.accent_hex || spec.bg_hex || '#222');
     }
   }
 
@@ -4877,7 +4872,7 @@
     const zoomTitle = `${t.name_ko || ''} — ${t.subtitle_ko || t.name_en || ''}`;
 
     return `
-      <div class="tpl-preview-box" style="background:${bg};">
+      <div class="tpl-preview-box" style="--tpl-bg:${bg};">
         ${
           imgUrl
             ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(t.name_ko)}" class="tpl-preview-img" loading="lazy" />`
@@ -4931,7 +4926,7 @@
         return `
           <div class="tpl-card ${isSelected ? 'selected' : ''}">
             <div style="position:relative;">
-              <div class="tpl-preview-box" style="background:#161b26;">
+              <div class="tpl-preview-box">
                 <img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(ct.nameKo || ct.slug)}" class="tpl-preview-img" loading="lazy" />
                 <div class="tpl-preview-scrim"></div>
                 <button type="button" class="tpl-zoom-btn" data-zoom-title="${escapeHtml(ct.nameKo || ct.slug)}" data-zoom-url="${escapeHtml(previewSrc)}" title="크게 보기" aria-label="템플릿 미리보기 확대">${icon('maximize-2', 'ic-sm')}<span class="btn-label">크게</span></button>
@@ -4942,7 +4937,7 @@
             <div class="tpl-card-body">
               <div class="tpl-card-title-row">
                 <span class="tpl-card-name">${escapeHtml(ct.nameKo || ct.slug)}</span>
-                <span class="muted-note" style="margin:0;font-size:10px;">${escapeHtml(ct.theme || 'custom')}</span>
+                <span class="muted-note tpl-card-sub">${escapeHtml(ct.theme || 'custom')}</span>
               </div>
               <div class="tpl-card-desc">${escapeHtml(ct.stylePrompt || '맞춤 스타일 템플릿')}</div>
               <div class="tpl-card-aspect-row">
@@ -4951,7 +4946,7 @@
               </div>
             </div>
             <div class="tpl-card-foot">
-              <button type="button" class="btn btn-primary btn-xs flex-1 custom-tpl-apply" data-custom-slug="${escapeHtml(ct.slug)}">적용</button>
+              <button type="button" class="btn btn-secondary btn-xs flex-1 custom-tpl-apply" data-custom-slug="${escapeHtml(ct.slug)}">적용</button>
               <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle custom-tpl-del" data-custom-slug="${escapeHtml(ct.slug)}">삭제</button>
             </div>
           </div>
@@ -5036,7 +5031,7 @@
                 </div>
               </div>
               <div style="display:flex;justify-content:flex-end;margin-top:auto;">
-                <button type="button" class="btn ${isCurrent ? 'btn-secondary' : 'btn-primary'} btn-xs tpl-quick-apply" data-tpl-id="${escapeHtml(rec.template_id)}">
+                <button type="button" class="btn btn-secondary btn-xs tpl-quick-apply" data-tpl-id="${escapeHtml(rec.template_id)}">
                   ${isCurrent ? '선택됨 · 재생성' : '이 템플릿 적용'}
                 </button>
               </div>
@@ -5090,7 +5085,7 @@
             <div class="tpl-card-body">
               <div class="tpl-card-title-row">
                 <span class="tpl-card-name">${escapeHtml(t.name_ko)}</span>
-                <span class="muted-note" style="margin:0;font-size:10px;">${escapeHtml(t.name_en)}</span>
+                <span class="muted-note tpl-card-sub">${escapeHtml(t.name_en)}</span>
               </div>
               <div class="tpl-card-desc">${escapeHtml(t.description_ko)}</div>
               <div class="tpl-tags">${tagsHtml}</div>
@@ -5103,7 +5098,7 @@
               <button type="button" class="btn btn-ghost btn-xs flex-1 tpl-pick-btn" data-tpl-id="${escapeHtml(t.id)}">
                 ${state.templateId === t.id ? '선택됨' : '선택'}
               </button>
-              <button type="button" class="btn btn-primary btn-xs flex-1 tpl-apply-btn" data-tpl-id="${escapeHtml(t.id)}">
+              <button type="button" class="btn btn-secondary btn-xs flex-1 tpl-apply-btn" data-tpl-id="${escapeHtml(t.id)}">
                 적용
               </button>
             </div>
