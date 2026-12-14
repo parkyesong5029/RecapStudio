@@ -356,26 +356,35 @@
   }
 
   function formatFriendlyValidationText(res, tl) {
+    const warns = Array.isArray(res?.warnings) ? res.warnings : [];
+    const errs = Array.isArray(res?.errors) ? res.errors : [];
+    if (res && res.valid === false) {
+      const errMsg = errs[0]?.message || String(res.validationOutput || res.error || '').split(/\r?\n/).find((l) => l.trim()) || '일부 장면의 사진과 시간 설정을 확인해요.';
+      const scenes = Array.isArray(tl?.scenes) ? tl.scenes : [];
+      return `장면 구성을 확인해요 (${scenes.length}개 장면) · ${errMsg.replace(/^\[ERROR\]\s*/i, '')}`;
+    }
+    if (warns.length > 0) {
+      const warnMsgs = warns.map((w) => w.message).slice(0, 2).join(' · ');
+      return `주의: ${warnMsgs}`;
+    }
     if (res && res.friendlySummary) return String(res.friendlySummary).replace(/^[\u2713\u26A0]\s*/, '');
     const scenes = Array.isArray(tl?.scenes) ? tl.scenes : [];
     const totalSec = scenes.reduce((acc, sc) => acc + (Number(sc.durationSec) || 0), 0);
     const fps = Number(tl?.fps || 30);
     const ar = tl?.aspectRatio || state.aspectRatio || '16:9';
     const orientLabel = ar === '9:16' || ar === '4:5' ? '세로형' : ar === '1:1' ? '정사각형' : '가로형';
-    if (res && res.valid === false) {
-      const raw = String(res.validationOutput || res.error || '').trim();
-      const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || '일부 장면의 사진과 시간 설정을 확인해요.';
-      return `장면 구성을 확인해요 (${scenes.length}개 장면) · ${firstLine.replace(/^\[ERROR\]\s*/i, '')}`;
-    }
     const frames = Math.round(totalSec * fps);
     return `문제 없음 · ${scenes.length}개 장면 · ${formatDurationKo(totalSec)} (${ar} ${orientLabel})`;
   }
 
-  function setValidationBannerContent(banner, isValid, text, rawTitle = '') {
+  function setValidationBannerContent(banner, isValid, text, rawTitle = '', hasWarnings = false) {
     if (!banner) return;
     banner.hidden = false;
-    banner.className = `validation-banner ${isValid ? 'ok' : 'err'}`;
-    banner.innerHTML = `${icon(isValid ? 'check' : 'triangle-alert', `ic-sm ${isValid ? 'ic-ok' : 'ic-warn'}`)}<span>${escapeHtml(text)}</span>`;
+    const cls = !isValid ? 'err' : hasWarnings ? 'warn' : 'ok';
+    banner.className = `validation-banner ${cls}`;
+    const icName = !isValid || hasWarnings ? 'triangle-alert' : 'check';
+    const icCls = !isValid || hasWarnings ? 'ic-sm ic-warn' : 'ic-sm ic-ok';
+    banner.innerHTML = `${icon(icName, icCls)}<span>${escapeHtml(text)}</span>`;
     banner.title = rawTitle || '';
   }
 
@@ -2066,7 +2075,7 @@
                 { left: 165, top: 260, w: 635, h: 430, rot: 2.8, z: 12 },
                 { left: 135, top: 345, w: 650, h: 455, rot: -1.4, z: 15 },
               ];
-      const closing = (scene.closingLines || ['내년에도,', '같은 마음으로 함께 걷자.']).map((l) => `<div>${escapeHtml(l)}</div>`).join('');
+      const closing = (scene.closingLines || ['함께여서 빛났던 시간', '기억이 오래 남길 바랍니다']).map((l) => `<div>${escapeHtml(l)}</div>`).join('');
 
       bodyHtml = `
         <div class="st-fill st-bg-crm">
@@ -4019,7 +4028,8 @@
       renderSceneCanvas();
       renderSceneInspector();
       if (res.validationOutput || state.lastTimelineFriendlySummary) {
-        setValidationBannerContent(banner, res.valid, formatFriendlyValidationText(res, res.timeline), res.validationOutput || '');
+        const hasWarns = Array.isArray(res.warnings) && res.warnings.length > 0;
+        setValidationBannerContent(banner, res.valid, formatFriendlyValidationText(res, res.timeline), res.validationOutput || '', hasWarns);
       }
     } catch (e) {
       console.error('loadTimeline err', e);
@@ -4039,7 +4049,8 @@
       });
       state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, state.timeline);
       const banner = $('validationBanner');
-      setValidationBannerContent(banner, res.valid, formatFriendlyValidationText(res, state.timeline), res.validationOutput || '');
+      const hasWarns = Array.isArray(res.warnings) && res.warnings.length > 0;
+      setValidationBannerContent(banner, res.valid, formatFriendlyValidationText(res, state.timeline), res.validationOutput || '', hasWarns);
       toast(res.valid ? '장면 구성을 저장했어요' : '확인이 필요한 항목이 있어요', res.valid ? 'ok' : 'err');
       loadStatus();
     } catch (e) {

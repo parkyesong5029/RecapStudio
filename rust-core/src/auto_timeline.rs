@@ -174,9 +174,11 @@ fn resolve_bgm_source(
 }
 
 fn build_day_stamp(item: &ManifestItemInput, fallback_loc: &str) -> String {
-    match item.day_index {
-        Some(d) if d >= 1 => format!("DAY {:02} · {}", d, fallback_loc),
-        _ => fallback_loc.to_string(),
+    match (item.day_index, fallback_loc.trim().is_empty()) {
+        (Some(d), false) if d >= 1 => format!("DAY {:02} · {}", d, fallback_loc.trim()),
+        (Some(d), true) if d >= 1 => format!("DAY {:02}", d),
+        (_, false) => fallback_loc.trim().to_string(),
+        _ => String::new(),
     }
 }
 
@@ -291,11 +293,23 @@ pub fn run_auto_timeline(
         .or(audio_dur)
         .unwrap_or_else(|| (items.len() as f64 * base_dur_per_item).clamp(12.0, 60.0));
 
+    // 영문 제목이 비어 있으면 임의 영문을 만들지 않고 생략
     let title = non_empty_or(&brief.title, "우리의 기록");
-    let main_title = non_empty_or(&brief.main_title, &title);
-    let sub_title = non_empty_or(&brief.sub_title, &brief.date_location);
-    let date_loc = non_empty_or(&brief.date_location, "RECAP");
-    let opening_caption = non_empty_or(&brief.opening_text, "기억나? 우리가 함께 웃던 그 순간");
+    let has_eng_title = !brief.main_title.trim().is_empty();
+    let main_title = if has_eng_title {
+        brief.main_title.trim().to_string()
+    } else {
+        title.clone()
+    };
+    let sub_title = if !brief.sub_title.trim().is_empty() {
+        brief.sub_title.trim().to_string()
+    } else if has_eng_title {
+        brief.date_location.trim().to_string()
+    } else {
+        String::new()
+    };
+    let date_loc = brief.date_location.trim().to_string();
+    let opening_caption = non_empty_or(&brief.opening_text, "오늘의 기억을 한 장씩 꺼내 봐요");
     let ending_lines: Vec<String> = if brief.ending_text.trim().is_empty() {
         vec!["함께여서 더욱 빛났던 시간".into(), "우리의 다음 이야기도 계속됩니다".into()]
     } else {
@@ -321,9 +335,16 @@ pub fn run_auto_timeline(
 
     // Scene 1: Template Hero Opening
     let mut cursor: usize;
+    let opt_sub = if sub_title.is_empty() && !date_loc.is_empty() {
+        Some(date_loc.clone())
+    } else if !sub_title.is_empty() {
+        Some(sub_title.clone())
+    } else {
+        None
+    };
     match spec.hero_scene_type {
         "kinetic-title" => {
-            scenes.push(json!({
+            let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": (avg_dur + 0.4).min(4.0),
                 "type": "kinetic-title",
@@ -331,11 +352,16 @@ pub fn run_auto_timeline(
                 "transitionDurationSec": 0.5,
                 "outerFrame": spec.outer_frame,
                 "media": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
-                "kickerText": date_loc,
                 "bigHeadline": main_title,
-                "subHeadline": sub_title,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": "clean" }
-            }));
+            });
+            if !date_loc.is_empty() {
+                sc.as_object_mut().unwrap().insert("kickerText".into(), json!(date_loc));
+            }
+            if let Some(ref s) = opt_sub {
+                sc.as_object_mut().unwrap().insert("subHeadline".into(), json!(s));
+            }
+            scenes.push(sc);
             cursor = if total_items > 1 { 1 } else { 0 };
         }
         "film-strip" => {
@@ -343,7 +369,8 @@ pub fn run_auto_timeline(
             let photos: Vec<Value> = (0..take_n)
                 .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
                 .collect();
-            scenes.push(json!({
+            let stamp = build_day_stamp(&items[0], &date_loc);
+            let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.4,
                 "type": "film-strip",
@@ -352,11 +379,14 @@ pub fn run_auto_timeline(
                 "outerFrame": spec.outer_frame,
                 "media": photos[0],
                 "photos": photos,
-                "dateStamp": format!("35MM · {}", build_day_stamp(&items[0], &date_loc)),
+                "dateStamp": if stamp.is_empty() { "35MM".to_string() } else { format!("35MM · {}", stamp) },
                 "locationTitle": main_title,
-                "locationSubtitle": sub_title,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": "clean" }
-            }));
+            });
+            if let Some(ref s) = opt_sub {
+                sc.as_object_mut().unwrap().insert("locationSubtitle".into(), json!(s));
+            }
+            scenes.push(sc);
             cursor = if total_items > take_n { take_n } else { 0 };
         }
         "magazine-grid" => {
@@ -364,19 +394,26 @@ pub fn run_auto_timeline(
             let photos: Vec<Value> = (0..take_n)
                 .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
                 .collect();
-            scenes.push(json!({
+            let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.5,
                 "type": "magazine-grid",
                 "transitionIn": "fade",
                 "transitionDurationSec": 0.6,
                 "outerFrame": spec.outer_frame,
-                "issueLabel": format!("EDITION · {}", date_loc),
-                "kickerText": title,
                 "bigHeadline": main_title,
-                "subHeadline": sub_title,
                 "photos": photos
-            }));
+            });
+            if !date_loc.is_empty() {
+                sc.as_object_mut().unwrap().insert("issueLabel".into(), json!(date_loc));
+            }
+            if has_eng_title && title != main_title {
+                sc.as_object_mut().unwrap().insert("kickerText".into(), json!(title));
+            }
+            if let Some(ref s) = opt_sub {
+                sc.as_object_mut().unwrap().insert("subHeadline".into(), json!(s));
+            }
+            scenes.push(sc);
             cursor = if total_items > take_n { take_n } else { 0 };
         }
         "postcard" => {
@@ -384,20 +421,23 @@ pub fn run_auto_timeline(
             let photos: Vec<Value> = (0..take_n)
                 .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
                 .collect();
-            scenes.push(json!({
+            let mut sc = json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.5,
                 "type": "postcard",
                 "transitionIn": "fade",
-                "transitionDurationSec": 0.7,
+                "transitionDurationSec": 0.6,
                 "outerFrame": "none",
                 "photoLayout": "spread",
                 "locationTitle": main_title,
-                "locationSubtitle": sub_title,
                 "photos": photos,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": "handwritten" },
                 "overlays": [{ "type": "paper-airplane", "preset": "arc-up" }]
-            }));
+            });
+            if let Some(ref s) = opt_sub {
+                sc.as_object_mut().unwrap().insert("locationSubtitle".into(), json!(s));
+            }
+            scenes.push(sc);
             cursor = if total_items > take_n { take_n } else { 0 };
         }
         "polaroid-stack" => {
@@ -420,6 +460,14 @@ pub fn run_auto_timeline(
             cursor = if total_items > take_n { take_n } else { 0 };
         }
         "split" if total_items >= 2 => {
+            let mut to = json!({
+                "title": main_title,
+                "style": if has_eng_title { "italic-serif" } else { "clean" },
+                "position": "center-top"
+            });
+            if let Some(ref s) = opt_sub {
+                to.as_object_mut().unwrap().insert("subtitle".into(), json!(s));
+            }
             scenes.push(json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.4,
@@ -431,32 +479,30 @@ pub fn run_auto_timeline(
                 "leftMedia": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
                 "rightMedia": make_media_item(&items[1], audio_mode, 1, portrait_canvas),
                 "leftLabel": main_title,
-                "rightLabel": date_loc,
-                "titleOverlay": {
-                    "title": main_title,
-                    "subtitle": if sub_title.is_empty() { date_loc.clone() } else { sub_title.clone() },
-                    "style": "italic-serif",
-                    "position": "center-top"
-                },
+                "rightLabel": if date_loc.is_empty() { "DAY 01".to_string() } else { date_loc.clone() },
+                "titleOverlay": to,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": cap_style }
             }));
             cursor = if total_items > 2 { 2 } else { 0 };
         }
         _ => {
+            let mut to = json!({
+                "title": main_title,
+                "style": if has_eng_title { "italic-serif" } else { "clean" },
+                "position": "center"
+            });
+            if let Some(ref s) = opt_sub {
+                to.as_object_mut().unwrap().insert("subtitle".into(), json!(s));
+            }
             scenes.push(json!({
                 "id": "scene_01_opening",
                 "durationSec": avg_dur + 0.5,
                 "type": "single",
                 "transitionIn": "fade",
-                "transitionDurationSec": 0.7,
+                "transitionDurationSec": 0.6,
                 "outerFrame": spec.outer_frame,
                 "media": make_media_item(&items[0], audio_mode, 0, portrait_canvas),
-                "titleOverlay": {
-                    "title": main_title,
-                    "subtitle": if sub_title.is_empty() { date_loc.clone() } else { sub_title.clone() },
-                    "style": "italic-serif",
-                    "position": "center"
-                },
+                "titleOverlay": to,
                 "caption": { "text": opening_caption, "position": "bottom-center", "style": cap_style },
                 "overlays": [{ "type": "paper-airplane", "preset": "arc-up" }]
             }));
@@ -632,7 +678,7 @@ pub fn run_auto_timeline(
             }
             "kinetic-title" => {
                 let m = make_media_item(&items[cursor], audio_mode, cursor, portrait_canvas);
-                scenes.push(json!({
+                let mut sc = json!({
                     "id": format!("scene_{:02}_kinetic", scene_num),
                     "durationSec": spec.min_sec.max(1.5),
                     "type": "kinetic-title",
@@ -641,9 +687,12 @@ pub fn run_auto_timeline(
                     "outerFrame": spec.outer_frame,
                     "media": m,
                     "kickerText": build_day_stamp(&items[cursor], &date_loc),
-                    "bigHeadline": cap_text,
-                    "subHeadline": sub_title
-                }));
+                    "bigHeadline": cap_text
+                });
+                if !sub_title.is_empty() {
+                    sc.as_object_mut().unwrap().insert("subHeadline".into(), json!(sub_title));
+                }
+                scenes.push(sc);
                 cursor += 1;
             }
             _ => {
@@ -667,7 +716,7 @@ pub fn run_auto_timeline(
     // Closing Scene matching spec.outro_scene_type
     if spec.outro_scene_type == "kinetic-title" {
         let last_item = &items[total_items - 1];
-        scenes.push(json!({
+        let mut sc = json!({
             "id": format!("scene_{:02}_outro", scene_num),
             "durationSec": 2.4,
             "type": "kinetic-title",
@@ -675,16 +724,19 @@ pub fn run_auto_timeline(
             "transitionDurationSec": 0.55,
             "outerFrame": spec.outer_frame,
             "media": make_media_item(last_item, audio_mode, total_items - 1, portrait_canvas),
-            "kickerText": date_loc,
             "bigHeadline": ending_lines[0],
             "subHeadline": ending_lines.get(1).cloned().unwrap_or_default()
-        }));
+        });
+        if !date_loc.is_empty() {
+            sc.as_object_mut().unwrap().insert("kickerText".into(), json!(date_loc));
+        }
+        scenes.push(sc);
     } else {
         let outro_start = total_items.saturating_sub(3);
         let outro_photos: Vec<Value> = (outro_start..total_items)
             .map(|i| make_media_item(&items[i], audio_mode, i, portrait_canvas))
             .collect();
-        scenes.push(json!({
+        let mut sc = json!({
             "id": format!("scene_{:02}_outro", scene_num),
             "durationSec": 3.4,
             "type": "notebook-outro",
@@ -694,9 +746,12 @@ pub fn run_auto_timeline(
             "photoLayout": "spread",
             "outroPhotos": outro_photos,
             "closingLines": ending_lines,
-            "signature": date_loc,
             "overlays": [{ "type": "paper-airplane", "preset": "outro-loop" }]
-        }));
+        });
+        if !date_loc.is_empty() {
+            sc.as_object_mut().unwrap().insert("signature".into(), json!(date_loc));
+        }
+        scenes.push(sc);
     }
 
     // Scale durations proportionally to target_total_sec

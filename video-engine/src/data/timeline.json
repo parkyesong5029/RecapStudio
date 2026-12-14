@@ -1,4 +1,5 @@
 {
+  "demoOnly": true,
   "aspectRatio": "16:9",
   "beatTimesSec": [
     0.483,
@@ -54,12 +55,12 @@
       "caption": {
         "position": "bottom-center",
         "style": "handwritten",
-        "text": "기억나? 우리가 함께 웃던 그 여름."
+        "text": "오늘의 이야기를 한 장씩 담았어요"
       },
       "durationSec": 3.9,
       "id": "scene_01_opening",
-      "locationSubtitle": "우리가 함께 걸었던 여름의 기록",
-      "locationTitle": "blue / summer memories",
+      "locationSubtitle": "함께한 하루의 데모 기록",
+      "locationTitle": "Recap Studio Demo",
       "outerFrame": "none",
       "overlays": [
         {
@@ -84,7 +85,7 @@
           "src": "media/P02.jpg"
         }
       ],
-      "transitionDurationSec": 0.7,
+      "transitionDurationSec": 0.6,
       "transitionIn": "fade",
       "type": "postcard"
     },
@@ -104,8 +105,8 @@
         "src": "media/P03.jpg"
       },
       "outerFrame": "cream",
-      "transitionDurationSec": 0.55,
-      "transitionIn": "diagonal",
+      "transitionDurationSec": 0.5,
+      "transitionIn": "none",
       "type": "single"
     },
     {
@@ -133,15 +134,15 @@
         "src": "media/P05.jpg"
       },
       "splitDirection": "diagonal",
-      "transitionDurationSec": 0.55,
-      "transitionIn": "fade",
+      "transitionDurationSec": 0.5,
+      "transitionIn": "none",
       "type": "split"
     },
     {
       "caption": {
         "position": "bottom-center",
         "style": "handwritten",
-        "text": "햇살보다 따뜻했던 우리의 순간"
+        "text": "따뜻하게 남는 우리의 순간"
       },
       "durationSec": 3.6,
       "id": "scene_04_polaroid",
@@ -169,33 +170,19 @@
           "src": "media/P07.jpg"
         }
       ],
-      "transitionDurationSec": 0.6,
-      "transitionIn": "diagonal",
+      "transitionDurationSec": 0.55,
+      "transitionIn": "none",
       "type": "polaroid-stack"
     },
     {
       "closingLines": [
-        "내년에도, 같은 마음으로 함께 걷자.",
-        "우리의 기억은 언제나 진행형"
+        "함께여서 빛났던 시간",
+        "기억이 오래 남길 바랍니다"
       ],
       "durationSec": 3.7,
       "id": "scene_05_outro",
       "outerFrame": "none",
       "outroPhotos": [
-        {
-          "focusX": 0.491,
-          "focusY": 0.581,
-          "kenBurns": "pan-right",
-          "kind": "image",
-          "src": "media/P06.jpg"
-        },
-        {
-          "focusX": 0.495,
-          "focusY": 0.532,
-          "kenBurns": "zoom-out",
-          "kind": "image",
-          "src": "media/P07.jpg"
-        },
         {
           "focusX": 0.495,
           "focusY": 0.8,
@@ -211,8 +198,8 @@
         }
       ],
       "photoLayout": "spread",
-      "signature": "2026.07.15 - 07.18 · 제주도",
-      "transitionDurationSec": 0.75,
+      "signature": "Recap Studio",
+      "transitionDurationSec": 0.6,
       "transitionIn": "fade",
       "type": "notebook-outro"
     }
@@ -220,6 +207,6 @@
   "showProgressBar": true,
   "templateId": "blue-postcard",
   "theme": "blue-letter",
-  "title": "2026 여름 제주 수련회 & 여행 회고",
+  "title": "샘플 회고 데모 영상",
   "width": 1920
 }

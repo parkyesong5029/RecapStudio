@@ -23,7 +23,7 @@ use crate::custom_templates::{
 use crate::templates::{
     aspect_dimensions, find_template, recommend_templates, TEMPLATE_CATALOG,
 };
-use crate::validate::validate_report;
+use crate::validate::{validate_detailed, validate_report};
 
 // Embedded Studio GUI assets (compiled directly into binary)
 const INDEX_HTML: &str = include_str!("../../gui/index.html");
@@ -1128,12 +1128,50 @@ fn strip_wrapping_quotes(s: &str) -> String {
     t.to_string()
 }
 
+fn strip_html_comments(s: &str) -> String {
+    let mut res = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find("<!--") {
+        res.push_str(&rest[..start]);
+        if let Some(end) = rest[start + 4..].find("-->") {
+            rest = &rest[start + 4 + end + 3..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    res.push_str(rest);
+    res
+}
+
 fn extract_md_field(line: &str, marker: &str) -> Option<String> {
     if !line.contains(marker) {
         return None;
     }
     let idx = line.find(':')?;
-    Some(line[idx + 1..].trim().to_string())
+    Some(strip_html_comments(&line[idx + 1..]).trim().to_string())
+}
+
+// 구버전 설치본의 기본 예시 brief.md와 완전히 일치할 때만 빈 템플릿으로 교체 (사용자 수정본 보존)
+pub(crate) fn migrate_legacy_sample_brief(root: &Path) {
+    let path = root.join("input/brief.md");
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return;
+    };
+    let is_legacy_default = raw.contains("2026 여름 제주 수련회 & 여행 회고")
+        && raw.contains("blue / summer memories")
+        && raw.contains("우리가 함께 걸었던 여름의 기록")
+        && raw.contains("내년에도, 같은 마음으로 함께 걷자.");
+    if is_legacy_default {
+        let blank = BriefData {
+            theme: "warm-retreat".to_string(),
+            template_id: default_template_id(),
+            aspect_ratio: default_aspect_ratio(),
+            audio_mode: "duck".to_string(),
+            ..Default::default()
+        };
+        let _ = fs::write(&path, serialize_brief(&blank));
+    }
 }
 
 const ALL_THEMES: &[&str] = &[
@@ -1241,12 +1279,14 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
         } else if trimmed.starts_with("- 오프닝:") || trimmed.starts_with("오프닝:") {
             in_key_scenes = false;
             if let Some(idx) = trimmed.find(':') {
-                b.opening_text = strip_wrapping_quotes(&trimmed[idx + 1..]);
+                let cleaned = strip_html_comments(&trimmed[idx + 1..]);
+                b.opening_text = strip_wrapping_quotes(&cleaned);
             }
         } else if trimmed.starts_with("- 엔딩:") || trimmed.starts_with("엔딩:") {
             in_key_scenes = false;
             if let Some(idx) = trimmed.find(':') {
-                b.ending_text = strip_wrapping_quotes(&trimmed[idx + 1..]);
+                let cleaned = strip_html_comments(&trimmed[idx + 1..]);
+                b.ending_text = strip_wrapping_quotes(&cleaned);
             }
         } else if trimmed.contains("**꼭 들어가야 할 핵심 장면") {
             in_key_scenes = true;
@@ -1263,8 +1303,11 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
         } else if in_key_scenes {
             if trimmed.starts_with("- **") {
                 in_key_scenes = false;
-            } else if !trimmed.is_empty() {
-                key_lines.push(trimmed.to_string());
+            } else {
+                let no_cmt = strip_html_comments(trimmed).trim().to_string();
+                if !no_cmt.is_empty() && !no_cmt.contains("(핵심 장면 메모를 입력하세요)") {
+                    key_lines.push(no_cmt);
+                }
             }
         }
     }
@@ -1275,7 +1318,7 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
 
 pub(crate) fn serialize_brief(b: &BriefData) -> String {
     let key_scenes_formatted = if b.key_scenes.trim().is_empty() {
-        "  - (핵심 장면 메모를 입력하세요)".to_string()
+        "  <!-- 예: 1일차 출발 사진, 저녁 찬양 및 단체 사진 -->".to_string()
     } else {
         b.key_scenes
             .lines()
@@ -1993,6 +2036,7 @@ fn compose_agent_prompt(
             spec.id, spec.theme, spec.look_preset, aspect_str, vid_w, vid_h, spec.name_ko
         ),
         "다중 사진 씬(`postcard`, `polaroid-stack`, `notebook-outro`)에는 반드시 `\"photoLayout\": \"spread\"` 를 사용하여 사진이 서로 겹치지 않게 배치하세요.".to_string(),
+        "제목·문구 규칙: `input/brief.md`의 메인 타이틀(영문)이 비어 있으면 억지 영문 문구(예: `blue / summer memories`)를 만들지 말고 영문 제목 줄을 생략하세요. GUI 예시 placeholder 문구나 사진 EXIF 계절과 어긋나는 계절 단어도 절대 넣지 마세요.".to_string(),
         "허용 스키마 요약 -> `type`: `single|split|postcard|polaroid-stack|cutout-hero|notebook-outro|film-strip|magazine-grid|kinetic-title|collage-grid` (주의: `full-bleed`가 아니라 `single`을 사용!), `transitionIn`: `none|fade|wave|diagonal|color-bars|light-leak`, `outerFrame`: `none|cream|navy|tilted-cream|cinema|filmstrip|minimal-white`, `lookPreset`: `clean|cinema-grade|vintage-35mm|bright-airy|moody-night|pastel-film`, 첫 씬 `titleOverlay`: `{title, subtitle, style: \"italic-serif\", position: \"center\", offsetX?, offsetY?}`, 자막 `caption`: `{text, position, style, offsetX?, offsetY?}`, 마지막 씬 `notebook-outro`: `{outroPhotos, closingLines, signature}` 또는 `kinetic-title`, 루트 `bgm`: `{src, startFromSec, volume, fadeInSec, fadeOutSec}` 및 다중곡 `bgmTracks`.".to_string(),
     ];
 
@@ -2371,8 +2415,25 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 {
                     push_normal(&mut steps, "배경음악 자동 동기화", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
                 }
-                if !has_timeline {
-                    push_normal(&mut steps, "기본 영상 구성 자동 생성", self_step(vec!["auto-timeline".into()]));
+                let tl_path = ctx.root.join("video-engine/src/data/timeline.json");
+                let is_demo_with_user_media = if tl_path.is_file() && has_raw_media {
+                    let is_demo = fs::read_to_string(&tl_path)
+                        .ok()
+                        .and_then(|s| serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}')).ok())
+                        .and_then(|v| v.get("demoOnly").and_then(|d| d.as_bool()))
+                        .unwrap_or(false);
+                    let media_files = list_dir_files(&ctx.root.join("input/media"));
+                    let has_demo_file = media_files.iter().any(|(n, _, _)| n == "01_morning_sky.jpg");
+                    is_demo && !has_demo_file
+                } else {
+                    false
+                };
+                if !has_timeline || is_demo_with_user_media {
+                    push_normal(
+                        &mut steps,
+                        "기본 영상 구성 자동 생성",
+                        self_step(vec!["auto-timeline".into(), "--force".into()]),
+                    );
                 } else {
                     preflight_timeline_bgm_sync(&ctx.root);
                 }
@@ -5413,6 +5474,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             }
         }
         (Method::Get, "/api/brief") => {
+            migrate_legacy_sample_brief(&ctx.root);
             let b = parse_brief(&ctx.root);
             json_resp(200, serde_json::to_value(b).unwrap_or_default())
         }
@@ -5825,9 +5887,17 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     Ok(raw) => match serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) {
                         Ok(tl) => {
                             let _ = sync_custom_registry(&ctx.root);
-                            let (valid, msg) = match validate_report(&ctx.root, &tl_path) {
-                                Ok((_, m)) => (true, m),
-                                Err(e) => (false, format!("[WARN] {}", e)),
+                            let (valid, msg, errs, warns) = match validate_detailed(&ctx.root, &tl_path) {
+                                Ok(rep) => {
+                                    let is_ok = rep.errors.is_empty();
+                                    let out_msg = if is_ok {
+                                        rep.formatted
+                                    } else {
+                                        rep.errors.iter().map(|e| format!("[ERROR] {}", e.message)).collect::<Vec<_>>().join("\n")
+                                    };
+                                    (is_ok, out_msg, rep.errors, rep.warnings)
+                                }
+                                Err(e) => (false, format!("[ERROR] {}", e), Vec::new(), Vec::new()),
                             };
                             let friendly = build_friendly_timeline_summary(Some(&tl), if valid { None } else { Some(msg.as_str()) });
                             let _ = req.respond(json_resp(
@@ -5837,7 +5907,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                     "timeline": tl,
                                     "valid": valid,
                                     "validationOutput": msg,
-                                    "friendlySummary": friendly
+                                    "friendlySummary": friendly,
+                                    "errors": errs,
+                                    "warnings": warns
                                 }),
                             ));
                             return;
@@ -5852,7 +5924,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                     "timeline": Value::Null,
                                     "valid": false,
                                     "validationOutput": msg,
-                                    "friendlySummary": friendly
+                                    "friendlySummary": friendly,
+                                    "errors": [],
+                                    "warnings": []
                                 }),
                             ));
                             return;
@@ -5868,14 +5942,16 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                 "timeline": Value::Null,
                                 "valid": false,
                                 "validationOutput": msg,
-                                "friendlySummary": friendly
+                                "friendlySummary": friendly,
+                                "errors": [],
+                                "warnings": []
                             }),
                         ));
                         return;
                     }
                 }
             }
-            json_resp(200, json!({ "exists": false, "timeline": Value::Null, "valid": false, "validationOutput": "", "friendlySummary": "" }))
+            json_resp(200, json!({ "exists": false, "timeline": Value::Null, "valid": false, "validationOutput": "", "friendlySummary": "", "errors": [], "warnings": [] }))
         }
         (Method::Post, "/api/timeline") => match read_json_body::<Value>(&mut req) {
             Ok(tl_val) => {
@@ -5889,9 +5965,17 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                             err_resp(500, &format!("Write failed: {}", e))
                         } else {
                             let _ = sync_custom_registry(&ctx.root);
-                            let (valid, msg) = match validate_report(&ctx.root, &tl_path) {
-                                Ok((_, m)) => (true, m),
-                                Err(e) => (false, format!("[ERROR] {}", e)),
+                            let (valid, msg, errs, warns) = match validate_detailed(&ctx.root, &tl_path) {
+                                Ok(rep) => {
+                                    let is_ok = rep.errors.is_empty();
+                                    let out_msg = if is_ok {
+                                        rep.formatted
+                                    } else {
+                                        rep.errors.iter().map(|e| format!("[ERROR] {}", e.message)).collect::<Vec<_>>().join("\n")
+                                    };
+                                    (is_ok, out_msg, rep.errors, rep.warnings)
+                                }
+                                Err(e) => (false, format!("[ERROR] {}", e), Vec::new(), Vec::new()),
                             };
                             let friendly = build_friendly_timeline_summary(Some(&tl_val), if valid { None } else { Some(msg.as_str()) });
                             json_resp(
@@ -5900,7 +5984,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                     "ok": valid,
                                     "valid": valid,
                                     "validationOutput": msg,
-                                    "friendlySummary": friendly
+                                    "friendlySummary": friendly,
+                                    "errors": errs,
+                                    "warnings": warns
                                 }),
                             )
                         }
@@ -6333,6 +6419,7 @@ fn open_browser_url(url: &str) {
 }
 
 pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
+    migrate_legacy_sample_brief(root);
     ensure_default_project(root);
 
     let bind_addr = format!("127.0.0.1:{}", port);
@@ -6446,6 +6533,47 @@ mod tests {
             "- **화면 비율**: `4:5` (선택: `16:9` | `9:16` | `4:5` | `1:1`)\n",
         ).unwrap();
         assert_eq!(parse_brief(&tmp).aspect_ratio, "4:5");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_brief_html_comments_and_legacy_migration() {
+        let tmp = std::env::temp_dir().join(format!("recap_brief_migr_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("input")).unwrap();
+        fs::create_dir_all(tmp.join("work")).unwrap();
+
+        // 1) HTML 주석만 있는 새 템플릿은 빈 값으로 파싱되어야 함
+        fs::write(
+            tmp.join("input/brief.md"),
+            "- **주제 / 이벤트명**: <!-- 예: 2026 겨울 제주 수련회 & 여행 회고 -->\n- **메인 타이틀 (영문 또는 짧은 문구)**: <!-- 비워두면 생략 -->\n",
+        )
+        .unwrap();
+        let parsed = parse_brief(&tmp);
+        assert!(parsed.title.is_empty());
+        assert!(parsed.main_title.is_empty());
+
+        // 2) 구버전 기본 샘플과 일치하면 빈 템플릿으로 마이그레이션
+        fs::write(
+            tmp.join("input/brief.md"),
+            "- **주제 / 이벤트명**: 2026 여름 제주 수련회 & 여행 회고\n- **메인 타이틀**: blue / summer memories\n- **서브 타이틀**: 우리가 함께 걸었던 여름의 기록\n- 엔딩: \"내년에도, 같은 마음으로 함께 걷자.\"\n",
+        )
+        .unwrap();
+        migrate_legacy_sample_brief(&tmp);
+        let migrated = parse_brief(&tmp);
+        assert!(migrated.title.is_empty());
+        assert!(migrated.main_title.is_empty());
+
+        // 3) 사용자가 수정한 내용은 보존되어야 함
+        fs::write(
+            tmp.join("input/brief.md"),
+            "- **주제 / 이벤트명**: 2026 겨울 부산 가족 여행\n- **메인 타이틀**: \n",
+        )
+        .unwrap();
+        migrate_legacy_sample_brief(&tmp);
+        let preserved = parse_brief(&tmp);
+        assert_eq!(preserved.title, "2026 겨울 부산 가족 여행");
 
         let _ = fs::remove_dir_all(&tmp);
     }

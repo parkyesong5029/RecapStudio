@@ -292,6 +292,7 @@ export const BgmTrackSchema = z.object({
 export type BgmTrack = z.infer<typeof BgmTrackSchema>;
 
 export const TimelineSchema = z.object({
+  demoOnly: z.boolean().optional(),
   title: z.string().optional(),
   templateId: z.string().optional(),
   customTemplateId: z.string().optional(),

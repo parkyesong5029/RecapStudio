@@ -1531,6 +1531,11 @@ textarea {
   color: var(--danger);
 }
 
+.validation-banner.warn {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+
 .storyboard-editor-wrap {
   flex: 1;
   min-height: 0;

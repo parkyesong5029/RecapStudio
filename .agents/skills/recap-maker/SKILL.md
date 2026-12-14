@@ -67,6 +67,10 @@ v2.6.0 확장 필드도 적극 활용하세요:
 - **동영상 현장음 증폭 & 덕킹**: 각 미디어 아이템(`media`, `leftMedia`, `rightMedia`, `bgMedia`, `photos[]`, `outroPhotos[]`)에 `volume` (`0`–`4.0`, 기본 `1.0` — 조용한 영상 클립 증폭 가능) 및 `bgmDuckLevel` (`0`–`1.0`, `duckBgm: true` 일 때 배경음악 감쇠 비율) 지원
 - **씬 위 AI 스티커/이미지 오버레이 (`scene.imageOverlays`)**: 각 항목에 필수 `id` (고유 문자열), `src` (`media/...`, `cutouts/...`, `custom_assets/...`), `x`, `y`, `width`, `height`, 선택적 `fit` (`contain` | `cover`), `opacity`, `rotationDeg` 지정
 - **파라메트릭 AI 맞춤 레이아웃 (`scene.customConfig.slots`)**: `"type": "custom"` 씬에 `customConfig: { background, frameStyle, slots: [{ x, y, w, h, rot, frame, role }] }` 와 짝지어 `photos[]`를 넣으면 비율(16:9 / 9:16 / 4:5 / 1:1)에 맞춰 다중 슬롯으로 렌더링됩니다.
+6. **제목·문구 및 계절 일관성 규칙**:
+   - `input/brief.md`의 **메인 타이틀(영문)**이 비어 있으면 임의의 영문 문구로 채우지 말고 영문 제목 줄을 생략하세요.
+   - GUI 입력창 placeholder 예시 문구(`blue / summer memories` 등)를 절대 타임라인에 넣지 마세요.
+   - `work/media_manifest.json`의 EXIF 촬영 월(`captureTime`) 계절(겨울 12~2월, 봄 3~5월, 여름 6~8월, 가을 9~11월)과 어긋나는 계절 단어(`summer`, `여름` 등)를 쓰지 마세요.
 레벨 3 맞춤 템플릿 요청 시 `video-engine/src/components/custom/<slug>.tsx` 작성 및 `./bin/recap-core generate-image --provider auto --transparent ...` 아트워크 생성을 함께 수행할 수 있습니다.
 
 ```bash
