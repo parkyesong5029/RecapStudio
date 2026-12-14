@@ -499,7 +499,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
   }
 
   return (
-    <AbsoluteFill style={{ backgroundColor: palette.cream }}>
+    <AbsoluteFill style={{ backgroundColor: '#0e1015' }}>
       {trackSchedules.length > 0 ? (
         trackSchedules.map((ts) => {
           const cf = Math.max(4, Math.min(Math.round(0.6 * fps), Math.floor(ts.dur / 3)));
@@ -560,7 +560,9 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
         const tType = s.scene.transitionIn;
         if (tType === 'none' || tType === 'fade') return null;
 
-        const transFrames = Math.max(8, Math.round((s.scene.transitionDurationSec ?? 0.4) * fps));
+        const rawTransSec = s.scene.transitionDurationSec ?? 0.4;
+        const clampedTransSec = tType === 'light-leak' ? Math.min(rawTransSec, 0.6) : rawTransSec;
+        const transFrames = Math.max(8, Math.round(clampedTransSec * fps));
         const half = Math.floor(transFrames / 2);
         const fromFrame = Math.max(0, s.startFrame - half);
 

@@ -76,7 +76,7 @@ export const NotebookOutroScene: React.FC<NotebookOutroSceneProps> = ({
 
   // Final soft cream fade out at last 0.9s with spinning flower mark
   const fadeStart = Math.max(20, sceneDurationFrames - Math.round(0.95 * fps));
-  const outroVeil = interpolate(frame, [fadeStart, sceneDurationFrames - 6], [0, 1], {
+  const outroVeil = interpolate(frame, [fadeStart, sceneDurationFrames - 6], [0, 0.35], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });

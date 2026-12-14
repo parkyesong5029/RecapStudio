@@ -123,6 +123,10 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
         zIndex: 52,
         opacity: enter * fadeOut,
         pointerEvents: 'none',
+        padding: isPortrait ? '14px 20px' : '18px 34px',
+        borderRadius: 24,
+        background:
+          'radial-gradient(ellipse at center, rgba(10,14,24,0.42) 0%, rgba(10,14,24,0.22) 58%, rgba(10,14,24,0) 100%)',
       }}
     >
       <div
@@ -145,9 +149,9 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
             fontWeight: 700,
             fontSize: Math.round((config.style === 'italic-serif' ? 116 : 92) * scaleRatio),
             lineHeight: 1.04,
-            color: palette.primary,
+            color: '#FFFFFF',
             letterSpacing: config.style === 'italic-serif' ? -1 : 2,
-            textShadow: '0 4px 20px rgba(255,255,255,0.65), 0 2px 8px rgba(16,30,68,0.22)',
+            textShadow: '0 3px 16px rgba(10,14,24,0.55), 0 1px 6px rgba(255,255,255,0.24)',
             whiteSpace: width < 1250 ? 'normal' : 'nowrap',
             textAlign: 'center',
           }}
@@ -162,7 +166,7 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
           <path
             d="M 10 11 Q 180 3 350 10"
             fill="none"
-            stroke={palette.primary}
+            stroke="#FFFFFF"
             strokeWidth="4"
             strokeLinecap="round"
             strokeDasharray={360}
@@ -179,13 +183,13 @@ export const TitleCardOverlay: React.FC<TitleCardOverlayProps> = ({
             fontSize: Math.round(28 * (width < 1250 ? 0.85 : 1)),
             textAlign: 'center',
             fontWeight: 600,
-            color: palette.navy,
-            backgroundColor: 'rgba(255,255,255,0.72)',
+            color: '#FFFFFF',
+            backgroundColor: 'rgba(12, 16, 28, 0.52)',
             padding: '5px 18px',
             borderRadius: 999,
             letterSpacing: 1.4,
             opacity: subOpacity,
-            boxShadow: '0 4px 14px rgba(15, 25, 48, 0.1)',
+            boxShadow: '0 4px 14px rgba(10, 15, 28, 0.25)',
           }}
         >
           {config.subtitle}

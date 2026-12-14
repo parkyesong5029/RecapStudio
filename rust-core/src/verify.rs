@@ -80,6 +80,29 @@ pub fn pick_verify_timestamps(total_sec: f64, num_stills: usize) -> Vec<f64> {
         .collect()
 }
 
+pub fn pick_verify_timestamps_with_transitions(
+    summary: &crate::validate::TimelineSummary,
+    total_sec: f64,
+    num_stills: usize,
+) -> Vec<f64> {
+    let mut ts = pick_verify_timestamps(total_sec, num_stills);
+    let mut acc = 0.0f64;
+    let mut added = 0usize;
+    for (idx, s) in summary.scenes.iter().enumerate() {
+        let tr = s.transition_in.as_deref().unwrap_or("none");
+        if idx > 0 && tr != "none" && tr != "fade" && added < 2 {
+            // 전환 커튼이 걸리는 장면 경계 중앙 프레임 추가 샘플링
+            let mid = (acc + 0.01).clamp(0.1, (total_sec - 0.1).max(0.1));
+            if ts.iter().all(|&existing| (existing - mid).abs() > 0.25) {
+                ts.push((mid * 100.0).round() / 100.0);
+                added += 1;
+            }
+        }
+        acc += s.duration_sec;
+    }
+    ts
+}
+
 pub fn inspect_still_image(
     png_path: &Path,
     expected_w: u32,
@@ -111,7 +134,8 @@ pub fn inspect_still_image(
             if luma < 10.0 {
                 dark_cnt += 1;
             }
-            if luma > 248.0 {
+            // 밝기 0.95 이상 (242.25 / 255) 픽셀 비율 측정
+            if luma >= 242.25 {
                 bright_cnt += 1;
             }
             count += 1;
@@ -140,6 +164,12 @@ pub fn inspect_still_image(
         warnings.push("Frame appears nearly solid white (possible unstyled overlay)".into());
     } else if std_luma < 2.2 {
         warnings.push("Very low contrast / uniform frame detected".into());
+    }
+    if bright_ratio > 0.6 {
+        warnings.push(format!(
+            "전환·오버레이 프레임이 지나치게 밝아요 (화이트 아웃 의심: brightRatio={:.1}%)",
+            bright_ratio * 100.0
+        ));
     }
 
     let ok = warnings.is_empty();
@@ -368,7 +398,7 @@ pub fn run_verify(
         }
     }
 
-    let timestamps = pick_verify_timestamps(total_sec, num_stills);
+    let timestamps = pick_verify_timestamps_with_transitions(&summary, total_sec, num_stills);
     let (remotion_bin, remotion_prefix) = resolve_remotion_cmd(&engine_dir)?;
     let browser = detect_browser(None);
 
@@ -560,6 +590,21 @@ mod tests {
         let rep_dim = inspect_still_image(&grad_path, 640, 360, 1.0, 30).unwrap();
         assert!(!rep_dim.ok);
         assert!(rep_dim.warnings.iter().any(|w| w.contains("Resolution mismatch")));
+
+        // 밝기 0.95 이상 픽셀 비율 > 0.6 경고 테스트 (상단 70% 밝은 흰색 + 하단 30% 어두움 → 대비는 있으나 brightRatio>0.6 경고)
+        let bright_path = tmp.join("bright70.png");
+        let mut bright_img = RgbImage::new(320, 180);
+        for y in 0..180 {
+            let px = if y < 126 { Rgb([246, 246, 246]) } else { Rgb([20, 30, 40]) };
+            for x in 0..320 {
+                bright_img.put_pixel(x, y, px);
+            }
+        }
+        bright_img.save(&bright_path).unwrap();
+        let rep_br = inspect_still_image(&bright_path, 320, 180, 1.0, 30).unwrap();
+        assert!(rep_br.bright_ratio > 0.6, "bright_ratio={}", rep_br.bright_ratio);
+        assert!(!rep_br.ok);
+        assert!(rep_br.warnings.iter().any(|w| w.contains("brightRatio")));
 
         let _ = fs::remove_dir_all(&tmp);
     }

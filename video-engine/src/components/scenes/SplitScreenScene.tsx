@@ -79,7 +79,7 @@ export const SplitScreenScene: React.FC<SplitScreenSceneProps> = ({
       ? 'polygon(16.5% 0, 100% 0, 100% 100%, 0 100%)'
       : undefined;
 
-  const rightWash = interpolate(frame, [0, Math.round(0.45 * fps), Math.round(1.1 * fps)], [0.65, 0.65, 0], {
+  const rightWash = interpolate(frame, [0, Math.round(0.45 * fps), Math.round(1.1 * fps)], [0.25, 0.25, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
