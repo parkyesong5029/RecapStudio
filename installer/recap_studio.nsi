@@ -1,3 +1,5 @@
+Unicode True
+SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 !include "Sections.nsh"
 !include "LogicLib.nsh"
@@ -6,21 +8,19 @@
 
 ${StrStr}
 
-Unicode True
-SetCompressor /SOLID lzma
 
 Name "Recap Studio 2.8.1"
-OutFile "../dist/RecapStudio-Setup-2.8.1.exe"
+OutFile "..\dist\RecapStudio-Setup-2.8.1.exe"
 InstallDir "$LOCALAPPDATA\RecapStudio"
 InstallDirRegKey HKCU "Software\RecapStudio" "InstallDir"
 RequestExecutionLevel user
 
 !define MUI_ABORTWARNING
-!define MUI_ICON "../assets/recap_studio.ico"
-!define MUI_UNICON "../assets/recap_studio.ico"
-!define MUI_WELCOMEFINISHPAGE_BITMAP "../assets/installer_sidebar.bmp"
+!define MUI_ICON "..\assets\recap_studio.ico"
+!define MUI_UNICON "..\assets\recap_studio.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "..\assets\installer_sidebar.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "../assets/installer_header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "..\assets\installer_header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
 
 !define MUI_WELCOMEPAGE_TITLE "Recap Studio v2.8.1 Setup Wizard"
@@ -60,18 +60,18 @@ Section "Recap Studio v2.8.1 (GUI Launcher + Rust Engine + Remotion + Skills)" S
   SetOverwrite on
   SetOutPath "$INSTDIR"
   ; 업데이트 중에는 현재 프로젝트의 길이 설정과 편집 결과를 유지한다.
-  File /r /x brief.md /x timeline.json /x registry.generated.ts "../work/stage-win64/*"
+  File /r /x brief.md /x timeline.json /x registry.generated.ts "..\work\stage-win64\*"
   SetOutPath "$INSTDIR\.claude"
-  File /r "../work/stage-win64/.claude/*"
+  File /r "..\work\stage-win64\.claude\*"
   SetOutPath "$INSTDIR\.agents"
-  File /r "../work/stage-win64/.agents/*"
+  File /r "..\work\stage-win64\.agents\*"
   SetOutPath "$INSTDIR\input"
   SetOverwrite off
-  File "../input/brief.md"
+  File "..\input\brief.md"
   SetOutPath "$INSTDIR\video-engine\src\data"
-  File "../video-engine/src/data/timeline.json"
+  File "..\video-engine\src\data\timeline.json"
   SetOutPath "$INSTDIR\video-engine\src\components\custom"
-  File "../video-engine/src/components/custom/registry.generated.ts"
+  File "..\video-engine\src\components\custom\registry.generated.ts"
   SetOverwrite on
   SetOutPath "$INSTDIR"
   CreateDirectory "$INSTDIR\input\media"
