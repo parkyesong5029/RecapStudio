@@ -6036,63 +6036,177 @@
       });
     }
 
-    async function renderHelpDoc(docId, anchor = '') {
-      await ensureHelpData();
-      const docs = helpCompiled?.docs || [];
-      const found = docs.find((d) => d.id === docId) || docs[0];
-      if (!found) return;
-      activeDocId = found.id;
-      localStorage.setItem('recap_help_last_doc', activeDocId);
-      renderDrawerNav(activeDocId);
-
-      const body = $('helpDrawerBody');
-      if (!body) return;
-      body.innerHTML = found.html || '';
-      decorateDrawerBody(body);
-      syncDynamicHelpAttrs(body);
-
-      if (anchor) {
-        const targetEl = body.querySelector(`[id="${CSS.escape(anchor)}"]`);
-        if (targetEl) {
-          targetEl.scrollIntoView({ block: 'start' });
-        } else {
-          body.scrollTop = 0;
+    // 문서의 절마다 그림과 설명을 분리한다. 별도 검색용 DOM은 만들지 않는다.
+    let chapters;
+    let stepIndex = 0;
+    let returnFocus;
+    function guideChapters() {
+      if (chapters) return chapters;
+      chapters = helpCompiled.docs.map(doc => {
+        const fragment = document.createElement('template');
+        fragment.innerHTML = doc.html;
+        const steps = [];
+        const intro = [];
+        for (const el of fragment.content.children) {
+          if (el.tagName === 'H1') continue;
+          if (el.tagName === 'H2') {
+            steps.push({id: el.id, name: el.textContent, parts: [], anchors: [el.id]});
+          } else if (!steps.length) intro.push(el.outerHTML);
+          else {
+            const step = steps.at(-1);
+            if (el.id) step.anchors.push(el.id);
+            if (el.tagName === 'FIGURE') step.figure = el.outerHTML;
+            else step.parts.push(el.outerHTML);
+          }
         }
-      } else {
-        const savedScroll = Number(localStorage.getItem(`recap_help_scroll_${activeDocId}`) || '0');
-        body.scrollTop = Number.isFinite(savedScroll) ? savedScroll : 0;
-      }
+        if (!steps.length) steps.push({id: doc.id, name: doc.title, parts: [], anchors: []});
+        steps[0].parts.unshift(...intro);
+        return {id: doc.id, title: doc.title, steps};
+      });
+      return chapters;
     }
-
+    function toggleContents(open) {
+      $('helpDrawerNav').hidden = !open;
+      $('guideMenu').setAttribute('aria-expanded', String(open));
+    }
+    function showStep(chapter, index) {
+      if (!chapter || !chapter.steps[index]) return;
+      toggleContents(false);
+      const step = chapter.steps[index];
+      stepIndex = index;
+      activeDocId = chapter.id;
+      localStorage.setItem('recap_help_last_doc', activeDocId);
+      localStorage.setItem('recap_help_last_step', step.id);
+      $('guideTitle').textContent = ' · ' + chapter.title;
+      $('helpDrawerSearch').value = '';
+      $('guidePrev').disabled = index === 0 && chapter === chapters[0];
+      $('guideNext').disabled = index === chapter.steps.length - 1 && chapter === chapters.at(-1);
+      renderDrawerNav(activeDocId);
+      const body = $('helpDrawerBody');
+      body.dataset.step = chapter.id + '#' + step.id;
+      body.innerHTML = (step.figure || '') + '<div class="guide-copy"><h2 id="' + escapeHtml(step.id) +
+        '"><span class="guide-count">' + (index+1) + ' / ' + chapter.steps.length + '</span>' +
+        escapeHtml(step.name) + '</h2>' + step.parts.join('') + '</div>';
+      body.scrollTop = 0;
+      decorateDrawerBody(body);
+      const image = body.querySelector('figure img');
+      if (image) {
+        image.loading = 'eager';
+        image.tabIndex = 0;
+        image.setAttribute('role', 'button');
+        image.setAttribute('aria-label', image.alt + ' 원본 보기');
+        image.title = '그림을 누르면 원본 크기로 열려요';
+        image.dataset.helpId = 'help.guide-image';
+        image.onclick = () => openOriginal(false);
+        image.onkeydown = e => {
+          if (['Enter', ' '].includes(e.key)) { e.preventDefault(); image.click(); }
+        };
+      }
+      const dots = $('guideDots');
+      dots.replaceChildren();
+      chapter.steps.forEach((item, i) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'guide-dot';
+        button.dataset.helpId = 'help.guide-steps';
+        button.title = (i+1) + '. ' + item.name;
+        button.setAttribute('aria-label', button.title);
+        if (i === index) button.setAttribute('aria-current', 'step');
+        button.onclick = () => showStep(chapter, i);
+        dots.appendChild(button);
+      });
+      syncDynamicHelpAttrs(body);
+    }
+    function moveStep(delta) {
+      const i = chapters.findIndex(c => c.id === activeDocId);
+      const chapter = chapters[i];
+      const next = stepIndex + delta;
+      if (next < 0) showStep(chapters[i-1], (chapters[i-1]?.steps.length || 1)-1);
+      else if (next >= chapter.steps.length) showStep(chapters[i+1], 0);
+      else showStep(chapter, next);
+    }
     async function openHelpDrawer(target = '') {
-      const drawer = $('helpGuideDrawer');
-      if (!drawer) return;
       if (state.helpInspectorActive) exitHelpInspector();
-      drawer.hidden = false;
-      const spec = String(target || '').trim();
-      if (spec) {
-        const [rawDoc, anchor] = spec.split('#');
-        const docKey = rawDoc.replace(/\.md$/i, '') || activeDocId;
-        await renderHelpDoc(docKey, anchor || '');
-      } else {
-        await renderHelpDoc(activeDocId, '');
-      }
+      await ensureHelpData();
+      const docs = guideChapters();
+      if (!docs.length) return toast('도움말을 열 수 없어요', 'err');
+      const [key, anchor] = target ? String(target).split('#') : [activeDocId, localStorage.getItem('recap_help_last_step')];
+      const chapter = docs.find(c => c.id === key.replace(/\.md$/i, '')) || docs[0];
+      if ($('helpGuideDrawer').hidden) returnFocus = document.activeElement;
+      $('helpGuideDrawer').hidden = false;
+      showStep(chapter, Math.max(0, chapter.steps.findIndex(s => s.anchors.includes(anchor))));
+      $('helpDrawerBody').focus();
     }
-
     function closeHelpDrawer() {
-      const drawer = $('helpGuideDrawer');
-      if (drawer) drawer.hidden = true;
-    }
-
-    function toggleHelpDrawer() {
-      const drawer = $('helpGuideDrawer');
-      if (!drawer) return;
-      if (drawer.hidden) {
-        openHelpDrawer('');
-      } else {
-        closeHelpDrawer();
+      if (!$('guideZoom').hidden) {
+        $('guideZoom').hidden = true;
+        $('helpDrawerBody').querySelector('img')?.focus();
+        return;
       }
+      $('helpGuideDrawer').hidden = true;
+      returnFocus?.focus();
     }
+    function toggleHelpDrawer() {
+      if ($('helpGuideDrawer').hidden) openHelpDrawer();
+      else closeHelpDrawer();
+    }
+    const pan = $('guidePan');
+    const original = $('guideOriginal');
+    let zoom = 1, panX = 0, panY = 0, drag;
+    function paintZoom() {
+      const maxX = Math.max(0, (original.naturalWidth * zoom - pan.clientWidth) / 2);
+      const maxY = Math.max(0, (original.naturalHeight * zoom - pan.clientHeight) / 2);
+      panX = Math.max(-maxX, Math.min(maxX, panX));
+      panY = Math.max(-maxY, Math.min(maxY, panY));
+      original.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')';
+    }
+    function openOriginal(full) {
+      const src = $('helpDrawerBody').querySelector('figure img')?.src;
+      if (!src) return;
+      $('guideZoom').hidden = false;
+      $('guideZoomClose').focus();
+      $('guideFull').setAttribute('aria-pressed', String(full));
+      original.onload = () => {
+        zoom = full ? Math.min(pan.clientWidth / original.naturalWidth, pan.clientHeight / original.naturalHeight, 1) : 1;
+        panX = panY = 0;
+        paintZoom();
+      };
+      original.src = full ? src.replace(/\.webp$/, '-full.webp') : src;
+    }
+    pan.addEventListener('wheel', e => {
+      e.preventDefault();
+      const prev = zoom;
+      zoom = Math.max(0.25, Math.min(5, zoom * Math.exp(-e.deltaY * 0.0015)));
+      panX += (e.clientX - pan.clientWidth / 2 - panX) * (1 - zoom/prev);
+      panY += (e.clientY - pan.clientHeight / 2 - panY) * (1 - zoom/prev);
+      paintZoom();
+    }, {passive: false});
+    pan.onpointerdown = e => { pan.setPointerCapture(e.pointerId); drag = [e.clientX-panX, e.clientY-panY]; };
+    pan.onpointermove = e => { if (drag) { panX = e.clientX-drag[0]; panY = e.clientY-drag[1]; paintZoom(); } };
+    pan.onlostpointercapture = () => { drag = null; };
+    $('guideFull').onclick = () => openOriginal($('guideFull').getAttribute('aria-pressed') !== 'true');
+    $('guideZoomClose').onclick = closeHelpDrawer;
+    $('guideMenu').onclick = () => toggleContents($('helpDrawerNav').hidden);
+    $('guidePrev').onclick = () => moveStep(-1);
+    $('guideNext').onclick = () => moveStep(1);
+    $('helpGuideDrawer').onclick = e => { if (e.target === $('helpGuideDrawer')) closeHelpDrawer(); };
+    document.addEventListener('keydown', e => {
+      if ($('helpGuideDrawer').hidden) return;
+      if (e.key === 'Tab') {
+        const host = $('guideZoom').hidden ? $('helpGuideDrawer') : $('guideZoom');
+        const focusable = [...host.querySelectorAll('button:not(:disabled),input,[tabindex="0"]')].filter(el => el.getClientRects().length);
+        if (document.activeElement === (e.shiftKey ? focusable[0] : focusable.at(-1))) {
+          e.preventDefault();
+          (e.shiftKey ? focusable.at(-1) : focusable[0]).focus();
+        }
+      }
+      if (!$('guideZoom').hidden || e.target === $('helpDrawerSearch')) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        moveStep(e.key === 'ArrowRight' ? 1 : -1);
+      }
+    });
+
 
     function positionInspectorCard(rect) {
       const card = $('helpInspectorCard');
@@ -6225,7 +6339,7 @@
       openHelpDrawer(target);
     });
 
-    $('btnHelpOpenGuide')?.addEventListener('click', () => openHelpDrawer('01-start#areas'));
+    $('btnHelpOpenGuide')?.addEventListener('click', () => openHelpDrawer());
     $('btnHelpToggleInspector')?.addEventListener('click', () => enterHelpInspector());
     $('btnHelpOpenAgents')?.addEventListener('click', () => openHelpDrawer('11-agents#claude'));
     $('btnHelpOpenShortcuts')?.addEventListener('click', () => openHelpDrawer('10-export#shortcuts'));
@@ -6241,22 +6355,25 @@
     });
     $('btnOnboardingDismiss')?.addEventListener('click', markOnboardingSeen);
 
-    $('helpDrawerBody')?.addEventListener('scroll', () => {
-      if (activeDocId) {
-        localStorage.setItem(`recap_help_scroll_${activeDocId}`, String($('helpDrawerBody').scrollTop || 0));
-      }
-    });
-
     $('helpDrawerSearch')?.addEventListener('input', async () => {
       const q = ($('helpDrawerSearch')?.value || '').trim().toLowerCase();
       if (!q) {
-        await renderHelpDoc(activeDocId, '');
+        showStep(chapters.find(c => c.id === activeDocId), stepIndex);
         return;
       }
       await ensureHelpData();
       const body = $('helpDrawerBody');
       if (!body) return;
+      toggleContents(false);
       const hits = [];
+      for (const chapter of guideChapters()) {
+        for (const step of chapter.steps) {
+          const text = step.parts.join(' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+          if ((chapter.title + ' ' + step.name + ' ' + text).toLowerCase().includes(q)) {
+            hits.push({ title: chapter.title + ' · ' + step.name, desc: text.slice(0, 96), target: chapter.id + '#' + step.id });
+          }
+        }
+      }
       for (const [hid, entry] of Object.entries(helpCatalog || {})) {
         const hay = `${entry.name || ''} ${entry.area || ''} ${entry.what || ''} ${(entry.how || []).join(' ')}`.toLowerCase();
         if (hay.includes(q)) {
@@ -6267,23 +6384,14 @@
           });
         }
       }
-      for (const doc of helpCompiled?.docs || []) {
-        const plainDoc = (doc.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-        if (doc.title.toLowerCase().includes(q) || plainDoc.toLowerCase().includes(q)) {
-          hits.push({
-            title: doc.title,
-            desc: plainDoc.slice(0, 120),
-            target: doc.id,
-          });
-        }
-      }
+      body.scrollTop = 0;
       body.innerHTML = `<h1>검색 결과 (${hits.length}건)</h1>`;
       if (!hits.length) {
         const p = document.createElement('p');
         p.textContent = '일치하는 항목이 없어요. 다른 단어로 검색해 보세요.';
         body.appendChild(p);
       } else {
-        for (const h of hits.slice(0, 24)) {
+        for (const h of hits) {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'help-search-hit';

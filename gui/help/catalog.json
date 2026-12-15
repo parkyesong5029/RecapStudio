@@ -1280,7 +1280,7 @@
     "what": "검색 결과 중 이 영상의 오디오를 내려받아 배경음악에 추가해요.",
     "how": ["원하는 곡 아래 **[이 음악 선택]** 버튼을 누르세요."],
     "shortcut": "",
-    "guide": "05-bgm#yt"
+    "guide": "05-bgm#youtube"
   },
   "modal.focus-folder": {
     "name": "창 앞으로 가져오기",
@@ -1313,6 +1313,14 @@
     "how": ["코드 상자 오른쪽 **[명령 복사]** 버튼을 누르세요."],
     "shortcut": "",
     "guide": "11-agents#claude"
+  },
+  "help.guide-steps": {
+    "name": "단계 이동", "area": "도움말 패널", "what": "다른 설명 단계로 이동해요.",
+    "how": ["아래쪽의 **[이전]** 또는 **[다음]** 버튼을 누르세요."], "shortcut": "← / →", "guide": "01-start#guide"
+  },
+  "help.guide-image": {
+    "name": "화면 전체 위치", "area": "도움말 패널", "what": "확대 그림과 전체 화면을 전환해요.",
+    "how": ["원본에서 **[화면 전체 위치]** 버튼을 누르세요."], "shortcut": "", "guide": "01-start#guide"
   },
   "help.drawer-nav": {
     "name": "도움말 목차 항목",

@@ -1049,12 +1049,14 @@
     </div>
   </div>
 
-  <!-- 480px Offline Slide-Over Help Guide Drawer -->
-  <aside class="help-guide-drawer" id="helpGuideDrawer" hidden aria-label="사용 설명서">
+  <!-- 단계별 오프라인 가이드 -->
+  <aside class="help-guide-drawer" id="helpGuideDrawer" hidden aria-label="사용 설명서" role="dialog" aria-modal="true">
+    <div class="guide-window">
     <div class="help-drawer-top">
+      <button class="btn btn-secondary btn-xs" id="guideMenu" aria-expanded="false" aria-controls="helpDrawerNav" title="목차" aria-label="목차" data-help-id="help.drawer-nav">목차</button>
       <div class="help-drawer-title-wrap">
         <svg class="ic ic-sm" aria-hidden="true"><use href="#i-book-open"></use></svg>
-        <strong>사용 설명서</strong>
+        <strong>사용 설명서</strong><span id="guideTitle"></span>
       </div>
       <input
         type="search"
@@ -1067,8 +1069,21 @@
       <button type="button" class="btn btn-ghost btn-xs" id="btnCloseHelpDrawer" data-help-id="help.drawer-close" title="가이드 패널 닫기 (Esc)" aria-label="닫기 (Esc)">닫기 (Esc)</button>
     </div>
     <div class="help-drawer-main">
-      <nav class="help-drawer-nav" id="helpDrawerNav" aria-label="목차"></nav>
-      <article class="help-drawer-body" id="helpDrawerBody"></article>
+      <nav class="help-drawer-nav" id="helpDrawerNav" hidden aria-label="목차"></nav>
+      <article class="help-drawer-body" id="helpDrawerBody" tabindex="0"></article>
+    </div>
+    <footer class="guide-footer">
+      <button type="button" id="guidePrev" class="btn btn-secondary" data-help-id="help.guide-steps" title="이전 단계" aria-label="이전 단계"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-left"></use></svg>이전</button>
+      <div id="guideDots" aria-label="단계 이동"></div>
+      <button type="button" id="guideNext" class="btn btn-primary" data-help-id="help.guide-steps" title="다음 단계" aria-label="다음 단계">다음<svg class="ic ic-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
+    </footer>
+    </div>
+    <div id="guideZoom" role="dialog" aria-modal="true" aria-label="원본 그림" hidden>
+      <div id="guidePan"><img id="guideOriginal" alt="원본 그림" draggable="false" /></div>
+      <div class="guide-tools">
+        <button type="button" id="guideFull" class="btn btn-secondary" data-help-id="help.guide-image" title="화면 전체 위치" aria-label="화면 전체 위치" aria-pressed="false">화면 전체 위치</button>
+        <button type="button" id="guideZoomClose" class="btn btn-secondary" data-help-id="help.guide-image" title="원본 닫기" aria-label="원본 닫기">닫기 (Esc)</button>
+      </div>
     </div>
   </aside>
 

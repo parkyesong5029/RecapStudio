@@ -5,7 +5,7 @@ export const HELP_SCENARIOS = [
   {
     id: '01-start-01',
     stepNum: '1',
-    highlightSelector: '.topbar',
+    highlightSelector: '.topbar-left',
     setup: async (page) => {
       await page.waitForSelector('.topbar');
       await page.click('[data-left-tab="brief"]');
@@ -16,7 +16,7 @@ export const HELP_SCENARIOS = [
   {
     id: '01-start-02',
     stepNum: '1',
-    highlightSelector: '#projectModal .modal-card',
+    highlightSelector: '#newProjAspect',
     setup: async (page) => {
       await page.click('#btnOpenProjectModal');
       await page.waitForSelector('#projectModal:not([hidden])');
@@ -42,7 +42,7 @@ export const HELP_SCENARIOS = [
   {
     id: '02-first-video-02',
     stepNum: '2',
-    highlightSelector: '#leftTab-brief .panel-scroll',
+    highlightSelector: '#briefMainTitle',
     setup: async (page) => {
       await page.click('[data-left-tab="brief"]');
       await page.waitForSelector('#leftTab-brief.active #briefTitle');
@@ -117,7 +117,7 @@ export const HELP_SCENARIOS = [
   {
     id: '08-scene-edit-01',
     stepNum: '1',
-    highlightSelector: '#sceneCanvasBox',
+    highlightSelector: '#btnNextScene',
     setup: async (page) => {
       await page.click('[data-center-tab="storyboard"]');
       await page.waitForSelector('#centerTab-storyboard.active #sceneCanvasBox');
@@ -126,7 +126,7 @@ export const HELP_SCENARIOS = [
   {
     id: '09-image-gen-01',
     stepNum: '1',
-    highlightSelector: '#btnNbGenerate',
+    highlightSelector: '.nb-auth-mode-switch',
     setup: async (page) => {
       await page.click('[data-center-tab="nanobanana"]');
       await page.waitForSelector('#centerTab-nanobanana.active #btnNbGenerate');
@@ -144,7 +144,7 @@ export const HELP_SCENARIOS = [
   {
     id: '11-agents-01',
     stepNum: '1',
-    highlightSelector: '#agentDropdownMenu',
+    highlightSelector: '#agentDropdownMenu .agent-row',
     setup: async (page) => {
       await page.click('#btnAgentMenuToggle');
       await page.waitForSelector('#agentDropdownMenu:not([hidden]) .agent-row');
@@ -156,12 +156,13 @@ export const HELP_SCENARIOS = [
   },
   {
     id: 'help-drawer-preview',
-    stepNum: '',
-    highlightSelector: null,
+    stepNum: '2',
+    highlightSelector: '#guideMenu',
     setup: async (page) => {
       await page.click('[data-center-tab="preview"]');
       await page.keyboard.press('F1');
-      await page.waitForSelector('#helpGuideDrawer:not([hidden]) #helpDrawerBody h1');
+      await page.waitForSelector('#helpGuideDrawer:not([hidden]) #helpDrawerBody h2');
+      await page.click('#guideMenu');
       await page.evaluate(async () => {
         const imgs = Array.from(document.querySelectorAll('#helpDrawerBody img'));
         await Promise.all(imgs.map((im) => {
@@ -181,8 +182,8 @@ export const HELP_SCENARIOS = [
   },
   {
     id: 'help-inspector-preview',
-    stepNum: '',
-    highlightSelector: null,
+    stepNum: '3',
+    highlightSelector: '#helpInspectorCard',
     setup: async (page) => {
       await page.click('[data-center-tab="storyboard"]');
       await page.click('#btnTopbarHelp');

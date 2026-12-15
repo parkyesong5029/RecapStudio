@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { HELP_SCENARIOS } from './scenario.mjs';
@@ -8,9 +9,10 @@ import { HELP_SCENARIOS } from './scenario.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = path.join(ROOT, 'gui/help/img');
 const CHROME_PATH = process.env.CHROME_PATH || '/opt/ms-playwright/chromium-1255/chrome-linux64/chrome';
+const WORKSPACE = process.env.RECAP_CAPTURE_WORKSPACE || ROOT;
 const PORT = Number(process.env.RECAP_HELP_PORT || 8791);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const VERIFY_DET = process.argv.includes('--verify-determinism');
@@ -22,6 +24,7 @@ function findRecapCoreBin() {
     path.join(ROOT, 'bin/recap-core'),
   ];
   for (const c of cands) {
+    if (process.platform === 'win32' && fs.existsSync(c + '.exe')) return c + '.exe';
     if (fs.existsSync(c)) return c;
   }
   throw new Error('recap-core 바이너리를 찾지 못했습니다.');
@@ -54,8 +57,8 @@ async function settleAndInjectHighlight(page, sc) {
         .recap-cap-highlight { outline: 2px solid var(--accent) !important; outline-offset: 2px !important; }
         .recap-cap-badge {
           position: fixed;
-          width: 22px;
-          height: 22px;
+          width: 28px;
+          height: 28px;
           border-radius: 999px;
           background: var(--accent);
           color: #FFFFFF;
@@ -84,8 +87,8 @@ async function settleAndInjectHighlight(page, sc) {
           const b = document.createElement('div');
           b.className = 'recap-cap-badge';
           b.textContent = num;
-          b.style.left = `${Math.max(4, Math.min(window.innerWidth - 26, rect.left - 8))}px`;
-          b.style.top = `${Math.max(4, Math.min(window.innerHeight - 26, rect.top - 8))}px`;
+          b.style.left = `${Math.max(4, Math.min(window.innerWidth - 32, rect.left - 20))}px`;
+          b.style.top = `${Math.max(4, Math.min(window.innerHeight - 32, rect.top - 20))}px`;
           document.body.appendChild(b);
         }
       }
@@ -104,10 +107,6 @@ function clearHighlight(page) {
 
 async function runPass(targetDir) {
   fs.mkdirSync(targetDir, { recursive: true });
-  const tmpPngDir = path.join(ROOT, 'work/help_capture_png_tmp');
-  fs.rmSync(tmpPngDir, { recursive: true, force: true });
-  fs.mkdirSync(tmpPngDir, { recursive: true });
-
   const browser = await chromium.launch({
     executablePath: CHROME_PATH,
     headless: true,
@@ -120,23 +119,65 @@ async function runPass(targetDir) {
   });
   const page = await context.newPage();
 
+  const codec = await context.newPage();
+  // 전체 화면과 확대 영역을 각각 브라우저에서 직접 캡처한다.
+  async function writeWebp(png, name) {
+    const webp = await codec.evaluate(async data => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      for (let q = 0.92; q > 0.6; q -= 0.05) {
+        const bytes = canvas.toDataURL('image/webp', q).split(',')[1];
+        if (bytes.length * 0.75 < 400 * 1024) return bytes;
+      }
+      throw Error('캡처 그림이 400KB를 넘어요');
+    }, png.toString('base64'));
+    fs.writeFileSync(path.join(targetDir, name + '.webp'), Buffer.from(webp, 'base64'));
+  }
+  page.setDefaultTimeout(12000);
   // 온보딩 카드는 캡처 일관성을 위해 숨김 처리 후 필요 시 별도 제어
   await page.goto(BASE_URL, { waitUntil: 'load' });
   await page.waitForSelector('.topbar');
+  await page.waitForFunction(() => document.querySelector('#sbSceneCountBadge').textContent !== '0');
+  await page.evaluate(async () => {
+    const video = document.getElementById('mainVideoPlayer');
+    if (video?.getAttribute('src')) {
+      video.preload = 'auto';
+      video.pause();
+      video.currentTime = 2;
+    }
+  });
   await page.evaluate(async () => {
     await document.fonts.ready;
     const ob = document.getElementById('helpOnboardingCard');
     if (ob) ob.hidden = true;
-    const hw = document.getElementById('hwBadge');
-    if (hw) hw.textContent = 'NVENC RTX 3060';
+
   });
 
   const captured = [];
   for (const sc of HELP_SCENARIOS) {
+    console.log('[CAP]',sc.id);
     await sc.setup(page);
+    await page.waitForSelector(sc.highlightSelector);
+    await page.waitForFunction(() => {
+      const visible = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+      return ![...document.querySelectorAll('.spinner,.skeleton,[aria-busy="true"]')].some(visible)
+        && [...document.querySelectorAll('video[src]')].every(v => v.readyState >= 2 && !v.seeking)
+        && [...document.querySelectorAll('img[src]')].every(im => im.complete && im.naturalWidth > 0);
+    });
     await settleAndInjectHighlight(page, sc);
-    const pngPath = path.join(tmpPngDir, `${sc.id}.png`);
-    await page.screenshot({ path: pngPath });
+    const box = await page.locator(sc.highlightSelector).first().boundingBox();
+    const w = Math.ceil(Math.max(600,box.width+160,(box.height+160)*1.6)/8)*8;
+    if (w > 1000) throw Error('강조 대상이 너무 커요: '+sc.id+' '+w);
+    const h = w*5/8;
+    const x = Math.max(0,Math.min(1440-w,Math.round(box.x+(box.width-w)/2)));
+    const y = Math.max(0,Math.min(900-h,Math.round(box.y+(box.height-h)/2)));
+    await writeWebp(await page.screenshot({clip:{x,y,width:w,height:h},scale:'device'}),sc.id);
+    await writeWebp(await page.screenshot({scale:'css'}),sc.id+'-full');
     captured.push(sc.id);
     await clearHighlight(page);
     if (sc.cleanup) {
@@ -146,33 +187,6 @@ async function runPass(targetDir) {
 
   await browser.close();
 
-  // Pillow로 2x PNG -> 1440px 폭 WebP 품질 85 일괄 변환 (300KB 이하 검증)
-  execFileSync('python3', [
-    '-c',
-    `
-import sys
-from pathlib import Path
-from PIL import Image
-src = Path(sys.argv[1])
-dst = Path(sys.argv[2])
-for p in sorted(src.glob('*.png')):
-    im = Image.open(p).convert('RGB')
-    if im.width != 1440:
-        nh = round(im.height * (1440 / im.width))
-        im = im.resize((1440, nh), Image.Resampling.LANCZOS)
-    out = dst / (p.stem + '.webp')
-    im.save(out, 'WEBP', quality=85, method=6)
-    kb = out.stat().st_size / 1024
-    print(f'[CAP] {out.name}: {im.width}x{im.height}, {kb:.1f}KB')
-    if kb > 300:
-        # 300KB 초과 시 품질 78로 재압축
-        im.save(out, 'WEBP', quality=78, method=6)
-`,
-    tmpPngDir,
-    targetDir,
-  ], { stdio: 'inherit' });
-
-  fs.rmSync(tmpPngDir, { recursive: true, force: true });
   return captured;
 }
 
@@ -184,7 +198,8 @@ async function main() {
     RECAP_MOCK_AGENTS: 'demo',
   };
   const srv = spawn(bin, ['gui', '--port', String(PORT), '--no-open'], {
-    cwd: ROOT,
+    cwd: WORKSPACE,
+    windowsHide: true,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -199,7 +214,7 @@ async function main() {
       await runPass(detDir);
 
       // 픽셀 차이율 검사 (<= 1.0%)
-      execFileSync('python3', [
+      execFileSync(process.platform === 'win32' ? 'python' : 'python3', [
         '-c',
         `
 import sys
@@ -214,7 +229,7 @@ for p1 in sorted(d1.glob('*.webp')):
     im2 = Image.open(p2).convert('RGB')
     diff = ImageChops.difference(im1, im2)
     # 채널 평균 > 8 인 픽셀 비율 계산
-    px = diff.getdata()
+    px = diff.get_flattened_data() if hasattr(diff,'get_flattened_data') else diff.getdata()
     changed = sum(1 for r, g, b in px if (r + g + b) > 24)
     pct = changed * 100.0 / (im1.width * im1.height)
     max_diff = max(max_diff, pct)

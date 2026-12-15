@@ -5139,19 +5139,50 @@ textarea {
   margin-top: var(--sp-1);
 }
 
+/* 가이드의 목차는 그림 위에 겹쳐 열고 본문 크기를 유지한다. */
+:root { --guide-shade: rgba(0,0,0,0.6); }
 .help-guide-drawer {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(480px, 95vw);
-  background: var(--bg-1);
-  border-left: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-pop);
-  z-index: 750;
-  display: flex;
-  flex-direction: column;
+  inset: 0;
+  z-index: 950;
+  display: grid;
+  place-items: center;
+  background: var(--guide-shade);
 }
+.guide-window {
+  width: min(1280px, 94vw);
+  height: 94vh;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: 48px minmax(0,1fr) 56px;
+  background: var(--bg-1);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
+}
+@media (width < 1280px) {
+  .guide-window { width: 100vw; height: 100vh; border-radius: 0; }
+}
+#guideTitle { overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.guide-footer, #guideDots, .guide-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.guide-footer { justify-content: space-between; padding: 0 var(--sp-4); border-top: 1px solid var(--line); }
+#guideDots { overflow-x: auto; gap: 0; }
+.guide-dot { display: grid; place-items: center; background: transparent; border: 0; padding: var(--sp-2); cursor: pointer; }
+.guide-dot::before { content: ''; background: var(--text-3); width: var(--sp-2); height: var(--sp-2); border-radius: 50%; }
+.guide-dot[aria-current="step"]::before { background: var(--accent); }
+.guide-copy { max-width: 840px; margin: 0 auto; font-size: var(--fs-13); }
+.help-figure + .guide-copy { max-width: 720px; }
+.guide-count { margin-right: var(--sp-3); font-variant-numeric: tabular-nums; color: var(--accent); }
+#guideZoom { position: absolute; inset: 0; background: var(--bg-0); }
+#guidePan { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; cursor: grab; touch-action: none; }
+#guidePan:active { cursor: grabbing; }
+#guideOriginal { position: absolute; max-width: none; user-select: none; }
+.guide-tools { position: absolute; top: var(--sp-4); right: var(--sp-4); padding: var(--sp-2); background: var(--bg-1); border-radius: var(--r-md); }
+#guideFull[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
 .help-drawer-top {
   display: flex;
@@ -5163,6 +5194,8 @@ textarea {
 }
 
 .help-drawer-title-wrap {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--sp-1);
@@ -5172,18 +5205,17 @@ textarea {
 }
 
 .help-drawer-search {
-  flex: 1;
+  width: min(28vw, 320px);
   min-width: 0;
 }
 
-.help-drawer-main {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 146px 1fr;
-}
-
+.help-drawer-main { position: relative; min-height: 0; }
 .help-drawer-nav {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 240px;
+  z-index: 1;
+  box-shadow: var(--shadow-pop);
   border-right: 1px solid var(--line);
   background: var(--bg-0);
   overflow-y: auto;
@@ -5218,8 +5250,9 @@ textarea {
 }
 
 .help-drawer-body {
+  height: 100%;
   overflow-y: auto;
-  padding: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
   font-size: var(--fs-12);
   color: var(--text-1);
   line-height: 1.65;
@@ -5231,13 +5264,7 @@ textarea {
   color: var(--text-1);
 }
 
-.help-drawer-body h2 {
-  margin: var(--sp-4) 0 var(--sp-2);
-  padding-top: var(--sp-2);
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-13);
-  color: var(--text-1);
-}
+.help-drawer-body h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-15); color: var(--text-1); }
 
 .help-drawer-body h3 {
   margin: var(--sp-3) 0 var(--sp-1);
@@ -5342,22 +5369,18 @@ textarea {
   border-left-color: var(--warn);
 }
 
-.help-figure {
-  margin: var(--sp-2) 0 var(--sp-3);
-}
-
+.help-figure { max-width: 1200px; margin: 0 auto var(--sp-3); }
 .help-figure img {
   width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  background: var(--bg-0);
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   display: block;
+  cursor: zoom-in;
 }
-
-.help-figure figcaption {
-  margin-top: var(--sp-1);
-  font-size: var(--fs-11);
-  color: var(--text-2);
-}
+.help-figure figcaption { display: none; }
 
 .help-search-hit {
   width: 100%;
