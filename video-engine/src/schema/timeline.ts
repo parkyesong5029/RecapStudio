@@ -309,6 +309,11 @@ export const TimelineSchema = z.object({
   showProgressBar: z.boolean().default(true),
   bgm: BgmConfigSchema,
   alignBgmTracks: z.boolean().optional(),
+  musicOffsetSec: z.number().min(0).optional(),
+  audioSections: z.array(z.object({
+    startSec: z.number().min(0), endSec: z.number().min(0),
+    avgEnergy: z.number(), label: z.string(),
+  })).optional(),
   bgmTracks: z.array(BgmTrackSchema).optional(),
   beatTimesSec: z.array(z.number()).optional(),
   scenes: z.array(SceneSchema).min(1),

@@ -1467,6 +1467,7 @@ pub fn run_auto_timeline(
     if let Some(parent) = tl_path.parent() {
         fs::create_dir_all(parent)?;
     }
+    root_obj.insert("musicOffsetSec".into(), json!(bgm_start_sec));
     let mut timeline = Value::Object(root_obj);
     crate::duration::apply(&mut timeline, audio_map.as_ref(), Some(target_total_sec), bgm_start_sec);
     fs::write(&tl_path, serde_json::to_string_pretty(&timeline)?)?;

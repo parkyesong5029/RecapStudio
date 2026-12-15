@@ -44,7 +44,7 @@ pub fn load_map(root: &Path) -> Option<AudioMap> {
 }
 
 // 경계의 누적 반올림으로 장면이 많아져도 한 프레임씩 오차가 쌓이지 않게 한다.
-fn fit_scenes(tl: &mut Value, duration: f64) {
+fn fit_scenes(tl: &mut Value, duration: f64, beats: &[f64], offset: f64) {
     let fps = tl["fps"].as_f64().unwrap_or(30.0);
     let Some(scenes) = tl["scenes"].as_array_mut() else {
         return;
@@ -53,7 +53,7 @@ fn fit_scenes(tl: &mut Value, duration: f64) {
         .iter()
         .filter_map(|s| s["durationSec"].as_f64())
         .sum();
-    if total <= 0.0 || (total - duration).abs() < 0.5 / fps {
+    if total <= 0.0 || ((total - duration).abs() < 0.5 / fps && beats.is_empty()) {
         return;
     }
     let frames = (duration * fps).round() as usize;
@@ -65,8 +65,21 @@ fn fit_scenes(tl: &mut Value, duration: f64) {
     let mut pos = 0.0;
     for (i, scene) in scenes.iter_mut().enumerate() {
         pos += scene["durationSec"].as_f64().unwrap_or(0.0);
-        let end =
-            ((pos / total * frames as f64).round() as usize).clamp(start + 1, frames - (n - i - 1));
+        let mut desired = pos / total * duration;
+        // 기존 타임라인을 하이라이트로 줄일 때에도 새 구간의 가장 가까운 박자에 맞춘다.
+        if i + 1 < n {
+            if let Some(beat) = beats
+                .iter()
+                .map(|b| b - offset)
+                .filter(|&b| b > 0.0 && b < duration && (b - desired).abs() <= 0.35)
+                .min_by(|a, b| (a - desired).abs().total_cmp(&(b - desired).abs()))
+            {
+                if beat * fps > start as f64 + 1.0 {
+                    desired = beat;
+                }
+            }
+        }
+        let end = ((desired * fps).round() as usize).clamp(start + 1, frames - (n - i - 1));
         scene["durationSec"] = json!((end - start) as f64 / fps);
         start = end;
     }
@@ -79,8 +92,14 @@ pub fn apply(tl: &mut Value, map: Option<&AudioMap>, target: Option<f64>, start:
     else {
         return;
     };
-    fit_scenes(tl, duration);
+    let shift = (tl["musicOffsetSec"].as_f64().unwrap_or(0.0) - start).abs() > 0.0001;
+    let beats = map
+        .filter(|_| shift)
+        .map(|m| m.beats_sec.as_slice())
+        .unwrap_or(&[]);
+    fit_scenes(tl, duration, beats, start);
     let Some(map) = map else { return };
+    tl["musicOffsetSec"] = json!(start);
     let end = start + duration;
     let mut tracks = vec![];
     for tr in &map.tracks {
@@ -173,5 +192,9 @@ mod tests {
         assert_eq!(tl["bgmTracks"][1]["durationSec"], 40.0);
         assert_eq!(tl["beatTimesSec"], json!([15.0, 29.0]));
         assert_eq!(tl["audioSections"][0]["startSec"], 0.0);
+        let mut edited = json!({"bgm":{},"scenes":[{"durationSec":15.2},{"durationSec":44.8}]});
+        apply(&mut edited, Some(&m), Some(60.0), 100.0);
+        assert_eq!(edited["scenes"][0]["durationSec"], 15.0);
+        assert_eq!(edited["scenes"][1]["durationSec"], 45.0);
     }
 }
