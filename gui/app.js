@@ -1229,6 +1229,8 @@
     const total = state.audioDurationSec || 0;
     const invalid = Number.isNaN(sec);
     $('durationError').hidden = !invalid;
+    $('durationError').textContent = $('briefTargetSec').valueAsNumber >= 60
+      ? '초는 0부터 59까지 입력하세요' : '5초 이상으로 입력하세요';
     $('btnSaveBrief').disabled = invalid;
     $('durationLabel').textContent = durationText();
     $('pillDuration').textContent = '길이 · ' + durationText();
@@ -1299,7 +1301,7 @@
     if (Number.isNaN(td)) {
       updateDurationWarnings();
       $('briefDurationMode').closest('details').open = true;
-      toast('5초 이상으로 입력하세요', 'err');
+      toast($('durationError').textContent, 'err');
       return false;
     }
     state.targetDurationSec = td;
@@ -5181,7 +5183,8 @@
           payload.action
         )
       ) {
-        appendLogLine({ level: 'info', text: '길이: ' + durationText() });
+        const offset = state.bgmStartSec == null ? '' : ' · 시작 ' + state.bgmStartSec + '초';
+        appendLogLine({ level: 'info', text: '길이: ' + durationText() + offset });
         if (!(await saveBrief(true))) return;
       }
       const fullPayload = {
@@ -6086,7 +6089,7 @@
       body.dataset.step = chapter.id + '#' + step.id;
       body.innerHTML = (step.figure || '') + '<div class="guide-copy"><h2 id="' + escapeHtml(step.id) +
         '"><span class="guide-count">' + (index+1) + ' / ' + chapter.steps.length + '</span>' +
-        escapeHtml(step.name) + '</h2>' + step.parts.join('') + '</div>';
+        escapeHtml(step.name.replace(/^\d+단계:\s*/, '')) + '</h2>' + step.parts.join('') + '</div>';
       body.scrollTop = 0;
       decorateDrawerBody(body);
       const image = body.querySelector('figure img');

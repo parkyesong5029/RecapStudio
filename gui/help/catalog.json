@@ -50,7 +50,7 @@
   "topbar.help-guide": {
     "name": "사용 방법",
     "area": "상단 바",
-    "what": "단계별 설명서 가이드 패널을 열어요.",
+    "what": "화면 중앙에 단계별 사용 설명서를 열어요.",
     "how": ["도움말 메뉴에서 **[사용 방법]**을 누르세요."],
     "shortcut": "F1",
     "guide": "01-start#areas"
@@ -1235,7 +1235,7 @@
     "guide": "01-start#areas"
   },
   "nb.gallery-view": {
-    "name": "생성 이미지 확대",
+    "name": "확대",
     "area": "이미지 생성 탭",
     "what": "생성한 이미지를 큰 창으로 자세히 봐요.",
     "how": ["이미지 아래 **[확대]** 버튼을 누르세요."],
@@ -1243,7 +1243,7 @@
     "guide": "09-image-gen#result"
   },
   "nb.gallery-cutout": {
-    "name": "생성 이미지 배경 제거",
+    "name": "배경 제거",
     "area": "이미지 생성 탭",
     "what": "생성한 이미지 배경을 지워 투명 스티커로 만들어요.",
     "how": ["이미지 아래 **[배경 제거]** 버튼을 누르세요."],
@@ -1296,15 +1296,15 @@
     "what": "제목, 버튼 이름, 오류 키워드로 도움말 문서를 바로 찾아요.",
     "how": ["검색 칸에 찾는 단어를 입력하세요."],
     "shortcut": "",
-    "guide": "01-start#areas"
+    "guide": "01-start#guide"
   },
   "help.drawer-close": {
     "name": "가이드 닫기",
     "area": "도움말 패널",
-    "what": "오른쪽에 열린 도움말 가이드 패널을 닫아요.",
+    "what": "화면 중앙에 열린 사용 설명서를 닫아요.",
     "how": ["**[가이드 닫기]** 버튼을 누르거나 Esc 키를 누르세요."],
     "shortcut": "Esc",
-    "guide": "01-start#areas"
+    "guide": "01-start#guide"
   },
   "help.code-copy": {
     "name": "명령 복사",
@@ -1313,6 +1313,18 @@
     "how": ["코드 상자 오른쪽 **[명령 복사]** 버튼을 누르세요."],
     "shortcut": "",
     "guide": "11-agents#claude"
+  },
+  "help.guide-menu": {
+    "name": "목차", "area": "도움말 패널", "what": "읽을 문서 목록을 열어요.",
+    "how": ["**[목차]** 버튼을 누르세요."], "shortcut": "", "guide": "01-start#guide"
+  },
+  "help.guide-prev": {
+    "name": "이전", "area": "도움말 패널", "what": "이전 단계를 열어요.",
+    "how": ["**[이전]** 버튼을 누르세요."], "shortcut": "←", "guide": "01-start#guide"
+  },
+  "help.guide-next": {
+    "name": "다음", "area": "도움말 패널", "what": "다음 단계를 열어요.",
+    "how": ["**[다음]** 버튼을 누르세요."], "shortcut": "→", "guide": "01-start#guide"
   },
   "help.guide-steps": {
     "name": "단계 이동", "area": "도움말 패널", "what": "다른 설명 단계로 이동해요.",
@@ -1328,7 +1340,7 @@
     "what": "고른 장의 설명서 문서로 이동해요.",
     "how": ["왼쪽 목차에서 읽을 장을 누르세요."],
     "shortcut": "",
-    "guide": "01-start#areas"
+    "guide": "01-start#guide"
   },
   "help.inspector-exit": {
     "name": "설명 모드 끄기",

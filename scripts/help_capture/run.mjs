@@ -18,6 +18,7 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 const VERIFY_DET = process.argv.includes('--verify-determinism');
 
 function findRecapCoreBin() {
+  if (process.env.RECAP_TEST_CORE) return path.resolve(process.env.RECAP_TEST_CORE);
   const cands = [
     path.join(ROOT, 'rust-core/target/release/recap-core'),
     path.join(ROOT, 'rust-core/target/debug/recap-core'),
@@ -163,11 +164,21 @@ async function runPass(targetDir) {
     console.log('[CAP]',sc.id);
     await sc.setup(page);
     await page.waitForSelector(sc.highlightSelector);
+    await page.evaluate(() => {
+      for (const im of document.querySelectorAll('img[src]')) im.loading = 'eager';
+      for (const v of document.querySelectorAll('video[src]')) v.preload = 'auto';
+    });
     await page.waitForFunction(() => {
       const visible = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
       return ![...document.querySelectorAll('.spinner,.skeleton,[aria-busy="true"]')].some(visible)
         && [...document.querySelectorAll('video[src]')].every(v => v.readyState >= 2 && !v.seeking)
         && [...document.querySelectorAll('img[src]')].every(im => im.complete && im.naturalWidth > 0);
+    }).catch(async e => {
+      console.log(await page.evaluate(() => ({
+        videos: [...document.querySelectorAll('video[src]')].map(v=>[v.src,v.readyState,v.error?.message]),
+        images: [...document.querySelectorAll('img[src]')].filter(i=>!i.naturalWidth).map(i=>i.src),
+      })));
+      throw e;
     });
     await settleAndInjectHighlight(page, sc);
     const box = await page.locator(sc.highlightSelector).first().boundingBox();
