@@ -409,6 +409,8 @@ pub(crate) struct BriefData {
     pub(crate) audio_note: String,
     pub(crate) audio_mode: String,
     pub(crate) target_duration_sec: Option<f64>,
+    pub(crate) bgm_start_sec: Option<f64>,
+    pub(crate) duration_choice_confirmed: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -427,7 +429,11 @@ struct BriefPatch {
     key_scenes: Option<String>,
     audio_note: Option<String>,
     audio_mode: Option<String>,
+    #[serde(default, deserialize_with = "present_value")]
     target_duration_sec: Option<Value>,
+    #[serde(default, deserialize_with = "present_value")]
+    bgm_start_sec: Option<Value>,
+    duration_choice_confirmed: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -459,7 +465,6 @@ struct AgentPromptOptions {
     decorations: Option<bool>,
     cutout_highlight: Option<bool>,
     pace: Option<String>,
-    target_duration_sec: Option<f64>,
     template_id: Option<String>,
     aspect_ratio: Option<String>,
     custom_name: Option<String>,
@@ -1432,6 +1437,11 @@ fn strip_html_comments(s: &str) -> String {
     res
 }
 
+// 명시한 null(자동 맞춤)과 부분 수정 요청에서 빠진 필드를 구분한다.
+fn present_value<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
 fn extract_md_field(line: &str, marker: &str) -> Option<String> {
     if !line.contains(marker) {
         return None;
@@ -1509,7 +1519,7 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
             settings.aspect_ratio.clone()
         },
         audio_mode: "duck".to_string(),
-        target_duration_sec: settings.target_duration_sec,
+        target_duration_sec: None,
         ..Default::default()
     };
     let mut in_key_scenes = false;
@@ -1561,6 +1571,10 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
             } else if v.contains("자동") || v.contains("BGM") {
                 b.target_duration_sec = None;
             }
+        } else if let Some(v) = extract_md_field(trimmed, "**음악 시작 초") {
+            b.bgm_start_sec = v.parse::<f64>().ok().filter(|s| s.is_finite() && *s >= 0.0);
+        } else if let Some(v) = extract_md_field(trimmed, "**길이 선택 확인") {
+            b.duration_choice_confirmed = (v == "full").then_some(v);
         } else if let Some(v) = extract_md_field(trimmed, "**대상 / 톤앤매너") {
             in_key_scenes = false;
             b.tone = v;
@@ -1600,6 +1614,7 @@ pub(crate) fn parse_brief(root: &Path) -> BriefData {
         }
     }
 
+    if b.target_duration_sec != Some(60.0) { b.bgm_start_sec = None; }
     b.key_scenes = key_lines.join("\n");
     b
 }
@@ -1632,10 +1647,17 @@ pub(crate) fn serialize_brief(b: &BriefData) -> String {
     let aspect = normalize_aspect_choice(&b.aspect_ratio);
 
     let dur_line = match b.target_duration_sec {
-        Some(sec) if sec >= 5.0 => format!("{}초 (BGM보다 짧더라도 이 길이에 맞춰 구성)", sec.round()),
+        Some(sec) if sec >= 5.0 => format!("{}초 (BGM보다 짧더라도 이 길이에 맞춰 구성)", sec),
         _ => "자동 (배경음악 길이에 맞춤)".to_string(),
     };
 
+    let mut dur_line = dur_line;
+    if let Some(start) = b.bgm_start_sec {
+        dur_line.push_str(&format!("\n- **음악 시작 초**: {}", start));
+    }
+    if b.duration_choice_confirmed.as_deref() == Some("full") {
+        dur_line.push_str("\n- **길이 선택 확인**: full");
+    }
     let audio_line = if !b.audio_note.trim().is_empty() {
         b.audio_note.trim().to_string()
     } else {
@@ -1804,7 +1826,7 @@ fn collect_active_project_meta(root: &Path, id: &str, name_override: Option<Stri
         } else {
             settings.aspect_ratio
         },
-        target_duration_sec: brief.target_duration_sec.or(settings.target_duration_sec),
+        target_duration_sec: brief.target_duration_sec,
         bgm_playlist: settings.bgm_playlist,
         output_name: settings.output_name,
         media_count: list_dir_files(&root.join("input/media")).len(),
@@ -2259,10 +2281,7 @@ fn compose_agent_prompt(
 ) -> String {
     let settings = load_settings(root);
     let brief = parse_brief(root);
-    let target_sec = options
-        .and_then(|o| o.target_duration_sec)
-        .or(brief.target_duration_sec)
-        .or(settings.target_duration_sec);
+    let target_sec = brief.target_duration_sec;
 
     let req_tpl = options
         .and_then(|o| o.template_id.as_deref())
@@ -2349,12 +2368,12 @@ fn compose_agent_prompt(
     }
 
     if let Some(sec) = target_sec {
-        if sec >= 5.0 {
-            rules.push(format!(
-                "중요 - 목표 영상 길이: 배경음악 전체 길이가 더 길더라도 모든 씬 durationSec 의 합계가 약 {:.0}초에 맞게 설계하고, bgm.fadeOutSec 으로 자연스럽게 페이드아웃 마무리하세요.",
-                sec
-            ));
+        rules.push(format!("목표 영상 길이: 모든 씬 durationSec 의 합계가 약 {}초가 되도록 구성하세요.", sec));
+        if let Some(start) = brief.bgm_start_sec {
+            rules.push(format!("음악의 {}초부터 사용하고 beatsSec와 sections를 그만큼 앞당겨 컷을 맞추세요.", start));
         }
+    } else {
+        rules.push("배경음악 전체 길이에 맞춰 구성하세요. work/audio_map.json의 durationSec 전체를 사용하세요.".into());
     }
 
     if let Some(opts) = options {
@@ -2400,10 +2419,7 @@ fn compose_level3_template_prompt(
 ) -> String {
     let settings = load_settings(root);
     let brief = parse_brief(root);
-    let target_sec = options
-        .and_then(|o| o.target_duration_sec)
-        .or(brief.target_duration_sec)
-        .or(settings.target_duration_sec);
+    let target_sec = brief.target_duration_sec;
 
     let req_aspect = options
         .and_then(|o| o.aspect_ratio.as_deref())
@@ -2477,13 +2493,14 @@ fn compose_level3_template_prompt(
         ));
     }
     if let Some(sec) = target_sec {
-        if sec >= 5.0 {
-            rules.push(format!(
-                "목표 영상 길이: 모든 씬 durationSec 의 합계가 약 {:.0}초가 되도록 구성하고 `bgm.fadeOutSec` 로 자연스럽게 페이드아웃하세요.",
-                sec
-            ));
+        rules.push(format!("목표 영상 길이: 모든 씬 durationSec 의 합계가 약 {}초가 되도록 구성하세요.", sec));
+        if let Some(start) = brief.bgm_start_sec {
+            rules.push(format!("음악의 {}초부터 사용하고 beatsSec와 sections를 그만큼 앞당겨 컷을 맞추세요.", start));
         }
+    } else {
+        rules.push("배경음악 전체 길이에 맞춰 구성하세요. work/audio_map.json의 durationSec 전체를 사용하세요.".into());
     }
+
     if let Some(opts) = options {
         if opts.beat_sync.unwrap_or(true) {
             rules.push("work/audio_map.json 의 박자(beatsSec)에 맞춰 컷 길이와 전환 타이밍을 조율하세요.".to_string());
@@ -3041,10 +3058,11 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                         } => {
                             let _ = sync_custom_registry(&ctx.root);
                             preflight_timeline_bgm_sync(&ctx.root);
-                            let mut detailed_res = validate_detailed(&ctx.root, &tl_path);
                             let after_mtime = fs::metadata(&tl_path).and_then(|m| m.modified()).ok();
                             let changed = after_mtime != before_mtime && after_mtime.is_some();
                             let stale_after_prep = require_change_on_prep && before_mtime.is_some() && !changed;
+                            if code == 0 && !stale_after_prep { crate::duration::sync_saved(&ctx.root); }
+                            let mut detailed_res = validate_detailed(&ctx.root, &tl_path);
 
                             // 1회 자동 재기획: 에이전트 종료가 정상(code == 0)이지만 반복·문구 규칙 위반이 있는 경우
                             let mut rule_errors_remain = false;
@@ -3083,6 +3101,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                             if let Ok(re_code) = spawn_and_stream_command(replan_cmd, &ctx) {
                                                 if re_code == 0 {
                                                     preflight_timeline_bgm_sync(&ctx.root);
+                                                    crate::duration::sync_saved(&ctx.root);
                                                     detailed_res = validate_detailed(&ctx.root, &tl_path);
                                                 }
                                             }
@@ -3144,12 +3163,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                                     ),
                                 );
                                 let brief_fb = parse_brief(&ctx.root);
-                                let fb_dur = req
-                                    .options
-                                    .as_ref()
-                                    .and_then(|o| o.target_duration_sec)
-                                    .or(brief_fb.target_duration_sec)
-                                    .or(settings.target_duration_sec);
+                                let fb_dur = brief_fb.target_duration_sec;
                                 let fb_tpl = req
                                     .options
                                     .as_ref()
@@ -5746,6 +5760,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
 
                             let p_dir = ctx.root.join("projects").join(&new_id);
                             let _ = fs::create_dir_all(&p_dir);
+                            let _ = fs::write(p_dir.join(".duration-v281"), b"new");
                             let meta = collect_active_project_meta(&ctx.root, &new_id, Some(name.to_string()));
                             if let Ok(txt) = serde_json::to_string_pretty(&meta) {
                                 let _ = fs::write(p_dir.join("project.json"), txt);
@@ -5861,7 +5876,24 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
         (Method::Get, "/api/brief") => {
             migrate_legacy_sample_brief(&ctx.root);
             let b = parse_brief(&ctx.root);
-            json_resp(200, serde_json::to_value(b).unwrap_or_default())
+            let settings = load_settings(&ctx.root);
+            let mut data = serde_json::to_value(b).unwrap_or_default();
+            data["projectId"] = json!(settings.active_project_id);
+            data["legacyDuration"] = json!(!ctx.root.join("projects").join(&settings.active_project_id).join(".duration-v281").exists());
+            json_resp(200, data)
+        }
+        (Method::Post, "/api/duration/seen") => {
+            let id = load_settings(&ctx.root).active_project_id;
+            match read_json_body::<Value>(&mut req) {
+                Ok(v) if v["projectId"] == id => {
+                    let dir = ctx.root.join("projects").join(id);
+                    match fs::create_dir_all(&dir).and_then(|_| fs::write(dir.join(".duration-v281"), b"seen")) {
+                        Ok(()) => json_resp(200, json!({"ok":true})),
+                        Err(e) => err_resp(500, &e.to_string()),
+                    }
+                }
+                _ => err_resp(409, "프로젝트가 바뀌었어요"),
+            }
         }
         (Method::Post, "/api/brief") => match read_json_body::<BriefPatch>(&mut req) {
             Ok(patch) => {
@@ -5892,12 +5924,24 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         cur.audio_note = String::new();
                     }
                 }
+                let previous = (cur.target_duration_sec, cur.bgm_start_sec);
                 if let Some(td) = patch.target_duration_sec {
-                    if td.is_null() {
-                        cur.target_duration_sec = None;
-                    } else if let Some(n) = td.as_f64() {
-                        cur.target_duration_sec = if n >= 5.0 { Some(n) } else { None };
+                    if !td.is_null() && !td.as_f64().is_some_and(|n| n >= 5.0) {
+                        let _ = req.respond(err_resp(400, "5초 이상으로 입력하세요"));
+                        return;
                     }
+                    cur.target_duration_sec = td.as_f64();
+                    if cur.target_duration_sec != Some(60.0) { cur.bgm_start_sec = None; }
+                }
+                if let Some(start) = patch.bgm_start_sec {
+                    if !start.is_null() && !(cur.target_duration_sec == Some(60.0) && start.as_f64().is_some_and(|n| n >= 0.0)) {
+                        let _ = req.respond(err_resp(400, "하이라이트 시작점을 확인하세요"));
+                        return;
+                    }
+                    cur.bgm_start_sec = start.as_f64();
+                }
+                if patch.duration_choice_confirmed.as_deref() == Some("full") {
+                    cur.duration_choice_confirmed = Some("full".into());
                 }
                 {
                     let mut settings = load_settings(&ctx.root);
@@ -5916,6 +5960,10 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 match fs::write(ctx.root.join("input/brief.md"), md) {
                     Ok(_) => {
                         let settings = load_settings(&ctx.root);
+                        if previous != (cur.target_duration_sec, cur.bgm_start_sec) {
+                            let _ = fs::write(ctx.root.join("projects").join(&settings.active_project_id).join(".duration-v281"), b"chosen");
+                            crate::duration::sync_saved(&ctx.root);
+                        }
                         let p_dir = ctx.root.join("projects").join(&settings.active_project_id);
                         if p_dir.is_dir() {
                             let meta = collect_active_project_meta(&ctx.root, &settings.active_project_id, None);
@@ -6191,7 +6239,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             let p = ctx.root.join("work/audio_map.json");
             if let Ok(raw) = fs::read_to_string(&p) {
                 if let Ok(data) = serde_json::from_str::<Value>(&raw) {
-                    let _ = req.respond(json_resp(200, json!({ "exists": true, "data": data })));
+                    let highlight = serde_json::from_value::<crate::audio::AudioMap>(data.clone()).ok()
+                        .and_then(|m| crate::duration::highlight(&m));
+                    let _ = req.respond(json_resp(200, json!({ "exists": true, "data": data, "highlightStartSec": highlight })));
                     return;
                 }
             }
@@ -6891,6 +6941,12 @@ mod tests {
         fs::create_dir_all(tmp.join("input")).unwrap();
         let prompt = compose_agent_prompt(&tmp, "제주 여행 영상", None);
         assert!(prompt.contains("video-engine/src/data/timeline.json"));
+        let b = BriefData { aspect_ratio: "9:16".into(), ..Default::default() };
+        fs::write(tmp.join("input/brief.md"), serialize_brief(&b)).unwrap();
+        let auto = compose_agent_prompt(&tmp, "세로 영상", None);
+        assert!(auto.contains("배경음악 전체 길이에 맞춰 구성") && !auto.contains("약 60초"));
+        let patch: BriefPatch = serde_json::from_str(r#"{"targetDurationSec":null}"#).unwrap();
+        assert_eq!(patch.target_duration_sec, Some(Value::Null));
         assert!(prompt.contains("\"photoLayout\": \"spread\""));
         let _ = fs::remove_dir_all(&tmp);
     }

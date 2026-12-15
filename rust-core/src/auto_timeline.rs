@@ -740,46 +740,13 @@ pub fn run_auto_timeline(
 
     let (bgm_src, bgm_tracks, beats_raw) = resolve_bgm_source(root, audio_map.as_ref())?;
 
-    let raw_audio_dur = audio_map.as_ref().map(|a| a.duration_sec).unwrap_or(0.0);
-    let audio_dur = audio_map
-        .as_ref()
-        .map(|a| a.duration_sec)
-        .filter(|d| *d >= 6.0 && (portrait_canvas && *d <= 60.0 || !portrait_canvas && *d <= 180.0));
-
-    let base_dur_per_item = ((spec.min_sec + spec.max_sec) * 0.5).clamp(2.0, 3.5);
-    let target_total_sec = target_sec_override
-        .filter(|v| *v >= 5.0)
-        .or(brief.target_duration_sec.filter(|v| *v >= 5.0))
-        .or(settings.target_duration_sec.filter(|v| *v >= 5.0))
-        .or(audio_dur)
-        .unwrap_or_else(|| {
-            if portrait_canvas {
-                if raw_audio_dur >= 6.0 && raw_audio_dur < 60.0 {
-                    raw_audio_dur
-                } else {
-                    60.0
-                }
-            } else {
-                (items.len() as f64 * base_dur_per_item).clamp(12.0, 60.0)
-            }
-        });
-
-    // 음악 길이가 목표 길이보다 10초 이상 길면 에너지가 가장 높은 섹션을 하이라이트 시작점으로 선택
-    let bgm_start_sec = if let Some(ref am) = audio_map {
-        if am.duration_sec > target_total_sec + 10.0 {
-            let max_start = (am.duration_sec - target_total_sec).max(0.0);
-            am.sections
-                .iter()
-                .filter(|s| s.start_sec >= 0.0 && s.start_sec <= max_start)
-                .max_by(|a, b| a.avg_energy.partial_cmp(&b.avg_energy).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|s| (s.start_sec * 10.0).round() / 10.0)
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        }
-    } else {
-        0.0
-    };
+    // 자동 맞춤은 비율과 관계없이 분석된 재생목록 전체를 사용한다.
+    let base = ((spec.min_sec + spec.max_sec) * 0.5).clamp(2.0, 3.5);
+    let target_total_sec = target_sec_override.filter(|v| *v >= 5.0)
+        .or(brief.target_duration_sec)
+        .or_else(|| audio_map.as_ref().map(|m| m.duration_sec).filter(|v| *v > 0.0))
+        .unwrap_or_else(|| (items.len() as f64 * base).clamp(12.0, 60.0));
+    let bgm_start_sec = brief.bgm_start_sec.filter(|_|target_total_sec == 60.0).unwrap_or(0.0);
 
     // 영문 제목이 비어 있으면 임의 영문을 만들지 않고 생략
     let title = non_empty_or(&brief.title, "우리의 기록");
@@ -1500,7 +1467,9 @@ pub fn run_auto_timeline(
     if let Some(parent) = tl_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&tl_path, serde_json::to_string_pretty(&Value::Object(root_obj))?)?;
+    let mut timeline = Value::Object(root_obj);
+    crate::duration::apply(&mut timeline, audio_map.as_ref(), Some(target_total_sec), bgm_start_sec);
+    fs::write(&tl_path, serde_json::to_string_pretty(&timeline)?)?;
 
     let (_, msg) = validate_report(root, &tl_path)?;
     Ok(msg)
@@ -1609,7 +1578,7 @@ mod tests {
     }
 
     #[test]
-    fn test_auto_timeline_portrait_60s_hard_cuts_and_beat_snap() {
+    fn test_auto_timeline_portrait_full_music_hard_cuts_and_beat_snap() {
         let tmp = std::env::temp_dir().join(format!("recap_portrait_60s_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("work")).unwrap();
@@ -1657,17 +1626,17 @@ mod tests {
         });
         fs::write(tmp.join("work/audio_map.json"), serde_json::to_string_pretty(&audio_map).unwrap()).unwrap();
 
-        // target_sec_override = None 일 때 세로(9:16)는 기본 60초 + 하이라이트 60.0초 시작
+        // 자동 모드는 세로여도 210초 전체를 처음부터 사용한다.
         let msg = run_auto_timeline(&tmp, true, None, Some("reels-beat-drop"), Some("9:16")).unwrap();
         assert!(msg.contains("valid"), "msg={}", msg);
         let raw: Value = serde_json::from_str(
             &fs::read_to_string(tmp.join("video-engine/src/data/timeline.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(raw["bgm"]["startFromSec"].as_f64(), Some(60.0));
+        assert_eq!(raw["bgm"]["startFromSec"].as_f64(), Some(0.0));
         let scenes = raw["scenes"].as_array().unwrap();
         let total: f64 = scenes.iter().map(|s| s["durationSec"].as_f64().unwrap()).sum();
-        assert!((total - 60.0).abs() <= 2.0, "total={}", total);
+        assert!((total - 210.0).abs() < 0.04, "total={}", total);
         let hard_cuts = scenes
             .iter()
             .filter(|s| s["transitionIn"].as_str() == Some("none"))

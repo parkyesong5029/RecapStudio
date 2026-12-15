@@ -5,6 +5,10 @@
 
 ---
 
+## 사용자 설정 보호
+
+길이, 비율, 템플릿, 현장음 등 사용자가 고른 설정은 명시적인 조작이 있을 때만 바꿉니다. 다른 값을 제안할 때에는 안내 배너와 선택 버튼을 표시하고 응답 전까지 원래 값을 유지합니다. 세로 1분 요약은 새 프로젝트 창에서만 초기 선택으로 제안합니다.
+
 ## 1. 핵심 실행 엔진 (`recap-core` & Desktop Studio `recap-studio`) v2.6.0
 
 Windows 11에서는 `.\bin\recap-studio.exe` (Craft Anything 스타일 데스크톱 GUI 런처) 및 `.\bin\recap-core.exe`, Linux/macOS에서는 `./bin/recap-core` 를 기본 사용합니다. (Python 스크립트 `scripts/*.py` 역시 `bin/recap-core` 가 있으면 자동으로 Rust 바이너리에 위임합니다.)

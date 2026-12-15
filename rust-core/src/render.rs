@@ -649,6 +649,7 @@ pub fn run_render(
     no_loudnorm: bool,
 ) -> Result<()> {
     let engine_dir = root.join("video-engine");
+    let use_brief = timeline_arg.is_none();
     let timeline_path = timeline_arg.unwrap_or_else(|| engine_dir.join("src/data/timeline.json"));
     let timeline_abs = fs::canonicalize(&timeline_path).unwrap_or(timeline_path);
     let (remotion_bin, remotion_prefix) = resolve_remotion_cmd(&engine_dir)?;
@@ -747,6 +748,7 @@ pub fn run_render(
         }
 
         let mut raw_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&timeline_abs)?)?;
+        if use_brief { crate::duration::apply_brief(root, &mut raw_val); }
         let (tl_w, tl_h) = resolve_timeline_dims(&raw_val);
         let draft_w = ((tl_w as f64) * 2.0 / 3.0).round() as u32;
         let draft_h = ((tl_h as f64) * 2.0 / 3.0).round() as u32;
@@ -855,6 +857,7 @@ pub fn run_render(
     }
 
     let mut raw_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&timeline_abs)?)?;
+    if use_brief { crate::duration::apply_brief(root, &mut raw_val); }
     let (final_w, final_h) = resolve_timeline_dims(&raw_val);
     if let Some(obj) = raw_val.as_object_mut() {
         obj.insert("fps".into(), serde_json::json!(60));

@@ -3,6 +3,7 @@ mod auto_timeline;
 mod contact_sheet;
 mod custom_templates;
 mod demo;
+mod duration;
 mod media;
 mod render;
 mod server;

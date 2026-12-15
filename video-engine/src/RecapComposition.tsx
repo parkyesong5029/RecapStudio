@@ -470,7 +470,8 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
 
   if (props.bgmTracks && props.bgmTracks.length > 0) {
     let tCursor = 0;
-    const crossFadeFrames = Math.max(4, Math.round(0.6 * fps));
+    // 분석된 절대 시각에 맞춘 재생목록은 곡을 겹치지 않는다.
+    const crossFadeFrames = props.alignBgmTracks ? 0 : Math.max(4, Math.round(0.6 * fps));
     for (let i = 0; i < props.bgmTracks.length; i++) {
       if (tCursor >= durationInFrames) break;
       const tr = props.bgmTracks[i];
@@ -502,7 +503,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
     <AbsoluteFill style={{ backgroundColor: '#0e1015' }}>
       {trackSchedules.length > 0 ? (
         trackSchedules.map((ts) => {
-          const cf = Math.max(4, Math.min(Math.round(0.6 * fps), Math.floor(ts.dur / 3)));
+          const cf = props.alignBgmTracks ? 0 : Math.max(4, Math.min(Math.round(0.6 * fps), Math.floor(ts.dur / 3)));
           return (
             <Sequence key={ts.key} from={ts.from} durationInFrames={ts.dur}>
               <Audio

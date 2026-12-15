@@ -757,6 +757,7 @@ pub fn run_analyze_playlist(
     };
 
     fs::write(&out_path, serde_json::to_string_pretty(&payload)?)?;
+    if sync_public { crate::duration::sync_saved(root); }
     println!(
         "[OK] Saved {} in {:.1}ms | tracks={}, duration={:.2}s, bpm={}, beats={}, sections={}",
         out_path.display(),
