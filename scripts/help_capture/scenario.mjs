@@ -1,4 +1,4 @@
-// Help Capture Scenarios (Recap Studio v2.8.0)
+// Help Capture Scenarios (Recap Studio v2.8.1)
 // 규칙: sleep() 금지, waitForSelector + document.fonts.ready + 이중 rAF만 사용
 
 export const HELP_SCENARIOS = [

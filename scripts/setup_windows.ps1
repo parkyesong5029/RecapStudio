@@ -1,4 +1,4 @@
-# Recap Studio v2.8.0 Windows 11 + RTX 3060 (12GB) Setup Script
+# Recap Studio v2.8.1 Windows 11 + RTX 3060 (12GB) Setup Script
 # Run inside recap-studio root:
 #   Set-ExecutionPolicy -Scope Process Bypass
 #   .\scripts\setup_windows.ps1 [-Force]
@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "=== Recap Studio v2.8.0 Environment Setup (Windows 11 + RTX 3060) ===" -ForegroundColor Cyan
+Write-Host "=== Recap Studio v2.8.1 Environment Setup (Windows 11 + RTX 3060) ===" -ForegroundColor Cyan
 
 # 1. Check Rust Desktop GUI Launcher & Core Engine
 $rustGui = ".\bin\recap-studio.exe"

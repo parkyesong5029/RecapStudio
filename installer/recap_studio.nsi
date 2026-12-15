@@ -9,8 +9,8 @@ ${StrStr}
 Unicode True
 SetCompressor /SOLID lzma
 
-Name "Recap Studio 2.8.0"
-OutFile "../dist/RecapStudio-Setup-2.8.0.exe"
+Name "Recap Studio 2.8.1"
+OutFile "../dist/RecapStudio-Setup-2.8.1.exe"
 InstallDir "$LOCALAPPDATA\RecapStudio"
 InstallDirRegKey HKCU "Software\RecapStudio" "InstallDir"
 RequestExecutionLevel user
@@ -23,13 +23,13 @@ RequestExecutionLevel user
 !define MUI_HEADERIMAGE_BITMAP "../assets/installer_header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
 
-!define MUI_WELCOMEPAGE_TITLE "Recap Studio v2.8.0 Setup Wizard"
-!define MUI_WELCOMEPAGE_TEXT "Offline Help Guide & Button Inspector + Native Win32 Folder Picker + Loudness Normalization & Responsive Captions + Beats & Hard Cuts + Portrait 9:16 Studio$\r$\n(Native Rust Engine + Remotion 4 + AI Custom TSX Components)$\r$\n$\r$\nInstalls cleanly into your local folder without Admin rights and safely preserves existing node_modules, .venv, projects, custom_templates, fonts, media, and brief.md when upgrading."
+!define MUI_WELCOMEPAGE_TITLE "Recap Studio v2.8.1 Setup Wizard"
+!define MUI_WELCOMEPAGE_TEXT "Full-length music sync, optional beat-aligned highlights and a larger step-by-step guide$\r$\n(Native Rust Engine + Remotion 4 + AI Custom TSX Components)$\r$\n$\r$\nInstalls cleanly into your local folder without Admin rights and safely preserves existing node_modules, .venv, projects, custom_templates, fonts, media, and brief.md when upgrading."
 
-!define MUI_FINISHPAGE_TITLE "Recap Studio v2.8.0 Ready"
+!define MUI_FINISHPAGE_TITLE "Recap Studio v2.8.1 Ready"
 !define MUI_FINISHPAGE_TEXT "Double-click 'Recap Studio' on your Desktop anytime to edit portrait/landscape scenes on the thumbnail filmstrip, check buttons with F1 Help & Inspector Mode, and render 1080p60 videos."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Launch Recap Studio v2.8.0 GUI (auto-runs setup if needed)"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch Recap Studio v2.8.1 GUI (auto-runs setup if needed)"
 !define MUI_FINISHPAGE_RUN_FUNCTION "LaunchAfterInstall"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -55,11 +55,12 @@ Function LaunchAfterInstall
   DoneLaunch:
 FunctionEnd
 
-Section "Recap Studio v2.8.0 (GUI Launcher + Rust Engine + Remotion + Skills)" SecCore
+Section "Recap Studio v2.8.1 (GUI Launcher + Rust Engine + Remotion + Skills)" SecCore
   SectionIn RO
   SetOverwrite on
   SetOutPath "$INSTDIR"
-  File /r "../work/stage-win64/*"
+  ; 업데이트 중에는 현재 프로젝트의 길이 설정과 편집 결과를 유지한다.
+  File /r /x brief.md /x timeline.json /x registry.generated.ts "../work/stage-win64/*"
   SetOutPath "$INSTDIR\.claude"
   File /r "../work/stage-win64/.claude/*"
   SetOutPath "$INSTDIR\.agents"
@@ -67,6 +68,10 @@ Section "Recap Studio v2.8.0 (GUI Launcher + Rust Engine + Remotion + Skills)" S
   SetOutPath "$INSTDIR\input"
   SetOverwrite off
   File "../input/brief.md"
+  SetOutPath "$INSTDIR\video-engine\src\data"
+  File "../video-engine/src/data/timeline.json"
+  SetOutPath "$INSTDIR\video-engine\src\components\custom"
+  File "../video-engine/src/components/custom/registry.generated.ts"
   SetOverwrite on
   SetOutPath "$INSTDIR"
   CreateDirectory "$INSTDIR\input\media"
@@ -81,8 +86,8 @@ Section "Recap Studio v2.8.0 (GUI Launcher + Rust Engine + Remotion + Skills)" S
   CreateDirectory "$INSTDIR\video-engine\public\fonts"
 
   WriteRegStr HKCU "Software\RecapStudio" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayName" "Recap Studio 2.8.0"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayVersion" "2.8.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayName" "Recap Studio 2.8.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayVersion" "2.8.1"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "Publisher" "Recap Studio"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayIcon" "$INSTDIR\assets\recap_studio.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "InstallLocation" "$INSTDIR"
