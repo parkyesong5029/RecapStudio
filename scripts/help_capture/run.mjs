@@ -144,12 +144,13 @@ async function runPass(targetDir) {
   await page.goto(BASE_URL, { waitUntil: 'load' });
   await page.waitForSelector('.topbar');
   await page.waitForFunction(() => document.querySelector('#sbSceneCountBadge').textContent !== '0');
+  await page.waitForFunction(() => !document.querySelector('#mainVideoPlayer[src]') || document.querySelector('#mainVideoPlayer').readyState >= 1);
   await page.evaluate(async () => {
     const video = document.getElementById('mainVideoPlayer');
     if (video?.getAttribute('src')) {
       video.preload = 'auto';
       video.pause();
-      video.currentTime = 2;
+      video.currentTime = Math.min(Number.isFinite(video.duration) ? video.duration / 2 : 2, 26);
     }
   });
   await page.evaluate(async () => {

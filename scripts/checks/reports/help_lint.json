@@ -1,0 +1,63 @@
+{
+  "overallPct": 100.0,
+  "warnPct": 100.0,
+  "rules": {
+    "R1": {
+      "passed": 209,
+      "total": 209
+    },
+    "R2": {
+      "passed": 119,
+      "total": 119
+    },
+    "R3": {
+      "passed": 209,
+      "total": 209
+    },
+    "R4": {
+      "passed": 315,
+      "total": 315
+    },
+    "R5": {
+      "passed": 328,
+      "total": 328
+    },
+    "R7": {
+      "passed": 328,
+      "total": 328
+    },
+    "R8": {
+      "passed": 328,
+      "total": 328
+    },
+    "R9": {
+      "passed": 31,
+      "total": 31
+    },
+    "R10": {
+      "passed": 202,
+      "total": 202
+    },
+    "R11": {
+      "passed": 8,
+      "total": 8
+    },
+    "R12": {
+      "passed": 328,
+      "total": 328
+    },
+    "R14": {
+      "passed": 328,
+      "total": 328
+    },
+    "R15": {
+      "passed": 328,
+      "total": 328
+    }
+  },
+  "violations": [],
+  "exceptions": [],
+  "imageErrors": [],
+  "passed": true,
+  "failedReasons": []
+}
