@@ -12,7 +12,8 @@ Recap Studio는 내 PC에 설치한 코딩 에이전트를 불러와 영상을 �
 | FFmpeg | `winget install Gyan.FFmpeg` | `ffmpeg -version` |
 | Git for Windows (선택) | `winget install Git.Git` | `git --version` |
 
-도구를 설치한 뒤에는 PowerShell 창을 닫고 다시 여세요.
+도구를 설치한 뒤에는 PowerShell 창을 닫으세요.
+PowerShell 창을 다시 여세요.
 
 ---
 
@@ -35,7 +36,8 @@ Node.js 20 이상 또는 Windows PowerShell과 Anthropic 계정이 필요해요.
 irm https://claude.ai/install.ps1 | iex
 ```
 
-3. 설치가 끝나면 PowerShell 창을 닫고 다시 여세요.
+3. 설치가 끝나면 PowerShell 창을 닫으세요.
+4. PowerShell 창을 다시 여세요.
 
 ### 4. 설치 확인
 
@@ -171,7 +173,8 @@ Windows 11 PowerShell과 Google 계정 또는 `GEMINI_API_KEY`가 필요해요.
 irm https://antigravity.google/cli/install.ps1 | iex
 ```
 
-3. 설치 후 PowerShell 창을 닫고 다시 여세요.
+3. 설치 후 PowerShell 창을 닫으세요.
+4. PowerShell 창을 다시 여세요.
 
 ### 4. 설치 확인
 
@@ -258,7 +261,7 @@ gemini --version
 
 > **경고:** 자동 적용을 켜기 전에 작업 폴더를 백업하세요. 자동 적용이 켜져 있으면 에이전트가 확인을 받지 않고 PC에서 명령을 실행하고 파일을 바꿔요.
 
-- **자동 적용** 켜짐: Recap Studio는 `-p <지시> --yolo` 옵션으로 실행해요. 모든 파일 쓰기를 확인 없이 즉시 적용해요.
+- **자동 적용** 켜짐: Recap Studio는 `-p <지시> --yolo` 옵션으로 실행해요. 모든 파일 변경을 바로 적용해요.
 - **자동 적용** 꺼짐: Recap Studio는 `-p <지시> --approval-mode auto_edit` 옵션으로 실행해요. 자동 편집 승인 모드 범위에서만 수정해요.
 
 ### 8. 자주 생기는 문제 3가지와 해결 방법
