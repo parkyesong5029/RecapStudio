@@ -920,6 +920,7 @@
             });
             $('projectModal').hidden = true;
             toast('프로젝트를 전환했어요');
+            state.legacyCandidate = false;
             await refreshWorkspace();
             await loadBrief();
           } catch (e) {
@@ -953,6 +954,7 @@
             await apiJson(`/api/projects/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
             toast('프로젝트를 삭제했어요');
             await loadProjectsModal();
+            state.legacyCandidate = false;
             await refreshWorkspace();
             await loadBrief();
           } catch (e) {
@@ -976,14 +978,11 @@
     $('projectModal').addEventListener('click', (e) => {
       if (e.target === $('projectModal')) $('projectModal').hidden = true;
     });
-    if ($('newProjAspect') && $('newProjDur')) {
-      $('newProjAspect').addEventListener('change', () => {
-        const a = $('newProjAspect').value;
-        if ((a === '9:16' || a === '4:5') && !$('newProjDur').value) {
-          $('newProjDur').value = '60';
-        }
-      });
-    }
+    let durationChosen = false;
+    $('newProjDur').addEventListener('change', () => { durationChosen = true; });
+    $('newProjAspect').addEventListener('change', () => {
+      if (!durationChosen) $('newProjDur').value = isPortrait($('newProjAspect').value) ? '60' : '';
+    });
 
     $('btnCreateProject').addEventListener('click', async () => {
       const name = $('newProjName').value.trim();
@@ -1005,8 +1004,12 @@
           }),
         });
         $('newProjName').value = '';
+        durationChosen = false;
+        $('newProjAspect').value = '16:9';
+        $('newProjDur').value = '';
         $('projectModal').hidden = true;
         toast(`새 프로젝트 "${name}"을 만들었어요`);
+        state.legacyCandidate = false;
         await refreshWorkspace();
         await loadBrief();
       } catch (e) {
@@ -1196,42 +1199,64 @@
   }
 
   // ---------- Brief Editor (with Target Duration & Plain-Korean Audio Mode) ----------
-  function updateDurationWarnings() {
-    const mode = $('briefDurationMode')?.value || 'auto';
-    const configured = mode === 'custom' ? getConfiguredDurationSec() : null;
-    const effectiveDur = configured || state.audioDurationSec || 0;
-
-    const warnEl = $('briefDurationWarning');
-    if (warnEl) {
-      warnEl.hidden = !(effectiveDur > 180);
-    }
-    const trimEl = $('bgmTrimSuggestion');
-    if (trimEl) {
-      trimEl.hidden = !(mode === 'auto' && state.audioDurationSec > 180);
-    }
+  function isPortrait(aspect) {
+    return ['9:16', '4:5'].includes(aspect);
   }
 
-  function syncDurationInputs(sec) {
-    if (sec && sec >= 5) {
-      state.targetDurationSec = sec;
-      $('briefDurationMode').value = 'custom';
-      $('briefDurationCustomBox').hidden = false;
-      $('briefTargetMin').value = String(Math.floor(sec / 60));
-      $('briefTargetSec').value = String(Math.round(sec % 60));
-    } else {
-      state.targetDurationSec = null;
-      $('briefDurationMode').value = 'auto';
-      $('briefDurationCustomBox').hidden = true;
-    }
-    updateDurationWarnings();
+  function durationClock(seconds) {
+    const n = Math.round(seconds);
+    return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   }
 
   function getConfiguredDurationSec() {
     if ($('briefDurationMode').value !== 'custom') return null;
-    const m = Math.max(0, Number($('briefTargetMin').value) || 0);
-    const s = Math.max(0, Math.min(59, Number($('briefTargetSec').value) || 0));
-    const total = m * 60 + s;
-    return total >= 5 ? total : 30;
+    const m = $('briefTargetMin').valueAsNumber;
+    const s = $('briefTargetSec').valueAsNumber;
+    return Number.isInteger(m) && m >= 0 && Number.isInteger(s) && s >= 0 && s < 60 && m * 60 + s >= 5
+      ? m * 60 + s : NaN;
+  }
+
+  function durationText() {
+    const sec = getConfiguredDurationSec();
+    if (Number.isNaN(sec)) return '5초 이상으로 입력하세요';
+    if (sec === null) return state.audioDurationSec ? `음악 전체 (${formatDurationKo(state.audioDurationSec)})` : '음악 전체';
+    if (state.bgmStartSec != null) return `60초 하이라이트 (${durationClock(state.bgmStartSec)}~${durationClock(state.bgmStartSec + 60)})`;
+    return `직접 설정 ${formatDurationKo(sec)}`;
+  }
+
+  function updateDurationWarnings() {
+    const sec = getConfiguredDurationSec();
+    const total = state.audioDurationSec || 0;
+    const invalid = Number.isNaN(sec);
+    $('durationError').hidden = !invalid;
+    $('btnSaveBrief').disabled = invalid;
+    $('durationLabel').textContent = durationText();
+    $('pillDuration').textContent = '길이 · ' + durationText();
+    $('briefDurationWarning').hidden = !((sec ?? total) > 180);
+    const portrait = state.portraitSuggestion && isPortrait(state.aspectRatio) && total > 90;
+    $('bgmTrimSuggestion').hidden = sec !== null || state.durationChoiceConfirmed === 'full' || !(portrait || total > 180);
+    $('durationMessage').textContent = portrait
+      ? `세로 영상은 보통 60초 안팎으로 만들어요. 지금은 배경음악 전체 길이(${formatDurationKo(total)})에 맞춰져 있어요.`
+      : `배경음악이 ${formatDurationKo(total)}예요. 60초 하이라이트로 줄일까요?`;
+    $('btnApplyBgmHighlight').disabled = !Number.isFinite(state.highlightStartSec);
+    const legacy = state.legacyCandidate && total > 60 && sec === 60 && state.bgmStartSec == null && isPortrait(state.aspectRatio);
+    $('legacyDuration').hidden = !legacy;
+    if (legacy && !state.legacyShown) {
+      state.legacyShown = true;
+      apiJson('/api/duration/seen', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({projectId: state.durationProject}) }).catch(e => toast(e.message, 'err'));
+    }
+  }
+
+  function syncDurationInputs(sec, start = null) {
+    state.bgmStartSec = start;
+    state.targetDurationSec = sec;
+    $('briefDurationMode').value = sec == null ? 'auto' : 'custom';
+    $('briefDurationCustomBox').hidden = sec == null;
+    const n = Math.round(sec ?? (state.audioDurationSec || 60));
+    $('briefTargetMin').value = String(Math.floor(n / 60));
+    $('briefTargetSec').value = String(n % 60);
+    updateDurationWarnings();
   }
 
   async function loadBrief() {
@@ -1248,8 +1273,14 @@
       $('briefAudioMode').value = b.audioMode || 'duck';
       state.templateId = b.templateId || 'auto';
       selectThemeCard(b.theme || 'warm-retreat');
+      state.legacyCandidate = false;
+      state.portraitSuggestion = false;
+      state.durationChoiceConfirmed = b.durationChoiceConfirmed;
+      state.durationProject = b.projectId;
+      state.legacyShown = false;
       syncAspectUi(b.aspectRatio || '16:9');
-      syncDurationInputs(b.targetDurationSec || null);
+      state.legacyCandidate = b.legacyDuration && isPortrait(b.aspectRatio) && b.targetDurationSec === 60 && b.bgmStartSec == null;
+      syncDurationInputs(b.targetDurationSec ?? null, b.bgmStartSec ?? null);
       updateBriefTemplateCard();
     } catch (e) {
       console.error('loadBrief err', e);
@@ -1265,6 +1296,12 @@
 
   async function saveBrief(silent = false) {
     const td = getConfiguredDurationSec();
+    if (Number.isNaN(td)) {
+      updateDurationWarnings();
+      $('briefDurationMode').closest('details').open = true;
+      toast('5초 이상으로 입력하세요', 'err');
+      return false;
+    }
     state.targetDurationSec = td;
     updateDurationWarnings();
     try {
@@ -1285,6 +1322,8 @@
           keyScenes: $('briefKeyScenes').value.trim(),
           audioMode: $('briefAudioMode').value,
           targetDurationSec: td,
+          bgmStartSec: state.bgmStartSec ?? null,
+          durationChoiceConfirmed: state.durationChoiceConfirmed ?? null,
         }),
       });
       if (!silent) {
@@ -1303,34 +1342,50 @@
       card.addEventListener('click', () => selectThemeCard(card.dataset.theme));
     });
 
+    $('pillDuration').addEventListener('click', () => {
+      $('pillBrief').click();
+      $('briefDurationMode').closest('details').open = true;
+      $('briefDurationMode').focus();
+    });
     $('briefDurationMode').addEventListener('change', () => {
-      const isCustom = $('briefDurationMode').value === 'custom';
-      $('briefDurationCustomBox').hidden = !isCustom;
-      updateDurationWarnings();
+      state.legacyCandidate = false;
+      syncDurationInputs($('briefDurationMode').value === 'custom' ? Math.round(state.audioDurationSec || 60) : null);
     });
-
-    ['briefTargetMin', 'briefTargetSec'].forEach((id) => {
-      const el = $(id);
-      if (el) el.addEventListener('input', updateDurationWarnings);
-    });
-
-    document.querySelectorAll('.dur-preset').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (btn.dataset.sec === 'auto') {
-          syncDurationInputs(null);
-        } else {
-          syncDurationInputs(Number(btn.dataset.sec));
-        }
-      });
-    });
-
-    if ($('btnApplyBgmHighlight')) {
-      $('btnApplyBgmHighlight').addEventListener('click', async () => {
-        syncDurationInputs(60);
-        await saveBrief(true);
-        toast('60초 하이라이트 길이로 맞췄어요');
+    for (const id of ['briefTargetMin', 'briefTargetSec']) {
+      $(id).addEventListener('input', () => {
+        state.legacyCandidate = false;
+        state.bgmStartSec = null;
+        updateDurationWarnings();
       });
     }
+    document.querySelectorAll('.dur-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.legacyCandidate = false;
+        syncDurationInputs(btn.dataset.sec === 'auto' ? null : Number(btn.dataset.sec));
+      });
+    });
+    const keepFull = async () => {
+      state.legacyCandidate = false;
+      state.durationChoiceConfirmed = 'full';
+      syncDurationInputs(null);
+      if (await saveBrief(false)) await loadTimeline();
+    };
+    $('btnKeepFull').addEventListener('click', keepFull);
+    $('btnRestoreFull').addEventListener('click', keepFull);
+    $('btnKeepMinute').addEventListener('click', () => {
+      state.legacyCandidate = false;
+      updateDurationWarnings();
+    });
+    $('btnApplyBgmHighlight').addEventListener('click', async () => {
+      const start = state.highlightStartSec;
+      if (!Number.isFinite(start)) return;
+      state.legacyCandidate = false;
+      syncDurationInputs(60, start);
+      if (await saveBrief(true)) {
+        toast(`${durationClock(start)}부터 60초 하이라이트로 맞췄어요`);
+        await loadTimeline();
+      } else toast('하이라이트를 저장하지 못했어요', 'err');
+    });
 
     $('btnSaveBrief').addEventListener('click', () => saveBrief(false));
   }
@@ -1814,6 +1869,7 @@
       const res = await apiJson('/api/audio-map');
       const box = $('audioMapBody');
       if (!res.exists || !res.data) {
+        state.highlightStartSec = null;
         state.audioDurationSec = 0;
         updateDurationWarnings();
         box.textContent = '음악을 고르고 순서 적용을 눌러요.';
@@ -1823,6 +1879,7 @@
       const sections = Array.isArray(d.sections) ? d.sections : [];
       const tracks = Array.isArray(d.tracks) ? d.tracks : [];
       const total = d.durationSec || 1;
+      state.highlightStartSec = res.highlightStartSec;
       state.audioDurationSec = d.durationSec || 0;
       updateDurationWarnings();
       const secHtml = sections.length
@@ -4683,7 +4740,7 @@
     $('btnFitDuration').addEventListener('click', () => {
       const tl = state.timeline;
       if (!tl?.scenes?.length) return;
-      const target = getConfiguredDurationSec() || state.targetDurationSec;
+      const target = getConfiguredDurationSec() ?? state.audioDurationSec;
       if (!target) {
         toast('먼저 왼쪽 기본 정보에서 길이를 설정해요', 'err');
         return;
@@ -5056,6 +5113,7 @@
       cutoutHighlight: $('optCutoutHighlight').checked,
       pace: $('optPaceSelect').value,
       targetDurationSec: getConfiguredDurationSec(),
+      bgmStartSec: state.bgmStartSec ?? null,
       templateId: state.templateId || 'auto',
       aspectRatio: state.aspectRatio || '16:9',
     };
@@ -5123,7 +5181,8 @@
           payload.action
         )
       ) {
-        await saveBrief(true);
+        appendLogLine({ level: 'info', text: '길이: ' + durationText() });
+        if (!(await saveBrief(true))) return;
       }
       const fullPayload = {
         agentId: state.selectedAgentId,
@@ -5709,12 +5768,10 @@
       }
       if (res.templateId) state.templateId = res.templateId;
       if (res.aspectRatio) syncAspectUi(res.aspectRatio);
-      const isNowPortrait = res.aspectRatio === '9:16' || res.aspectRatio === '4:5';
-      const wasPortrait = prevAspect === '9:16' || prevAspect === '4:5';
-      if (isNowPortrait && !wasPortrait && state.targetDurationSec === null) {
-        syncDurationInputs(60);
-        saveBrief(true);
+      if (isPortrait(res.aspectRatio) && !isPortrait(prevAspect)) {
+        state.portraitSuggestion = getConfiguredDurationSec() === null;
       }
+      updateDurationWarnings();
       if (res.resolvedTemplateId && res.aspectRatio && !clearCardOverrides) {
         state.templateCardAspects[res.resolvedTemplateId] = res.aspectRatio;
       }

@@ -188,7 +188,7 @@
 
             <details class="form-section">
               <summary class="form-section-head">
-                <span>길이·소리</span>
+                <span>길이·소리</span><span class="duration-label" id="durationLabel" aria-live="polite">음악 전체</span>
                 <svg class="ic ic-sm form-section-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
               </summary>
               <div class="form-section-body">
@@ -200,10 +200,6 @@
                   </select>
                   <div class="inline-warn-banner" id="briefDurationWarning" hidden>
                     3분이 넘으면 쇼츠·릴스로 분류되지 않거나 추천에서 빠질 수 있어요
-                  </div>
-                  <div class="inline-info-banner" id="bgmTrimSuggestion" hidden>
-                    <span>배경음악이 3분을 넘어요. 에너지 높은 60초 하이라이트로 줄일까요?</span>
-                    <button type="button" class="btn btn-secondary btn-xs" id="btnApplyBgmHighlight" data-help-id="brief.apply-highlight" title="배경음악 하이라이트 60초 구간으로 맞춤" aria-label="60초 하이라이트로 맞춤">60초 하이라이트로 맞춤</button>
                   </div>
                   <div class="duration-custom-box" id="briefDurationCustomBox" hidden>
                     <div class="quick-dur-chips">
@@ -217,13 +213,14 @@
                     <div class="form-row-2">
                       <div class="form-group">
                         <label for="briefTargetMin">분</label>
-                        <input type="number" id="briefTargetMin" min="0" max="30" value="1" data-help-id="brief.target-min" />
+                        <input type="number" id="briefTargetMin" min="0" value="0" data-help-id="brief.target-min" />
                       </div>
                       <div class="form-group">
                         <label for="briefTargetSec">초</label>
                         <input type="number" id="briefTargetSec" min="0" max="59" value="0" data-help-id="brief.target-sec" />
                       </div>
                     </div>
+                    <span id="durationError" role="alert" hidden>5초 이상으로 입력하세요</span>
                   </div>
                 </div>
 
@@ -805,6 +802,21 @@
           <button type="button" class="ready-pill" id="pillMedia" title="사진·영상 탭 열기" data-help-id="dock.pill-media" aria-label="사진·영상 확인"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>사진·영상</span></button>
           <button type="button" class="ready-pill" id="pillAudio" title="배경음악 탭 열기" data-help-id="dock.pill-audio" aria-label="배경음악 확인"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>배경음악</span></button>
           <button type="button" class="ready-pill" id="pillTimeline" title="장면 편집 탭 열기" data-help-id="dock.pill-timeline" aria-label="영상 구성 확인"><svg class="ic ic-sm ic-todo" aria-hidden="true"><use href="#i-circle"></use></svg><svg class="ic ic-sm ic-done ic-ok" aria-hidden="true"><use href="#i-check"></use></svg><span>영상 구성</span></button>
+          <button type="button" class="ready-pill" id="pillDuration" title="길이 설정 열기" aria-label="길이 설정 열기" data-help-id="brief.duration-mode">길이 · 음악 전체</button>
+        </div>
+        <div class="inline-info-banner duration-banner" id="bgmTrimSuggestion" hidden>
+          <span id="durationMessage"></span>
+          <div class="duration-actions">
+            <button type="button" class="btn btn-secondary btn-xs" id="btnApplyBgmHighlight" data-help-id="brief.apply-highlight" title="배경음악 하이라이트 60초 구간으로 맞춤" aria-label="60초 하이라이트로 줄이기">60초 하이라이트로 줄이기</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnKeepFull" data-help-id="brief.keep-full" title="전체 길이 유지" aria-label="전체 길이 유지">전체 길이 유지</button>
+          </div>
+        </div>
+        <div class="inline-info-banner duration-banner" id="legacyDuration" hidden>
+          <span>이 프로젝트의 길이가 1분으로 설정돼 있어요. 이전 버전(2.8.0)에서 자동으로 바뀌었을 수 있어요.</span>
+          <div class="duration-actions">
+            <button type="button" class="btn btn-secondary btn-xs" id="btnRestoreFull" data-help-id="brief.restore-full" title="음악 전체 길이로 되돌리기" aria-label="음악 전체 길이로 되돌리기">음악 전체 길이로 되돌리기</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnKeepMinute" data-help-id="brief.keep-minute" title="1분 유지" aria-label="1분 유지">1분 유지</button>
+          </div>
         </div>
 
         <!-- Friendly Visual Progress Card (Spinning Ring + Moving Wave Bar + ETA) -->

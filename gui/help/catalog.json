@@ -199,11 +199,14 @@
     "shortcut": "",
     "guide": "03-brief#length"
   },
+  "brief.keep-full": {"name": "전체 길이 유지", "area": "제작 도우미", "what": "이 프로젝트에서 음악 전체 길이를 유지하고 안내를 닫아요.", "how": ["**[전체 길이 유지]** 버튼을 누르세요."], "shortcut": "", "guide": "03-brief#length"},
+  "brief.restore-full": {"name": "음악 전체 길이로 되돌리기", "area": "제작 도우미", "what": "이전 버전에서 저장한 1분 설정을 자동 맞춤으로 바꿔요.", "how": ["**[음악 전체 길이로 되돌리기]** 버튼을 누르세요."], "shortcut": "", "guide": "03-brief#length"},
+  "brief.keep-minute": {"name": "1분 유지", "area": "제작 도우미", "what": "기존 1분 설정을 유지해요.", "how": ["**[1분 유지]** 버튼을 누르세요."], "shortcut": "", "guide": "03-brief#length"},
   "brief.apply-highlight": {
-    "name": "60초 하이라이트로 맞춤",
+    "name": "60초 하이라이트로 줄이기",
     "area": "기본 정보",
-    "what": "3분을 넘는 배경음악에서 에너지가 높은 60초 구간으로 자동 맞춰요.",
-    "how": ["**[60초 하이라이트로 맞춤]** 버튼을 누르세요."],
+    "what": "음악에서 평균 에너지가 가장 높은 60초 구간을 박자에 맞춰 선택해요.",
+    "how": ["**[60초 하이라이트로 줄이기]** 버튼을 누르세요."],
     "shortcut": "",
     "guide": "03-brief#length"
   },

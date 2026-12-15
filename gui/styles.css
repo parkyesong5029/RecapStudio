@@ -5836,3 +5836,11 @@ button:disabled,
 }
 
 
+
+/* 접힌 상태와 제작 도우미에 같은 길이를 표시한다. */
+.readiness-strip { flex-wrap: wrap; }
+#pillDuration { flex-basis: 100%; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.duration-label { margin-left: auto; font-size: var(--fs-11); color: var(--text-2); }
+.duration-actions { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+.duration-banner { margin: var(--sp-2) var(--sp-3); padding: var(--sp-2); font-size: var(--fs-12); }
+#durationError { color: var(--warn); font-size: var(--fs-12); }
