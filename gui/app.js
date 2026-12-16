@@ -646,6 +646,7 @@
   }
 
   async function apiJson(url, opts = {}) {
+    if (opts.method==='POST'&&['/api/projects/create','/api/projects/switch','/api/templates/apply','/api/custom-templates/apply'].includes(url))await window.studioV3?.flush();
     const res = await fetch(url, { cache: 'no-store', ...opts });
     const text = await res.text();
     let data = {};
@@ -903,7 +904,7 @@
                     : `<button type="button" class="btn btn-secondary btn-xs proj-switch" data-id="${escapeHtml(p.id)}">열기</button>`
                 }
                 <button type="button" class="btn btn-ghost btn-xs proj-rename" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}">이름</button>
-                <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle proj-del" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}">삭제</button>
+                <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle proj-del" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}">보관</button>
               </div>
             </div>
           `;
@@ -949,10 +950,10 @@
 
       host.querySelectorAll('.proj-del').forEach((b) => {
         b.addEventListener('click', async () => {
-          if (!window.confirm(`"${b.dataset.name}" 프로젝트와 포함된 미디어를 모두 삭제할까요?`)) return;
+          if (!window.confirm(`"${b.dataset.name}" 프로젝트를 보관 폴더로 옮길까요?`)) return;
           try {
             await apiJson(`/api/projects/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
-            toast('프로젝트를 삭제했어요');
+            toast('프로젝트를 archived 폴더에 보관했어요');
             await loadProjectsModal();
             state.legacyCandidate = false;
             await refreshWorkspace();
@@ -1051,7 +1052,7 @@
         apiJson(url),
         apiJson('/api/settings').catch(() => ({})),
       ]);
-      state.agents = agentRes.agents || [];
+      state.agents = [...(agentRes.agents || []),{id:'local',name:'로컬 제작',installed:true,authStatus:'ready',statusLabel:'AI 없이 사용'}];
       if (settingsRes.customAgentTemplate) {
         $('customAgentInput').value = settingsRes.customAgentTemplate;
       }
@@ -1307,6 +1308,7 @@
     state.targetDurationSec = td;
     updateDurationWarnings();
     try {
+      await window.studioV3?.flush();
       await apiJson('/api/brief', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1328,6 +1330,7 @@
           durationChoiceConfirmed: state.durationChoiceConfirmed ?? null,
         }),
       });
+      if (state.timeline) await window.studioV3?.refreshSaved();
       if (!silent) {
         toast('기본 정보를 저장했어요');
         loadStatus();
@@ -2701,6 +2704,7 @@
       </div>
     `;
 
+    window.studioV3?.draw();
     // Interactive direct mouse drag + click handlers
     const dragHud = $('canvasDragHud');
     const clampOffset = (v) => Math.max(-900, Math.min(900, Math.round(v)));
@@ -4354,6 +4358,7 @@
       const banner = $('validationBanner');
       if (!res.exists || !res.timeline) {
         state.timeline = null;
+        window.studioV3?.reset(res);
         state.lastTimelineFriendlySummary = null;
         renderSceneNavigator();
         renderSceneCanvas();
@@ -4362,6 +4367,7 @@
         return;
       }
       state.timeline = res.timeline;
+      window.studioV3?.reset(res);
       if (res.timeline.aspectRatio) syncAspectUi(res.timeline.aspectRatio);
       state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, res.timeline);
       renderSceneNavigator();
@@ -4382,11 +4388,7 @@
       return;
     }
     try {
-      const res = await apiJson('/api/timeline', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state.timeline),
-      });
+      const res = await window.studioV3.save(true);
       state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, state.timeline);
       const banner = $('validationBanner');
       const hasWarns = Array.isArray(res.warnings) && res.warnings.length > 0;
@@ -5178,8 +5180,15 @@
 
   async function startJob(payload) {
     try {
+      if(state.selectedAgentId==='local'){
+        if(payload.action==='full-pipeline')payload.action='local-create';
+        if(['agent','create-custom-template'].includes(payload.action)){toast('AI 설정에서 로그인한 도구를 선택해 주세요','err');return;}
+      }
+      if(payload.action==='local-create'&&state.timeline&&!confirm('잠긴 장면은 유지하고 나머지 장면을 다시 구성할까요? 이전 저장본은 복원 메뉴에 남아요.'))return;
+      if(['agent','full-pipeline','create-custom-template'].includes(payload.action)&&!confirm('선택한 에이전트가 프로젝트의 자료와 요청을 외부 서비스로 전송할 수 있습니다. 구독 또는 API 요금이 적용될 수 있습니다. 계속할까요?'))return;
+      if(!(await window.studioV3.beforeJob(payload)))return;
       if (
-        ['agent', 'full-pipeline', 'create-custom-template', 'render-draft', 'render-final'].includes(
+        ['agent', 'local-create', 'full-pipeline', 'create-custom-template', 'render-draft', 'render-final'].includes(
           payload.action
         )
       ) {
@@ -5781,23 +5790,12 @@
       if (res.theme) selectThemeCard(res.theme);
 
       if (state.timeline && !res.timelineRegenerated) {
-        if (res.width) state.timeline.width = res.width;
-        if (res.height) state.timeline.height = res.height;
-        if (res.aspectRatio) state.timeline.aspectRatio = res.aspectRatio;
-        if (templateId !== undefined && res.resolvedTemplateId) {
-          state.timeline.templateId = res.resolvedTemplateId;
-          state.timeline.theme = res.theme;
-          state.timeline.lookPreset = res.lookPreset;
-        }
-        renderSceneNavigator();
-        renderSceneCanvas();
-      }
-
-      updateBriefTemplateCard();
-      renderTemplatesTab();
-      if (res.timelineRegenerated) {
+        await loadTimeline();
+      } else if (res.timelineRegenerated) {
         await loadTimeline();
       }
+      updateBriefTemplateCard();
+      renderTemplatesTab();
       await loadStatus();
 
       const label = res.templateId === 'auto' ? `자동 추천 (${res.resolvedTemplateId})` : res.resolvedTemplateId;
@@ -6521,12 +6519,14 @@
     wireDropzone($('mediaDropzone'), $('mediaFileInput'), $('btnPickMedia'), '/api/upload/media', loadMedia);
     wireDropzone($('bgmDropzone'), $('bgmFileInput'), $('btnPickBgm'), '/api/upload/bgm', loadBgm);
 
+    window.studioV3=window.createRecapStudio({state,apiJson,toast,goToScene,loadAgents,loadTimeline,startJob,renderAgents,escapeHtml});
     await loadAgents();
     await loadSettings();
     await loadBrief();
     await refreshWorkspace();
     syncDynamicHelpAttrs(document);
     pollLogs();
+    window.studioV3.onboard();
   }
 
   document.addEventListener('DOMContentLoaded', bootstrap);

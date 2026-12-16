@@ -3,56 +3,56 @@
   "warnPct": 100.0,
   "rules": {
     "R1": {
-      "passed": 209,
-      "total": 209
+      "passed": 225,
+      "total": 225
     },
     "R2": {
-      "passed": 119,
-      "total": 119
+      "passed": 120,
+      "total": 120
     },
     "R3": {
-      "passed": 209,
-      "total": 209
+      "passed": 225,
+      "total": 225
     },
     "R4": {
-      "passed": 315,
-      "total": 315
+      "passed": 332,
+      "total": 332
     },
     "R5": {
-      "passed": 328,
-      "total": 328
+      "passed": 345,
+      "total": 345
     },
     "R7": {
-      "passed": 328,
-      "total": 328
+      "passed": 345,
+      "total": 345
     },
     "R8": {
-      "passed": 328,
-      "total": 328
+      "passed": 345,
+      "total": 345
     },
     "R9": {
-      "passed": 31,
-      "total": 31
+      "passed": 32,
+      "total": 32
     },
     "R10": {
-      "passed": 202,
-      "total": 202
+      "passed": 218,
+      "total": 218
     },
     "R11": {
       "passed": 8,
       "total": 8
     },
     "R12": {
-      "passed": 328,
-      "total": 328
+      "passed": 345,
+      "total": 345
     },
     "R14": {
-      "passed": 328,
-      "total": 328
+      "passed": 345,
+      "total": 345
     },
     "R15": {
-      "passed": 328,
-      "total": 328
+      "passed": 345,
+      "total": 345
     }
   },
   "violations": [],

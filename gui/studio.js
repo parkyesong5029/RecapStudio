@@ -1,0 +1,270 @@
+'use strict';
+window.createRecapStudio=({state,apiJson,toast,goToScene,loadAgents,loadTimeline,startJob,renderAgents,escapeHtml:esc})=>{
+ const $=id=>document.getElementById(id),clone=structuredClone,tl=()=>state.timeline,idx=()=>state.selectedSceneIdx||0;
+ const current=()=>tl()?.scenes?.[idx()],serialized=()=>JSON.stringify(tl());
+ const send=(method,extra={})=>apiJson('/api/studio',{method:'POST',headers:{'Content-Type':'application/json','X-Recap-Studio':'3'},body:JSON.stringify({method,...extra})});
+ const btn=(id,label,primary=false)=>'<button type="button" '+(['vScan','vSample','vAccept','vInstall','vRefresh'].includes(id)?'data-help-id="studio.'+id.toLowerCase()+'" ':'')+'class="btn btn-sm '+(primary?'btn-primary':'btn-secondary')+'" id="'+id+'">'+label+'</button>';
+ const dlg=document.createElement('dialog');dlg.className='v-modal';dlg.id='studioDialog';document.body.append(dlg);
+ const report=e=>{if(dlg.open&&$('vStatus'))$('vStatus').textContent=e.message||String(e);else toast(e.message||String(e),'err')};
+ const act=(id,cb)=>$(id).onclick=async e=>{try{await cb(e)}catch(err){report(err)}};
+ const release=()=>dlg.querySelectorAll('.v-screen').forEach(host=>window.recapMonitor?.close(host));
+ dlg.addEventListener('close',()=>{if(!dlg.open)release()});
+ const panel=(title,body,footer='',wide=false)=>{
+   release();dlg.classList.toggle('v-wide',wide);
+   dlg.innerHTML='<header><h2>'+title+'</h2>'+btn('vClose','닫기')+'</header><section>'+body+'<div id="vStatus" class="v-status" role="status"></div></section>'+(footer?'<footer>'+footer+'</footer>':'');
+   act('vClose',()=>dlg.close());if(!dlg.open)dlg.showModal();
+ };
+ let rev,project,undo=[],redo=[],last,saved,sequence=0,pending,paused=false,scan=null,previous=null;
+ const frameInfo=(t,i)=>{
+   const lengths=t.scenes.map(s=>Math.max(1,Math.round(s.durationSec*t.fps)));
+   return {start:lengths.slice(0,i).reduce((x,y)=>x+y,0),n:lengths[i]||1,total:lengths.reduce((x,y)=>x+y,0)};
+ };
+ const monitor=$('vPlayer'),stage=$('sceneStage1080');
+ let sceneKey='',position=0;
+ function draw(){
+   const scene=current();if(!scene||!window.recapMonitor)return;
+   const {start,n}=frameInfo(tl(),idx()),key=project+'-'+idx()+'-'+scene.id;
+   if(sceneKey!==key){position=Math.min(Math.round(tl().fps*1.2),Math.floor(n*.5));sceneKey=key}
+   position=Math.min(position,n-1);
+   $('vSeek').max=n-1;$('vSeek').value=position;$('vTime').textContent=((start+position)/tl().fps).toFixed(2)+'s';
+   $('vLock').textContent=scene.locked?'잠금 해제':'잠금';$('vLock').setAttribute('aria-pressed',String(!!scene.locked));
+   $('studioPlan').textContent=tl().scenes.some(s=>s.direction)?'고품질 설정':'고품질 제작';
+   try{
+     recapMonitor.show(monitor,clone(tl()),start+position);
+     stage.classList.add('v-live');
+   }catch(err){stage.classList.remove('v-live');console.warn('장면 값 확인',err.message)}
+ }
+ // 드래그 핸들만 편집 레이어에 두고 크기는 실제 출력 글자의 좌표로 맞춘다.
+ const align=()=>{
+   if(!stage.classList.contains('v-live')||!stage.offsetWidth||!current())return;
+   const box=stage.getBoundingClientRect(),scale=box.width/tl().width;
+   if(!scale)return;
+   for(const field of ['title','caption']){
+    const anchor=monitor.querySelector('[data-recap-anchor="'+field+'"]'),hit=stage.querySelector('[data-draggable-text="'+field+'"]');
+    if(!anchor||!hit||hit.matches(':active'))continue;
+    const a=anchor.getBoundingClientRect(),parent=hit.offsetParent?.getBoundingClientRect();
+    if(!parent||!a.width)continue;
+    Object.assign(hit.style,{transform:'none',padding:'0',left:(a.left-parent.left)/scale+'px',top:(a.top-parent.top)/scale+'px',right:'auto',bottom:'auto',maxWidth:'none',width:a.width/scale+'px',height:a.height/scale+'px',overflow:'hidden'});
+   }
+ };
+ new ResizeObserver(align).observe(monitor);
+ new MutationObserver(()=>requestAnimationFrame(align)).observe(monitor,{childList:true,subtree:true});
+ document.fonts.addEventListener('loadingdone',align);
+ $('vSeek').oninput=()=>{position=Number($('vSeek').value);draw()};
+ function reset(res){
+   project=res.project;rev=res.revision;undo=[];redo=[];previous=null;scan=null;last=saved=serialized();paused=false;sequence++;sceneKey='';
+   if(!tl()){window.recapMonitor?.close(monitor);stage.classList.remove('v-live')}
+ }
+ function record(){
+   if(!tl()||!last)return;
+   const now=serialized();if(last===now)return;
+   undo.push(last);if(undo.length>50)undo.shift();redo=[];last=now;
+ }
+ function replace(data){
+   record();previous=clone(tl());state.timeline=data;record();goToScene(idx());
+ }
+ function step(back){
+   record();const stack=back?undo:redo;if(!stack.length)return;
+   (back?redo:undo).push(serialized());last=stack.pop();state.timeline=JSON.parse(last);goToScene(idx());
+ }
+ async function save(force=false){
+   if(pending){const result=await pending;if(serialized()===saved)return result;}
+   record();const raw=serialized(),turn=sequence;
+   const headers={'Content-Type':'application/json'};
+   if(project)headers['X-Recap-Project']=project;if(rev)headers['X-Recap-Revision']=rev;
+   pending=apiJson('/api/timeline',{method:'POST',headers,body:raw}).then(res=>{
+    if(res.valid&&turn===sequence){saved=raw;rev=res.revision;paused=false;$('btnSaveTimeline').title='저장 완료 '+new Date().toLocaleTimeString()}
+    if(!res.valid)paused=true;
+    return res;
+   }).catch(e=>{paused=true;throw e}).finally(()=>{pending=null});
+   return pending;
+ }
+ const dirty=()=>tl()&&saved&&serialized()!==saved;
+ async function flush(){
+   if(dirty()&&!(await save()).valid)throw Error('오류를 수정한 후 저장하세요. 이전 정상본은 유지됩니다.');
+ }
+ let drag=false;
+ stage.addEventListener('pointerdown',()=>{drag=true});
+ document.addEventListener('pointerup',()=>{if(drag){drag=false;requestAnimationFrame(draw)}});
+ setInterval(()=>{if(!current())return;if(last!==serialized()){if(!drag)record();draw()}},220);
+ setInterval(()=>{if(!paused&&!pending&&!drag&&dirty())flush().catch(report)},10000);
+ window.addEventListener('beforeunload',e=>{if(dirty()){e.preventDefault();e.returnValue=''}});
+ act('vUndo',()=>step(true));act('vRedo',()=>step(false));
+ document.addEventListener('keydown',e=>{
+  if(dlg.open||e.target.matches('input,textarea,select,[contenteditable]')||!e.ctrlKey||!stage.offsetWidth)return;
+  if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();step(e.key.toLowerCase()==='z'&&!e.shiftKey)}
+ });
+ act('vLock',()=>{if(current()){current().locked=!current().locked;record();draw();toast(current().locked?'자동 변경을 막았어요':'잠금을 해제했어요','ok')}});
+ act('vHistory',async()=>{
+  const {files}=await apiJson('/api/versions');
+  panel('저장본 복원','<p>복원할 버전을 선택하세요. 저장하기 전에는 실행 취소로 되돌릴 수 있어요.</p><div class="v-list">'+(files.map((f,i)=>'<div class="v-choice"><span>'+new Date(Number(f.split('-')[1])).toLocaleString()+' · '+esc(f.slice(-13,-5))+'</span>'+btn('vr'+i,'불러오기')+'</div>').join('')||'이전 저장본이 없습니다.')+'</div>',btn('vReload','디스크에서 다시 열기'));
+  files.forEach((f,i)=>act('vr'+i,async()=>{const v=await apiJson('/api/versions?name='+encodeURIComponent(f));if(!v.timeline)throw Error('파일을 찾을 수 없어요');replace(v.timeline);dlg.close()}));
+  act('vReload',async()=>{if(!dirty()||confirm('저장하지 않은 변경을 취소할까요?')){dlg.close();await loadTimeline()}});
+ });
+ const media=s=>[s.media,s.leftMedia,s.rightMedia,s.bgMedia,...(s.photos||[]),...(s.outroPhotos||[])].filter(Boolean);
+ function inspect(t){
+  const all=t.scenes.flatMap(media),unique=new Set(all.map(m=>m.src)),sec=t.scenes.reduce((n,s)=>n+s.durationSec,0),avg=sec/t.scenes.length;
+  const warn=avg>3.5||unique.size<all.length;
+  return {warn,text:t.scenes.length+'장면 · 평균 '+avg.toFixed(1)+'초 · 중복 사용 '+(all.length-unique.size)+'회 · 잠금 '+t.scenes.filter(s=>s.locked).length+'개'+(warn?'\n평균 3.5초 기준 약 '+Math.ceil(sec/3.5)+'장면을 권장해요. 원본을 추가하거나 길이 메뉴에서 하이라이트를 선택할 수 있어요.':'')};
+ }
+ async function beforeJob(payload){
+  await flush();
+  if(!tl())return true;
+  if(tl().scenes.some(s=>s.locked)&&['agent','full-pipeline','create-custom-template'].includes(payload.action))throw Error('잠긴 장면 보호를 위해 자동 재구성을 중단했어요. 잠금을 확인하세요.');
+  if(payload.action==='render-final'&&inspect(tl()).warn)return confirm(inspect(tl()).text+'\n현재 길이로 내보낼까요?');
+  return true;
+ }
+ function compare(after=clone(tl()),before=previous||clone(tl()),apply=null){
+  if(!after)return;
+  const frame=frameInfo(after,idx()),length=Math.max(0,frame.total-12*after.fps);
+  let start=Math.min(length,frame.start),playA,playB;
+  panel('같은 지점에서 비교','<div class="v-line"><select id="vLayout"><option>변경 전과 후</option><option>가로와 세로</option></select><select id="vListen"><option value="mix">전체 소리</option><option value="music">음악만</option><option value="live">현장음만</option></select>'+btn('vPlay','12초 함께 재생')+btn('vStop','멈춤')+'</div><div class="v-grid"><div><p id="leftLabel"></p><div class="v-screen" id="vA"></div></div><div><p id="rightLabel"></p><div class="v-screen" id="vB"></div></div></div><label>시작 위치 <input id="vStart" type="range" min="0" max="'+Math.max(0,frame.total-2)+'" value="'+start+'"><span id="vMark"></span></label><p class="v-muted">오른쪽 영상의 소리를 재생합니다. 비교용 비율 변경은 저장되지 않아요.</p>',btn('vMatch','현재 편집 프레임')+(apply?btn('vBack','다시 조정')+btn('vAccept','연출 저장',true):''),true);
+  function render(){
+   const dual=$('vLayout').selectedIndex===1;
+   const left=clone(dual?after:before),right=clone(after);
+   if(dual){Object.assign(left,{width:1920,height:1080,aspectRatio:'16:9'});Object.assign(right,{width:1080,height:1920,aspectRatio:'9:16'})}
+   $('leftLabel').textContent=dual?'가로 16:9':'변경 전';$('rightLabel').textContent=dual?'세로 9:16':'현재 구성';
+   right.audition=$('vListen').value;if(right.audition==='music')right.scenes.flatMap(media).forEach(m=>m.volume=0);
+   $('vMark').textContent=(start/right.fps).toFixed(2)+'초';
+   const first=Math.min(Math.max(0,frameInfo(left,0).total-2),Math.round(start*left.fps/right.fps));
+   playA=recapMonitor.show($('vA'),left,first,false,first+left.fps*12-1);
+   playB=recapMonitor.show($('vB'),right,start,true,start+right.fps*12-1);
+  }
+  $('vLayout').onchange=$('vListen').onchange=render;
+  $('vStart').oninput=()=>{start=Number($('vStart').value);render()};
+  act('vMatch',()=>{start=Math.min(frame.total-2,frame.start+position);$('vStart').value=start;render()});
+  act('vPlay',()=>{for(const r of [playA,playB])r.current?.play()});act('vStop',()=>{for(const r of [playA,playB])r.current?.pause()});
+  if(apply){act('vAccept',apply);act('vBack',()=>plan(after))}
+  render();
+ }
+ act('vCompare',()=>compare());
+ function plan(seed=tl()){
+  if(!current()){
+   panel('새 영상 구성','<p>기본 정보, 사진과 음악을 먼저 넣어 주세요. 로컬에서 편집 초안을 만든 뒤 고품질 연출을 선택할 수 있어요.</p>',btn('vAuto','로컬 초안 생성',true));
+   act('vAuto',()=>{dlg.close();return startJob({action:'local-create'})});return
+  }
+  const d=seed.scenes[idx()]?.direction||seed.scenes.find(s=>s.direction)?.direction;
+  const i=idx(),v=inspect(tl()),before=clone(tl()),base=serialized();
+  panel('영상 연출 설정',`<div class="v-grid">
+  <label>제작 모드<select id="vMode"><option value="pro">고품질 제작</option><option value="normal">일반 제작</option></select></label>
+  <label>연출<select id="vStyle"><option value="wedding">웨딩 · 꽃과 빛</option><option value="travel">여행 · 경로와 챕터</option><option value="community">행사 · 공동체</option></select></label>
+  <label>연출 강도<input id="vAmount" type="range" min="0" max="100" value="${Math.round(100*(d?.amount??.7))}"></label>
+  <label>적용 범위<select id="vScope"><option>잠기지 않은 전체 장면</option><option>현재 장면만</option></select></label>
+  <label>챕터 문구<input id="vChapter" maxlength="30" placeholder="선택 사항" value="${esc(d?.chapter||'')}"></label>
+  <label>프레임 속도<select id="vFps"><option value="0">현재 값 유지</option><option>30</option><option>60</option></select></label>
+  </div>
+  <label id="vRouteLine" hidden>여행 경로 좌표<input id="vRoute" placeholder="10,70 40,65 80,45 (화면 %)" value="${(d?.route||[]).map(a=>a.map(x=>Math.round(x*100)).join(',')).join(' ')}"></label>
+  <div class="v-status">${esc(v.text)}</div>
+  <div class="v-line">${btn('vScan','로컬 소재 분석')}<span class="v-note">얼굴·노출·유사도·현장음 후보를 확인합니다.</span></div>
+  <div id="vResults" class="v-list"></div>
+  <div class="v-grid"><label><input id="vSafe" type="checkbox">얼굴 잘림 방지와 밝기 보정</label>
+  <label><input id="vSound" type="checkbox">현장음 구간 음악 낮추기</label>
+  <label><input id="vPick" type="checkbox">유사 사진 대체 후보 적용</label>
+  <label><input id="vFull" type="checkbox">단독 사진 전체 보이기</label></div>
+  <details><summary>장면별 적용 계획과 필수 장면</summary><div class="v-list">${before.scenes.map((s,n)=>'<label><input type="checkbox" data-vkeep="'+n+'" '+(s.locked?'checked disabled':'')+'> '+(n+1)+' · '+s.durationSec.toFixed(1)+'초 · '+esc(s.titleOverlay?.title||s.caption?.text||s.type)+' · 그대로 유지</label>').join('')}</div></details>
+  <p class="v-note" id="vCost">로컬 처리 · 외부 AI 비용 없음 · 재생 환경 점검 중</p>`,btn('vSample','12초 비교')+btn('vApply','연출 저장',true));
+  send('machine').then(m=>{if(!$('vCost'))return;const sec=frameInfo(before,0).total/before.fps;
+  $('vCost').textContent='로컬 처리 · 외부 전송 없음 · '+(m.gpu||'CPU')+' · 여유 '+(m.free/1e9).toFixed(1)+'GB · 1080p 예상 '+Math.ceil(sec*1.5/60)+'~'+Math.ceil(sec*6/60)+'분 / 약 '+Math.ceil(sec*3)+'MB (소재와 PC에 따라 달라짐)'}).catch(report);
+  $('vStyle').value=d?.theme||(/worship/.test(seed.templateId)?'community':'wedding');
+  $('vStyle').onchange=()=>{$('vRouteLine').hidden=$('vStyle').value!=='travel'};$('vStyle').onchange();
+  const listing=()=>{if(scan)$('vResults').innerHTML=scan.frames.map(f=>'<div class="v-choice"><span>'+esc(f.src)+'</span><span>'+f.score+'점 · 얼굴 후보 '+f.faces.length+' · 소리 '+f.sound.length+'구간</span><span>'+esc(f.duplicate?'유사 '+f.duplicate:f.reasons.join(' · '))+'</span></div>').join('')+'<p>분석 실패 '+scan.failed.length+'건 · 눈 검출 실패는 눈 감음 확정이 아닙니다.</p>'};
+  listing();
+  act('vScan',async e=>{e.target.disabled=true;const turn=sequence;$('vStatus').textContent='분석 중입니다. 원본은 보존됩니다.';try{const result=await send('scan');if(sequence!==turn||!$('vResults'))return;scan=result;listing();$('vStatus').textContent='분석을 마쳤습니다. 원하는 보정만 선택하세요.'}finally{e.target.disabled=false}});
+  function proposal(){
+    const t=clone(before),pro=$('vMode').value==='pro',theme=$('vStyle').value,amount=Number($('vAmount').value)/100;
+    const one=$('vScope').selectedIndex===1;
+    const route=theme==='travel'&&$('vRoute').value.trim()?$('vRoute').value.trim().split(/\s+/).map(pair=>pair.split(',').map(v=>Number(v)/100)):undefined;
+    if(route&&(route.length<2||route.length>100||route.some(a=>a.length!==2||a.some(x=>!Number.isFinite(x)||x<0||x>1))))throw Error('0~100 범위의 좌표를 두 쌍 이상 입력하세요.');
+    const used=new Set(t.scenes.flatMap(media).map(m=>m.src)),frames=scan?.frames||[];
+    if(!scan&&['vSafe','vSound','vPick'].some(x=>$(x).checked))throw Error('먼저 로컬 소재 분석을 실행하세요.');
+    t.fps=Number($('vFps').value)||before.fps;
+    const seen=new Set();
+    t.scenes.forEach((s,n)=>{
+     s.locked=!!dlg.querySelector('[data-vkeep="'+n+'"]').checked;
+     if(s.locked||one&&i!==n)return;
+     if(pro)s.direction={theme,amount,route:n===i?route:undefined,chapter:(one||!n)?$('vChapter').value.trim():''};else delete s.direction;
+     for(const m of media(s)){
+      let f=frames.find(x=>x.src===m.src);
+      if($('vPick').checked&&m.kind==='image'&&f&&(f.duplicate||seen.has(m.src))){
+        const candidate=frames.filter(x=>!used.has(x.src)&&x.kind==='image'&&!x.duplicate&&x.day===f.day).sort((x,y)=>y.score-x.score)[0];
+        if(candidate){m.src=candidate.src;used.add(m.src);f=candidate}
+      }
+      seen.add(m.src);
+      if($('vFull').checked&&s.type==='single'&&m.kind==='image')m.preserveFrame=true;
+      if(!f)continue;
+      if($('vSafe').checked){
+        if(f.faces.length&&s.type==='single')m.preserveFrame=true;
+        m.lightGain=Math.min(1.1,Math.max(.9,1+(.53-f.brightness)*.28));
+        if(s.caption&&!s.caption.offsetY&&f.faces.some(b=>b.y+b.h>.72)&&!f.faces.some(b=>b.y<.28))s.caption.position='top-left';
+      }
+      if($('vSound').checked&&m.kind==='video'&&f.sound.some(([x,y])=>x<(m.startFromSec||0)+s.durationSec&&y>(m.startFromSec||0))){
+       m.duckBgm=true;m.volume=m.volume??.75;m.bgmDuckLevel=m.bgmDuckLevel??.24;
+      }
+     }
+    });return t;
+  }
+  const apply=async t=>{
+    if(base!==serialized())throw Error('현재 장면 구성이 바뀌었습니다. 다시 확인하세요.');
+    replace(t);const res=await save(true);if(!res.valid){step(true);throw Error(res.validationOutput)}
+    dlg.close();toast('연출을 저장했어요. 새 미리보기를 만들면 파일에 반영돼요.','ok')
+  };
+  act('vSample',()=>{const t=proposal();compare(t,before,()=>apply(t))});act('vApply',()=>apply(proposal()));
+ }
+ act('studioPlan',()=>plan());
+ const providers=[['codex','ChatGPT · Codex','https://developers.openai.com/codex/cli/'],['claude','Claude · Claude Code','https://code.claude.com/docs/en/setup'],['agy','Google · Antigravity','https://antigravity.google/docs/getting-started/']];
+ async function settings(first=false){
+  const prefs=await send('prefs');if(first&&prefs.prefs!==null)return;
+  const choices=prefs.prefs||[];
+  panel('AI 서비스와 작업 환경',`<div><strong>사용 중인 AI 서비스를 선택해 주세요.</strong><p class="v-muted">여러 개를 선택할 수 있어요. 설치한 뒤 각 서비스에서 직접 로그인하세요.</p></div>
+  <div>${providers.map(([id,label,url])=>{
+   const a=state.agents.find(x=>x.id===id);
+   return '<div class="v-choice"><label><input type="checkbox" class="v-ai" value="'+id+'" '+(choices.includes(id)?'checked':'')+'>'+label+'</label><span class="v-note" id="vState'+id+'">'+esc(a?.statusLabel||'확인 대기')+'</span><a href="'+url+'" target="_blank" rel="noreferrer">공식 안내</a>'+(a?.installed?btn('vLogin'+id,'로그인')+btn('vDefault'+id,state.selectedAgentId===id?'기본 도구':'기본 선택'):'')+'</div>'
+  }).join('')}</div>
+  <label><input type="checkbox" id="vOffline" ${choices.includes('local')?'checked':''}>AI 없이 시작하기</label>
+  <p class="v-note">공식 Windows 설치 프로그램을 실행합니다. 도구마다 다운로드와 설치 위치가 다르며 관리자 권한이 필요할 수 있어요. 구독별 사용 권한과 별도 요금은 공식 안내에서 확인하세요.</p>
+  <details><summary>저장 위치 · 이전 버전 가져오기 · 업데이트</summary>
+    <p class="v-muted">${esc(prefs.root)}</p>
+    <div class="v-line">${btn('vMigrate','이전 작업 확인')}${btn('vCheck','환경 점검')}${btn('vUpdate','로컬 업데이트 확인')}</div>
+  </details>`,btn('vSkip','나중에 설정')+btn('vRefresh','다시 감지')+btn('vInstall','선택한 도구 설치',true));
+  const checkboxes=[...dlg.querySelectorAll('.v-ai')];
+  const checked=()=>checkboxes.filter(x=>x.checked).map(x=>x.value);
+  const sync=()=>{$('vInstall').textContent=$('vOffline').checked?'로컬로 시작':'선택한 도구 설치'};
+  sync();checkboxes.forEach(x=>x.onchange=()=>{if(x.checked)$('vOffline').checked=false;sync()});
+  $('vOffline').onchange=()=>{if($('vOffline').checked)checkboxes.forEach(x=>x.checked=false);sync()};
+  async function finish(choices){await send('finish',{choices});if(choices.includes('local')){state.selectedAgentId='local';renderAgents();await apiJson('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({preferredAgent:'local'})})}}
+  act('vSkip',async()=>{await finish([]);dlg.close()});
+  act('vRefresh',async()=>{await loadAgents(true);await settings()});
+  for(const [id] of providers){
+    if(!$('vLogin'+id))continue;
+    act('vLogin'+id,async()=>{await send('login',{id});$('vState'+id).textContent='로그인한 뒤 다시 감지하세요'});
+    act('vDefault'+id,async()=>{state.selectedAgentId=id;await apiJson('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({preferredAgent:id})});await finish([...new Set([...checked(),id])]);renderAgents();await settings()});
+  }
+  act('vInstall',async e=>{
+    if($('vOffline').checked){await finish(['local']);dlg.close();return}
+    const ids=checked();if(!ids.length)throw Error('도구를 선택하거나 AI 없이 시작하세요.');
+    e.target.disabled=true;const errors=[];
+    try{
+      for(const id of ids){
+       if(state.agents.some(a=>a.id===id&&a.installed))continue;
+       $('vState'+id).textContent='설치 중';
+       try{await send('install',{id});$('vState'+id).textContent='설치 완료'}catch(err){errors.push(id+' · '+err.message)}
+      }
+      await finish(ids);await loadAgents(true);
+      if(dlg.open){await settings();$('vStatus').textContent=errors.join('\n')||'각 도구에서 로그인한 뒤 기본 도구를 선택하세요.'}
+    }finally{e.target.disabled=false}
+  });
+  act('vMigrate',async()=>{const m=await send('migration');if(!confirm(m.source+' → '+m.destination+'\n파일 '+m.count+'개 · '+Math.ceil(m.size/1e6)+'MB · 남은 공간 '+Math.floor(m.free/1e6)+'MB\n기존 앱을 닫은 뒤 복사하세요. 원본은 유지됩니다. 진행할까요?'))return;
+   const done=await send('import',{size:m.size,count:m.count});$('vStatus').textContent='복사와 해시 검증 완료 · 별도 보관 '+done.conflicts+'개. 프로젝트 목록에서 이전 작업을 여세요.'});
+  act('vCheck',async()=>{const m=await send('machine');$('vStatus').textContent='Node '+m.node+' · '+(m.gpu||'CPU')+' · '+(m.free/1e9).toFixed(1)+'GB 여유\n'+(m.ffmpeg||'FFmpeg 확인 필요')+'\n'+(m.ffprobe||'ffprobe 확인 필요')+'\n'+(m.fonts&&m.renderer&&m.browser?'글꼴과 렌더 구성요소 확인 완료':'렌더 구성요소를 확인하세요.')});
+  act('vUpdate',async()=>{const u=await send('updates');$('vStatus').textContent='설치 후보 폴더 '+u.dir+'\n'+(u.versions.map(v=>v.name+' · '+v.sha256).join('\n')||'설치 후보가 없어요. 공식 배포본의 SHA-256을 대조한 후 실행하세요.')});
+ }
+ act('studioSettings',()=>settings());
+ async function refreshSaved(){
+   if(!tl()||dirty())return;
+   const seq=sequence;const result=await apiJson('/api/timeline');
+   if(seq===sequence&&result.timeline&&result.project===project&&!dirty()){
+     rev=result.revision;state.timeline=result.timeline;last=saved=serialized();draw();
+   }
+ }
+ return {draw,reset,save,flush,refreshSaved,beforeJob,onboard:async()=>{try{await settings(true)}catch(e){console.warn(e.message)}}};
+};

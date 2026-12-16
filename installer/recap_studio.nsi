@@ -1,148 +1,79 @@
 Unicode True
-SetCompressor /SOLID lzma
+SetCompress off
 !include "MUI2.nsh"
-!include "Sections.nsh"
 !include "LogicLib.nsh"
-!include "WinMessages.nsh"
-!include "StrFunc.nsh"
-
-${StrStr}
-
-
-Name "Recap Studio 2.8.1"
-OutFile "..\dist\RecapStudio-Setup-2.8.1.exe"
-InstallDir "$LOCALAPPDATA\RecapStudio"
-InstallDirRegKey HKCU "Software\RecapStudio" "InstallDir"
+!include "x64.nsh"
+!define VERSION "3.0.0-rc.1"
+!define APP "Recap Studio ${VERSION}"
+!define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio3-${VERSION}"
+Name "${APP}"
+OutFile "..\dist\RecapStudio-Setup-${VERSION}.exe"
+InstallDir "$LOCALAPPDATA\Programs\RecapStudio\${VERSION}"
 RequestExecutionLevel user
-
-!define MUI_ABORTWARNING
 !define MUI_ICON "..\assets\recap_studio.ico"
 !define MUI_UNICON "..\assets\recap_studio.ico"
-!define MUI_WELCOMEFINISHPAGE_BITMAP "..\assets\installer_sidebar.bmp"
-!define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "..\assets\installer_header.bmp"
-!define MUI_HEADERIMAGE_RIGHT
-
-!define MUI_WELCOMEPAGE_TITLE "Recap Studio v2.8.1 Setup Wizard"
-!define MUI_WELCOMEPAGE_TEXT "Full-length music sync, optional beat-aligned highlights and a larger step-by-step guide$\r$\n(Native Rust Engine + Remotion 4 + AI Custom TSX Components)$\r$\n$\r$\nInstalls cleanly into your local folder without Admin rights and safely preserves existing node_modules, .venv, projects, custom_templates, fonts, media, and brief.md when upgrading."
-
-!define MUI_FINISHPAGE_TITLE "Recap Studio v2.8.1 Ready"
-!define MUI_FINISHPAGE_TEXT "Double-click 'Recap Studio' on your Desktop anytime to edit portrait/landscape scenes on the thumbnail filmstrip, check buttons with F1 Help & Inspector Mode, and render 1080p60 videos."
-!define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Launch Recap Studio v2.8.1 GUI (auto-runs setup if needed)"
-!define MUI_FINISHPAGE_RUN_FUNCTION "LaunchAfterInstall"
-
+!define MUI_WELCOMEPAGE_TITLE "Recap Studio 3"
+!define MUI_WELCOMEPAGE_TEXT "Node.js, 한글 글꼴, FFmpeg와 영상 엔진을 함께 설치합니다.$\r$\n$\r$\nWindows 11 x64 · 여유 공간 4GB 이상 권장$\r$\n$\r$\n기존 프로젝트는 그대로 유지됩니다. 설치 후 AI 설정에서 이전 작업을 가져올 수 있습니다. AI 도구 설치에는 인터넷 연결이 필요합니다.$\r$\n$\r$\n업데이트 전 실행 중인 스튜디오를 닫으세요."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\bin\recap-studio.exe"
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_COMPONENTS
-!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
-
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-
-!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Korean"
-
-Function LaunchAfterInstall
+Section
   SetOutPath "$INSTDIR"
-  IfFileExists "$INSTDIR\video-engine\node_modules\remotion\package.json" LaunchGuiDirectly RunSetupThenGui
-  LaunchGuiDirectly:
-    Exec '"$INSTDIR\bin\recap-studio.exe"'
-    Goto DoneLaunch
-  RunSetupThenGui:
-    ExecShell "open" "powershell.exe" `-ExecutionPolicy Bypass -NoExit -Command "Set-Location '$INSTDIR'; try { .\scripts\setup_windows.ps1 } catch { Write-Host ('[WARN] Setup error: ' + $$_.Exception.Message) -ForegroundColor Red }; if (Test-Path '.\video-engine\node_modules\remotion\package.json') { Start-Process '.\bin\recap-studio.exe' }"`
-  DoneLaunch:
-FunctionEnd
-
-Section "Recap Studio v2.8.1 (GUI Launcher + Rust Engine + Remotion + Skills)" SecCore
-  SectionIn RO
-  SetOverwrite on
-  SetOutPath "$INSTDIR"
-  ; 업데이트 중에는 현재 프로젝트의 길이 설정과 편집 결과를 유지한다.
-  File /r /x brief.md /x timeline.json /x registry.generated.ts "..\work\stage-win64\*"
-  SetOutPath "$INSTDIR\.claude"
-  File /r "..\work\stage-win64\.claude\*"
-  SetOutPath "$INSTDIR\.agents"
-  File /r "..\work\stage-win64\.agents\*"
-  SetOutPath "$INSTDIR\input"
-  SetOverwrite off
-  File "..\input\brief.md"
-  SetOutPath "$INSTDIR\video-engine\src\data"
-  File "..\video-engine\src\data\timeline.json"
-  SetOutPath "$INSTDIR\video-engine\src\components\custom"
-  File "..\video-engine\src\components\custom\registry.generated.ts"
-  SetOverwrite on
-  SetOutPath "$INSTDIR"
-  CreateDirectory "$INSTDIR\input\media"
-  CreateDirectory "$INSTDIR\input\bgm"
-  CreateDirectory "$INSTDIR\out"
-  CreateDirectory "$INSTDIR\projects"
-  CreateDirectory "$INSTDIR\custom_templates"
-  CreateDirectory "$INSTDIR\video-engine\public\media"
-  CreateDirectory "$INSTDIR\video-engine\public\cutouts"
-  CreateDirectory "$INSTDIR\video-engine\public\bgm"
-  CreateDirectory "$INSTDIR\video-engine\public\custom_assets"
-  CreateDirectory "$INSTDIR\video-engine\public\fonts"
-
-  WriteRegStr HKCU "Software\RecapStudio" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayName" "Recap Studio 2.8.1"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayVersion" "2.8.1"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "Publisher" "Recap Studio"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "DisplayIcon" "$INSTDIR\assets\recap_studio.ico"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio" "NoRepair" 1
+  InitPluginsDir
+  DetailPrint "로컬 영상 엔진과 오프라인 글꼴 설치 중"
+  File /oname=$PLUGINSDIR\studio.zip "..\dist\RecapStudio-${VERSION}-win64-portable.zip"
+  ${DisableX64FSRedirection}
+  ExecWait '"$SYSDIR\tar.exe" -xf "$PLUGINSDIR\studio.zip" -C "$INSTDIR"' $0
+  ${EnableX64FSRedirection}
+  ${If} $0 != 0
+    SetErrorLevel 3
+    Abort "압축 해제 실패. 저장 공간과 Windows tar를 확인하세요."
+  ${EndIf}
+  DetailPrint "설치 파일 무결성과 런타임 확인 중"
+  nsExec::ExecToLog '"$INSTDIR\runtime\node.exe" "$INSTDIR\scripts\payload.cjs" verify'
+  Pop $0
+  ${If} $0 != 0
+    SetErrorLevel 4
+    Abort "설치 파일 검증 실패. 설치 파일을 다시 확인하세요."
+  ${EndIf}
+  FileOpen $1 "$INSTDIR\installed-v3" w
+  FileWrite $1 "${VERSION}"
+  FileClose $1
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfSilent done
+  WriteRegStr HKCU "${REG}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${REG}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${REG}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\assets\recap_studio.ico"
+  CreateDirectory "$SMPROGRAMS\Recap Studio 3"
+  CreateShortcut "$SMPROGRAMS\Recap Studio 3\${APP}.lnk" "$INSTDIR\bin\recap-studio.exe" "" "$INSTDIR\assets\recap_studio.ico"
+  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\bin\recap-studio.exe" "" "$INSTDIR\assets\recap_studio.ico"
+  done:
 SectionEnd
-
-Section "Add recap-core.exe & recap-studio.exe to User PATH" SecPath
-  ReadRegStr $0 HKCU "Environment" "Path"
-  ${If} $0 == ""
-    WriteRegExpandStr HKCU "Environment" "Path" "$INSTDIR\bin"
-  ${Else}
-    ${StrStr} $1 "$0" "$INSTDIR\bin"
-    ${If} $1 == ""
-      WriteRegExpandStr HKCU "Environment" "Path" "$0;$INSTDIR\bin"
-    ${EndIf}
-  ${EndIf}
-  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
-SectionEnd
-
-Section "Desktop & Start Menu Shortcuts" SecShortcuts
-  SetOutPath "$INSTDIR"
-  CreateDirectory "$SMPROGRAMS\Recap Studio"
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Recap Studio.lnk" "$INSTDIR\bin\recap-studio.exe" "" "$INSTDIR\assets\recap_studio.ico" 0
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Recap Studio Shell.lnk" "$INSTDIR\launch_recap_shell.bat" "" "$INSTDIR\assets\recap_studio.ico" 0
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Setup Environment.lnk" "powershell.exe" `-ExecutionPolicy Bypass -NoExit -Command "Set-Location '$INSTDIR'; .\scripts\setup_windows.ps1"` "$INSTDIR\assets\recap_studio.ico" 0
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Open Input Folder.lnk" "$INSTDIR\input"
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Open Output Folder.lnk" "$INSTDIR\out"
-  CreateShortCut "$SMPROGRAMS\Recap Studio\Uninstall Recap Studio.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\assets\recap_studio.ico" 0
-  CreateShortCut "$DESKTOP\Recap Studio.lnk" "$INSTDIR\bin\recap-studio.exe" "" "$INSTDIR\assets\recap_studio.ico" 0
-SectionEnd
-
-Section "Install /recap-maker Skill Globally (Claude & Antigravity)" SecGlobalSkills
-  ReadEnvStr $0 "USERPROFILE"
-  ${If} $0 != ""
-    CreateDirectory "$0\.claude\skills\recap-maker"
-    CopyFiles /SILENT "$INSTDIR\.claude\skills\recap-maker\SKILL.md" "$0\.claude\skills\recap-maker\SKILL.md"
-    CreateDirectory "$0\.agents\skills\recap-maker"
-    CopyFiles /SILENT "$INSTDIR\.agents\skills\recap-maker\SKILL.md" "$0\.agents\skills\recap-maker\SKILL.md"
-  ${EndIf}
-SectionEnd
-
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "Desktop GUI launcher (recap-studio.exe), Rust recap-core.exe, Remotion 4 engine, Nano Banana 3 assets, and skills."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "Allows running 'recap-studio' and 'recap-core' directly from any PowerShell or terminal."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecShortcuts} "Adds branded Recap Studio GUI shortcuts with custom icon to Desktop and Start Menu."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecGlobalSkills} "Copies the /recap-maker skill to your user profile for Claude Code and Antigravity."
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
-
 Section "Uninstall"
-  Delete "$DESKTOP\Recap Studio.lnk"
-  RMDir /r "$SMPROGRAMS\Recap Studio"
-  RMDir /r "$INSTDIR"
-  DeleteRegKey HKCU "Software\RecapStudio"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio"
+  SetOutPath "$TEMP"
+  nsExec::ExecToLog '"$INSTDIR\runtime\node.exe" "$INSTDIR\scripts\payload.cjs" remove'
+  Pop $0
+  ${If} $0 != 0
+    SetErrorLevel 5
+    Abort "설치 파일 목록을 확인할 수 없어 제거를 중단했습니다."
+  ${EndIf}
+  Delete "$INSTDIR\runtime\node.exe"
+  Delete "$INSTDIR\payload-v3.json"
+  Delete "$INSTDIR\installed-v3"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR\runtime"
+  RMDir "$INSTDIR"
+  ReadRegStr $1 HKCU "${REG}" "InstallLocation"
+  StrCmp $1 "$INSTDIR" 0 leave
+  Delete "$DESKTOP\${APP}.lnk"
+  Delete "$SMPROGRAMS\Recap Studio 3\${APP}.lnk"
+  RMDir "$SMPROGRAMS\Recap Studio 3"
+  DeleteRegKey HKCU "${REG}"
+  leave:
 SectionEnd

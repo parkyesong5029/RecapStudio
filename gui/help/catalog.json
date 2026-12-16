@@ -1381,5 +1381,105 @@
     "how": ["오류 배너의 **[해결 방법]** 버튼을 누르세요."],
     "shortcut": "",
     "guide": "12-trouble#validation-error"
+  },
+  "studio.studioplan": {
+    "name": "고품질 제작",
+    "area": "상단 바",
+    "what": "장면의 연출을 설정해요.",
+    "how": [
+      "**[고품질 제작]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "08-scene-edit#direction"
+  },
+  "studio.vscan": {
+    "name": "로컬 소재 분석",
+    "area": "장면 편집",
+    "what": "내 컴퓨터에서 사진과 소리를 분석해요.",
+    "how": [
+      "**[로컬 소재 분석]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "08-scene-edit#direction"
+  },
+  "studio.vsample": {
+    "name": "12초 비교",
+    "area": "장면 편집",
+    "what": "같은 구간의 두 연출을 비교해요.",
+    "how": [
+      "**[12초 비교]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "08-scene-edit#direction"
+  },
+  "studio.vaccept": {
+    "name": "연출 저장",
+    "area": "장면 편집",
+    "what": "장면 연출을 저장해요.",
+    "how": [
+      "**[연출 저장]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "08-scene-edit#direction"
+  },
+  "studio.vlock": {
+    "name": "잠금",
+    "area": "장면 편집",
+    "what": "장면을 자동 연출 대상에서 제외해요.",
+    "how": [
+      "**[잠금]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "08-scene-edit#history"
+  },
+  "studio.vhistory": {
+    "name": "복원",
+    "area": "장면 편집",
+    "what": "이전 저장본을 보여 줘요.",
+    "how": [
+      "**[복원]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "08-scene-edit#history"
+  },
+  "studio.vrestore": {
+    "name": "불러오기",
+    "area": "장면 편집",
+    "what": "이전 저장본을 편집 화면에 표시해요.",
+    "how": [
+      "**[불러오기]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "08-scene-edit#history"
+  },
+  "studio.studiosettings": {
+    "name": "AI 설정",
+    "area": "상단 바",
+    "what": "도구의 설치 상태를 확인해요.",
+    "how": [
+      "**[AI 설정]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "11-agents#setup"
+  },
+  "studio.vinstall": {
+    "name": "선택한 도구 설치",
+    "area": "에이전트",
+    "what": "고른 도구를 설치해요.",
+    "how": [
+      "**[선택한 도구 설치]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "11-agents#setup"
+  },
+  "studio.vrefresh": {
+    "name": "다시 감지",
+    "area": "에이전트",
+    "what": "설치 상태를 다시 확인해요.",
+    "how": [
+      "**[다시 감지]** 버튼을 누르세요."
+    ],
+    "shortcut": "",
+    "guide": "11-agents#setup"
   }
 }

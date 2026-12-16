@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v2.8.1 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v3.0.0-rc.1 — 감성 회고영상 제작 스튜디오</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Gaegu:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Song+Myung&display=swap" />
+  <link rel="stylesheet" href="/studio-public/type/local.css" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/studio.css" />
 </head>
 <body>
   <!-- 단일 Lucide SVG 아이콘 스프라이트 (오프라인 내장) -->
@@ -86,6 +87,8 @@
 
       <!-- 오른쪽 핵심 동작 + 더보기 메뉴 -->
       <div class="topbar-actions">
+        <button class="btn btn-secondary btn-sm" id="studioPlan" data-help-id="studio.studioplan">고품질 제작</button>
+        <button class="btn btn-ghost btn-sm" id="studioSettings" data-help-id="studio.studiosettings">AI 설정</button>
         <button class="btn btn-secondary btn-sm" id="btnAnalyzeAll" title="사진·영상과 음악을 정리해요" data-help-id="topbar.analyze-all" aria-label="소재 정리">소재 정리</button>
         <button class="btn btn-secondary btn-sm" id="btnRenderDraft" title="720p 빠른 미리보기 (Ctrl+P)" data-help-id="topbar.render-draft" aria-label="미리보기 (Ctrl+P)">미리보기</button>
         <button class="btn btn-primary btn-sm" id="btnRenderFinal" title="1080p 고화질 저장 (Ctrl+E)" data-help-id="topbar.render-final" aria-label="내보내기 (Ctrl+E)">내보내기</button>
@@ -565,6 +568,15 @@
                   <button type="button" class="canvas-tool-btn active" id="btnToolMove" title="이동 도구 (V)" data-help-id="sb.tool-move" aria-label="이동 (V)"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-mouse-pointer-2"></use></svg><span class="btn-label">이동</span></button>
                   <button type="button" class="canvas-tool-btn" id="btnToolAiBbox" title="화면 위 영역을 드래그해 이미지를 생성해요" data-help-id="sb.tool-bbox" aria-label="영역 생성"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-sparkles"></use></svg><span class="btn-label">영역 생성</span></button>
                 </div>
+                <div class="studio-tools">
+                <button class="btn btn-xs btn-ghost" id="vUndo" title="실행 취소">취소</button>
+                <button class="btn btn-xs btn-ghost" id="vRedo">다시</button>
+                <button class="btn btn-xs btn-secondary" id="vLock" data-help-id="studio.vlock">잠금</button>
+                <button class="btn btn-xs btn-secondary" id="vHistory" data-help-id="studio.vhistory">복원</button>
+                <button class="btn btn-xs btn-secondary" id="vCompare">비교</button>
+                <input type="range" id="vSeek" min="0" max="1" value="0" aria-label="장면 프레임" />
+                <span id="vTime"></span>
+                </div>
                 <div class="canvas-view-meta">
                   <span class="canvas-aspect-badge" id="canvasAspectBadge" hidden>16:9 가로</span>
                   <button type="button" class="btn btn-ghost btn-xs" id="btnToggleStageZoom" title="세로 화면을 크게 펼쳐서 편집해요" hidden data-help-id="sb.toggle-zoom" aria-label="크게 보기"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-maximize-2"></use></svg><span class="btn-label">크게 보기</span></button>
@@ -574,6 +586,7 @@
               <div class="scene-canvas-box" id="sceneCanvasBox">
                 <div class="scene-canvas-viewport" id="sceneCanvasViewport">
                   <div class="scene-frame-holder" id="sceneFrameHolder">
+                    <div id="vPlayer"></div>
                     <div class="scene-stage-1080" id="sceneStage1080">
                       <!-- Populated live at timeline dimensions scale by renderSceneCanvas() -->
                     </div>
@@ -905,7 +918,7 @@
         <span class="statusbar-sep" aria-hidden="true">·</span>
         <span class="wb-agent-active statusbar-item" id="wbAgentSummary">에이전트 확인 중</span>
         <span class="statusbar-sep" aria-hidden="true">·</span>
-        <span class="statusbar-ver">v2.8.1</span>
+        <span class="statusbar-ver">v3.0.0-rc.1</span>
       </div>
     </footer>
   </div>
@@ -1089,6 +1102,8 @@
 
   <div class="toast-container" id="toastContainer"></div>
 
+  <script src="/monitor.js"></script>
+  <script src="/studio.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

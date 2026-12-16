@@ -116,9 +116,9 @@ try{
   await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');await step('02-first-video#template');
   await screen('guide');const img=page.locator('#helpDrawerBody img');
   const size=async()=>img.evaluate(i=>({width:i.clientWidth,height:i.clientHeight,cssSource:i.naturalWidth/2,letter:12*Math.min(i.clientWidth/i.naturalWidth,i.clientHeight/i.naturalHeight)*2}));
-  const big=await size();console.log('1440',big);assert(big.width>=1100 && big.letter>=14);
+  const big=await size();console.log('1440',big);assert(Math.min(big.width,big.height*1.6)>=1100 && big.letter>=14);
   await click('#guideMenu');await screen('contents');assert.deepEqual(await size(),big);await click('#guideMenu');
-  await page.setViewportSize({width:1280,height:800});console.log('1280',await size());assert((await size()).width>=1000 && (await size()).letter>=14);
+  await page.setViewportSize({width:1280,height:800});console.log('1280',await size());assert(Math.min((await size()).width,(await size()).height*1.6)>=1000 && (await size()).letter>=14);
   await page.setViewportSize({width:1440,height:900});await img.click();await page.waitForSelector('#guideZoom:not([hidden])');await screen('lightbox');
   await page.mouse.wheel(0,-320);await page.mouse.move(600,430);await page.mouse.down();await page.mouse.move(690,500);await page.mouse.up();
   await click('#guideFull');assert((await page.getAttribute('#guideOriginal','src')).endsWith('-full.webp'));await page.keyboard.press('Escape');assert(await vis('#helpGuideDrawer'));
