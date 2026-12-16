@@ -1,3 +1,4 @@
+import {DirectionLayer} from './components/DirectionLayer';
 import React from 'react';
 import {
   AbsoluteFill,
@@ -219,6 +220,8 @@ const SceneContent: React.FC<{
       >
         <SceneFadeWrapper enabled={scene.transitionIn === 'fade'} fadeFrames={fadeFrames}>
           {renderBody()}
+          {scene.direction && scene.titleOverlay && <AbsoluteFill style={{zIndex:24,background:'linear-gradient(120deg,rgba(9,17,25,.6),rgba(14,17,20,.34))',opacity:scene.direction.amount}}/>}
+          {scene.direction && <DirectionLayer plan={scene.direction} frames={durationFrames} start={startSec} beats={beatTimesSec} identity={scene.id}/>}
           <OverlayLayer
             overlays={scene.overlays}
             sceneId={scene.id}
@@ -230,6 +233,7 @@ const SceneContent: React.FC<{
           <SceneImageOverlays overlays={scene.imageOverlays} />
           {scene.titleOverlay && (
             <TitleCardOverlay
+              direction={scene.direction}
               config={scene.titleOverlay}
               palette={palette}
               sceneDurationFrames={durationFrames}
@@ -427,6 +431,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
   const duckRamp = Math.max(4, Math.round(0.35 * fps));
 
   const bgmMultiplierAtGlobalFrame = (f: number) => {
+    if(props.audition==='live')return 0;
     let mult = 1;
     if (fadeInFrames > 0 && f < fadeInFrames) {
       mult *= interpolate(f, [0, fadeInFrames], [0, 1], { extrapolateRight: 'clamp' });
@@ -439,6 +444,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
         { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
       );
     }
+    let reduction=1;
     for (const s of scheduled) {
       if (s.duckTarget >= 0.999) continue;
       const end = s.startFrame + s.durationFrames;
@@ -449,10 +455,10 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
           [1, s.duckTarget, s.duckTarget, 1],
           { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
         );
-        mult *= duckFactor;
+        reduction = Math.min(reduction,duckFactor);
       }
     }
-    return mult;
+    return mult*reduction;
   };
 
   const bgmVolume = (f: number) => (props.bgm.volume ?? 0.85) * bgmMultiplierAtGlobalFrame(f);

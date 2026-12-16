@@ -79,7 +79,8 @@ export const MediaView: React.FC<MediaViewProps> = ({
       height: '100%',
       objectFit: fit,
       objectPosition: `${focusX * 100}% ${focusY * 100}%`,
-      transform: transformCss,
+      transform: item.preserveFrame ? 'none' : transformCss,
+      filter: item.lightGain ? 'brightness('+item.lightGain+')' : undefined,
       ...extraStyle,
     };
 
@@ -96,6 +97,10 @@ export const MediaView: React.FC<MediaViewProps> = ({
     return <Img src={mediaSrc} style={commonStyle} />;
   };
 
+  if(item.preserveFrame) return <div style={{position:'relative',width:'100%',height:'100%',overflow:'hidden',...style}}>
+    <div style={{position:'absolute',inset:-32,filter:'blur(28px) brightness(.48)'}}>{renderRawElement('cover',{},true)}</div>
+    <div style={{position:'absolute',inset:0}}>{renderRawElement('contain')}</div>
+  </div>;
   if (item.portraitMode === 'blur-fill') {
     return (
       <div

@@ -114,10 +114,11 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
 
   if (caption.style === 'note-tag') {
     return (
-      <div
+      <div data-recap-anchor="caption"
         style={{
           position: 'absolute',
           ...positionStyle,
+          width:'max-content', boxSizing:'border-box',
           opacity: combinedOpacity,
           zIndex: 55,
           maxWidth: maxWidthVal,
@@ -162,10 +163,11 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
           pointerEvents: 'none',
         }}
       />
-      <div
+      <div data-recap-anchor="caption"
         style={{
           position: 'absolute',
           ...positionStyle,
+          width:'max-content', boxSizing:'border-box',
           opacity: combinedOpacity,
           zIndex: 55,
           maxWidth: maxWidthVal,
@@ -178,6 +180,8 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
             fontSize: isClean ? SIZE.clean : SIZE.script,
             fontWeight: isClean ? 700 : 600,
             lineHeight: 1.38,
+            textWrap:'balance',wordBreak:'keep-all',overflowWrap:'anywhere',
+            padding:'6px 18px', borderRadius:10, background:'rgba(11,17,25,.54)',
             color: '#FFFFFF',
             letterSpacing: isClean ? 0 : 0.5,
             WebkitTextStroke: '1px rgba(0,0,0,0.35)',

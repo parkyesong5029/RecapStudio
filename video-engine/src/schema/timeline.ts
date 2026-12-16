@@ -89,6 +89,8 @@ export const PortraitModeSchema = z.enum([
 ]);
 
 export const MediaItemSchema = z.object({
+  preserveFrame:z.boolean().optional(),
+  lightGain:z.number().min(.9).max(1.1).optional(),
   src: z.string().min(1),
   kind: z.enum(['image', 'video']),
   startFromSec: z.number().min(0).optional(),
@@ -186,7 +188,16 @@ export const OverlaySchema = z.discriminatedUnion('type', [
 
 export type OverlayConfig = z.infer<typeof OverlaySchema>;
 
+export const DirectionSchema=z.object({
+  theme:z.enum(['wedding','travel','community']),
+  amount:z.number().min(0).max(1).default(.65),
+  chapter:z.string().max(100).optional(),
+  route:z.array(z.tuple([z.number().min(0).max(1),z.number().min(0).max(1)])).max(100).optional(),
+});
+export type Direction=z.infer<typeof DirectionSchema>;
 export const SceneSchema = z.object({
+  locked:z.boolean().optional(),
+  direction:DirectionSchema.optional(),
   id: z.string().min(1),
   durationSec: z.number().positive(),
   type: z.enum([
@@ -306,6 +317,7 @@ export const TimelineSchema = z.object({
   fps: z.number().int().min(15).max(120).default(30),
   width: z.number().int().min(640).max(3840).default(1920),
   height: z.number().int().min(360).max(2160).default(1080),
+  audition:z.enum(['mix','music','live']).optional(),
   showProgressBar: z.boolean().default(true),
   bgm: BgmConfigSchema,
   alignBgmTracks: z.boolean().optional(),

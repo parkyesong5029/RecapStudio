@@ -175,8 +175,7 @@ export function ensureFontsLoaded(customFontIds: string[] = []): void {
       try {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href =
-          'https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Gaegu:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;700;900&family=Song+Myung&display=swap';
+        link.href = staticFile('type/local.css');
         link.onload = () => resolve();
         link.onerror = () => resolve();
         document.head.appendChild(link);
