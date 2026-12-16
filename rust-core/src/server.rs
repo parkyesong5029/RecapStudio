@@ -5137,7 +5137,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
        let _=req.respond(err_resp(404,"소재를 찾을 수 없습니다"));return;
     }
     static WRITER: Mutex<()> = Mutex::new(());
-    let _write=if !matches!(req.method(),Method::Get|Method::Head)||path=="/api/timeline"{Some(WRITER.lock().unwrap_or_else(|e|e.into_inner()))}else{None};
+    let _write=if (!matches!(req.method(),Method::Get|Method::Head)&&path!="/api/studio")||matches!(path.as_str(),"/api/timeline"|"/api/projects"){Some(WRITER.lock().unwrap_or_else(|e|e.into_inner()))}else{None};
     if req.method()==&Method::Post && matches!(path.as_str(),"/api/jobs/run"|"/api/templates/apply"|"/api/custom-templates/apply"){
        if let Err(e)=crate::safe::snapshot(&ctx.root,&load_settings(&ctx.root).active_project_id){let _=req.respond(err_resp(409,&e.to_string()));return;}
     }
@@ -5801,7 +5801,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
 
                 let md = serialize_brief(&cur);
                 let _ = fs::create_dir_all(ctx.root.join("input"));
-                match fs::write(ctx.root.join("input/brief.md"), md) {
+                match crate::safe::atomic(&ctx.root.join("input/brief.md"), md) {
                     Ok(_) => {
                         let settings = load_settings(&ctx.root);
                         if previous != (cur.target_duration_sec, cur.bgm_start_sec) {
@@ -6190,6 +6190,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                 json!({
                                     "exists": true,
                                     "revision":crate::safe::revision(raw.as_bytes()),
+                                    "modifiedMs":fs::metadata(&tl_path).and_then(|m|m.modified()).ok().and_then(|t|t.duration_since(UNIX_EPOCH).ok()).map(|t|t.as_millis() as u64),
                                     "project":load_settings(&ctx.root).active_project_id,
                                     "timeline": tl,
                                     "valid": valid,
@@ -6322,7 +6323,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         "audio" => "배경음악 박자 분석".to_string(),
                         "validate" => "영상 구성 검증".to_string(),
                         "render-draft" => "빠른 미리보기 (720p)".to_string(),
-                        "render-final" => "고화질 저장 (1080p60)".to_string(),
+                        "render-final" => "고화질 저장 (1080p)".to_string(),
                         "render-still" => "현재 화면 사진 저장".to_string(),
                         "studio" => "고급 타임라인 편집기".to_string(),
                         "cutout" => format!("배경 제거 ({})", job_req.file.as_deref().unwrap_or("")),

@@ -753,7 +753,7 @@ pub fn run_render(
         let draft_w = ((tl_w as f64) * 2.0 / 3.0).round() as u32;
         let draft_h = ((tl_h as f64) * 2.0 / 3.0).round() as u32;
         if let Some(obj) = raw_val.as_object_mut() {
-            obj.insert("fps".into(), serde_json::json!(30));
+            obj.entry("fps").or_insert(serde_json::json!(30));
             obj.insert("width".into(), serde_json::json!(tl_w));
             obj.insert("height".into(), serde_json::json!(tl_h));
         }
@@ -845,7 +845,7 @@ pub fn run_render(
         return Ok(());
     }
 
-    // Final mode: full resolution @ 60fps
+    // 최종 파일에도 프로젝트에서 선택한 프레임 속도를 유지한다.
     let out_path = out_arg.unwrap_or_else(|| root.join("out/final_recap.mp4"));
     let out_abs = if out_path.is_absolute() {
         out_path
@@ -860,7 +860,7 @@ pub fn run_render(
     if use_brief { crate::duration::apply_brief(root, &mut raw_val); }
     let (final_w, final_h) = resolve_timeline_dims(&raw_val);
     if let Some(obj) = raw_val.as_object_mut() {
-        obj.insert("fps".into(), serde_json::json!(60));
+        obj.entry("fps").or_insert(serde_json::json!(30));
         obj.insert("width".into(), serde_json::json!(final_w));
         obj.insert("height".into(), serde_json::json!(final_h));
     }
@@ -969,9 +969,10 @@ pub fn run_render(
     }
 
     println!(
-        "[OK] Rendered {}x{}@60fps final in {:.2}s (concurrency={}) -> {}",
+        "[OK] Rendered {}x{}@{}fps final in {:.2}s (concurrency={}) -> {}",
         final_w,
         final_h,
+        raw_val["fps"],
         t0.elapsed().as_secs_f64(),
         conc,
         out_abs.display()

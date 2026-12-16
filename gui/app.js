@@ -753,7 +753,7 @@
         });
         if (target === 'storyboard') {
           Promise.all([loadPublicMedia(), loadCustomFonts()]).then(() => {
-            loadTimeline();
+            if(!state.timeline)loadTimeline();else window.studioV3?.draw();
             loadSheets();
             requestAnimationFrame(updateCanvasScale);
           });
@@ -1951,6 +1951,9 @@
 
   function displayOutput(fileObj, forceReload = false) {
     if (!fileObj) return;
+    $('vJump').hidden = fileObj.kind !== 'video';
+    $('vStale').dataset.modified=String(fileObj.modifiedMs||0);
+    window.studioV3?.stale();
     $('outputInfo').textContent = `${formatBytes(fileObj.sizeBytes)}`;
     const videoEl = $('mainVideoPlayer');
     const imgEl = $('mainStillViewer');
@@ -4355,6 +4358,7 @@
   async function loadTimeline() {
     try {
       const res = await apiJson('/api/timeline');
+      if (window.studioV3?.hasEdits() && res.project && state.activeProjectId===res.project) return;
       const banner = $('validationBanner');
       if (!res.exists || !res.timeline) {
         state.timeline = null;

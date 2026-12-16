@@ -94,6 +94,7 @@ pub(super) fn rpc(req: &mut Request, root: &Path) -> Result<Value> {
     ) {
         bail!("요청을 확인하세요")
     }
+    if matches!(method,"import"|"prepare"|"scan") && load_settings(root).active_project_id!=body["project"].as_str().unwrap_or(""){bail!("프로젝트를 다시 확인해 주세요")}
     if method == "import" || method == "prepare" {
         crate::safe::snapshot(root, &load_settings(root).active_project_id)?;
     }

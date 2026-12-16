@@ -2,7 +2,7 @@
 window.createRecapStudio=({state,apiJson,toast,goToScene,loadAgents,loadTimeline,startJob,renderAgents,escapeHtml:esc})=>{
  const $=id=>document.getElementById(id),clone=structuredClone,tl=()=>state.timeline,idx=()=>state.selectedSceneIdx||0;
  const current=()=>tl()?.scenes?.[idx()],serialized=()=>JSON.stringify(tl());
- const send=(method,extra={})=>apiJson('/api/studio',{method:'POST',headers:{'Content-Type':'application/json','X-Recap-Studio':'3'},body:JSON.stringify({method,...extra})});
+ const send=(method,extra={})=>apiJson('/api/studio',{method:'POST',headers:{'Content-Type':'application/json','X-Recap-Studio':'3'},body:JSON.stringify({method,project:project||state.activeProjectId,...extra})});
  const btn=(id,label,primary=false)=>'<button type="button" '+(['vScan','vSample','vAccept','vInstall','vRefresh'].includes(id)?'data-help-id="studio.'+id.toLowerCase()+'" ':'')+'class="btn btn-sm '+(primary?'btn-primary':'btn-secondary')+'" id="'+id+'">'+label+'</button>';
  const dlg=document.createElement('dialog');dlg.className='v-modal';dlg.id='studioDialog';document.body.append(dlg);
  const report=e=>{if(dlg.open&&$('vStatus'))$('vStatus').textContent=e.message||String(e);else toast(e.message||String(e),'err')};
@@ -51,7 +51,23 @@ window.createRecapStudio=({state,apiJson,toast,goToScene,loadAgents,loadTimeline
  new MutationObserver(()=>requestAnimationFrame(align)).observe(monitor,{childList:true,subtree:true});
  document.fonts.addEventListener('loadingdone',align);
  $('vSeek').oninput=()=>{position=Number($('vSeek').value);draw()};
+ let modified=0;
+ function stale(){
+   const time=Number($('vStale').dataset.modified);
+   $('vStale').hidden=!tl()||!time||time>=modified;
+ }
+ act('vStale',()=>startJob({action:'render-draft'}));
+ act('vJump',()=>{
+   if(!tl())return;
+   const video=$('mainVideoPlayer');video.pause();
+   let frame=Math.round((video.currentTime||0)*tl().fps);
+   const index=tl().scenes.findIndex((s,i)=>{const info=frameInfo(tl(),i);return frame<info.start+info.n});
+   document.querySelector('[data-center-tab="storyboard"]').click();
+   goToScene(index<0?tl().scenes.length-1:index);
+   position=Math.max(0,frame-frameInfo(tl(),idx()).start);draw();
+ });
  function reset(res){
+   modified=res.modifiedMs||0;stale();
    project=res.project;rev=res.revision;undo=[];redo=[];previous=null;scan=null;last=saved=serialized();paused=false;sequence++;sceneKey='';
    if(!tl()){window.recapMonitor?.close(monitor);stage.classList.remove('v-live')}
  }
@@ -73,7 +89,7 @@ window.createRecapStudio=({state,apiJson,toast,goToScene,loadAgents,loadTimeline
    const headers={'Content-Type':'application/json'};
    if(project)headers['X-Recap-Project']=project;if(rev)headers['X-Recap-Revision']=rev;
    pending=apiJson('/api/timeline',{method:'POST',headers,body:raw}).then(res=>{
-    if(res.valid&&turn===sequence){saved=raw;rev=res.revision;paused=false;$('btnSaveTimeline').title='저장 완료 '+new Date().toLocaleTimeString()}
+    if(res.valid&&turn===sequence){saved=raw;rev=res.revision;modified=Date.now();stale();paused=false;$('btnSaveTimeline').title='저장 완료 '+new Date().toLocaleTimeString()}
     if(!res.valid)paused=true;
     return res;
    }).catch(e=>{paused=true;throw e}).finally(()=>{pending=null});
@@ -199,6 +215,7 @@ window.createRecapStudio=({state,apiJson,toast,goToScene,loadAgents,loadTimeline
       }
       if($('vSound').checked&&m.kind==='video'&&f.sound.some(([x,y])=>x<(m.startFromSec||0)+s.durationSec&&y>(m.startFromSec||0))){
        m.duckBgm=true;m.volume=m.volume??.75;m.bgmDuckLevel=m.bgmDuckLevel??.24;
+       m.soundWindows=f.sound.map(([a,b])=>[Math.max(0,a-(m.startFromSec||0)),Math.min(s.durationSec,b-(m.startFromSec||0))]).filter(([a,b])=>b>a);
       }
      }
     });return t;
@@ -266,5 +283,5 @@ window.createRecapStudio=({state,apiJson,toast,goToScene,loadAgents,loadTimeline
      rev=result.revision;state.timeline=result.timeline;last=saved=serialized();draw();
    }
  }
- return {draw,reset,save,flush,refreshSaved,beforeJob,onboard:async()=>{try{await settings(true)}catch(e){console.warn(e.message)}}};
+ return {draw,reset,save,stale,hasEdits:dirty,flush,refreshSaved,beforeJob,onboard:async()=>{try{await settings(true)}catch(e){console.warn(e.message)}}};
 };

@@ -89,6 +89,7 @@ export const PortraitModeSchema = z.enum([
 ]);
 
 export const MediaItemSchema = z.object({
+  soundWindows:z.array(z.tuple([z.number().nonnegative(),z.number().nonnegative()])).optional(),
   preserveFrame:z.boolean().optional(),
   lightGain:z.number().min(.9).max(1.1).optional(),
   src: z.string().min(1),

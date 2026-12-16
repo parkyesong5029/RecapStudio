@@ -394,6 +394,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
   const palette = resolvePalette(props.theme, props.customPalette);
 
   const scheduled: ScheduledScene[] = [];
+  const duckWindows:Array<[number,number,number]>=[];
   let cursor = 0;
   let secCursor = 0;
 
@@ -412,7 +413,12 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
       if (!m) continue;
       if (m.duckBgm || (typeof m.bgmDuckLevel === 'number' && m.bgmDuckLevel < 1)) {
         const level = Math.min(1, Math.max(0, m.bgmDuckLevel ?? 0.22));
-        duckTarget = Math.min(duckTarget, level);
+        if(m.soundWindows?.length){
+          for(const [a,b] of m.soundWindows){
+            const start=Math.round(a*fps),end=Math.min(durFrames,Math.round(b*fps));
+            if(end>start)duckWindows.push([cursor+start,cursor+end,level]);
+          }
+        }else duckTarget = Math.min(duckTarget, level);
       }
     }
     scheduled.push({
@@ -422,6 +428,7 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
       startSec: secCursor,
       duckTarget,
     });
+    if(duckTarget<.999)duckWindows.push([cursor,cursor+durFrames,duckTarget]);
     cursor += durFrames;
     secCursor += scene.durationSec;
   }
@@ -445,17 +452,10 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
       );
     }
     let reduction=1;
-    for (const s of scheduled) {
-      if (s.duckTarget >= 0.999) continue;
-      const end = s.startFrame + s.durationFrames;
-      if (f >= s.startFrame - duckRamp && f <= end + duckRamp) {
-        const duckFactor = interpolate(
-          f,
-          [s.startFrame - duckRamp, s.startFrame, end, end + duckRamp],
-          [1, s.duckTarget, s.duckTarget, 1],
-          { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
-        );
-        reduction = Math.min(reduction,duckFactor);
+    for(const [start,end,target] of duckWindows){
+      if(f>=start-duckRamp&&f<=end+duckRamp){
+        const v=interpolate(f,[start-duckRamp,start,end,end+duckRamp],[1,target,target,1]);
+        reduction=Math.min(reduction,v);
       }
     }
     return mult*reduction;
