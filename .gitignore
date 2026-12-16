@@ -1,3 +1,5 @@
+gui/monitor.js
+video-engine/public/type/
 # Dependencies & environments
 node_modules/
 video-engine/node_modules/

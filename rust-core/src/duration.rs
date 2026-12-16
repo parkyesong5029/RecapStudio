@@ -163,7 +163,7 @@ pub fn sync_saved(root: &Path) {
     }
     apply_brief(root, &mut tl);
     if let Ok(bytes) = serde_json::to_vec_pretty(&tl) {
-        if let Err(err) = fs::write(&file, bytes) {
+        if let Err(err) = crate::safe::atomic(&file, bytes) {
             eprintln!("영상 길이 동기화 오류: {err}");
         }
     }

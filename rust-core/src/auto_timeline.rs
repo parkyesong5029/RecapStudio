@@ -973,37 +973,10 @@ pub fn run_auto_timeline(
         }
     }
 
-    let mid_captions = [
-        "함께 걸었던 걸음 하나하나",
-        "웃음소리가 가득했던 오후",
-        "햇살보다 따뜻했던 우리의 순간",
-        "오래도록 간직하고 싶은 장면",
-        "같은 마음으로 바라본 풍경",
-        "잠시 멈춰 담아둔 계절의 빛",
-        "발걸음마다 쌓이던 반가운 대화",
-        "서로의 온기가 전해지던 시간",
-        "눈부셨던 그날의 공기 그대로",
-        "마음속에 천천히 새겨진 하루",
-        "나란히 서서 웃던 따뜻한 기억",
-        "다시 꺼내 봐도 설레는 한 컷",
-        "골목 끝에서 마주친 작은 설렘",
-        "함께여서 가벼웠던 긴 여정",
-        "잊고 싶지 않은 반짝이던 순간들",
-        "조용한 쉼표가 되어준 풍경",
-    ];
-    let mut cap_cursor = 0usize;
     let mut take_unique_text = |preferred: Option<&str>| -> Option<String> {
         if let Some(cand) = preferred {
             let norm = cand.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
             if norm.chars().count() < 4 || used_texts.insert(norm) {
-                return Some(cand.to_string());
-            }
-        }
-        while cap_cursor < mid_captions.len() {
-            let cand = mid_captions[cap_cursor];
-            cap_cursor += 1;
-            let norm = cand.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
-            if used_texts.insert(norm) {
                 return Some(cand.to_string());
             }
         }
@@ -1470,9 +1443,24 @@ pub fn run_auto_timeline(
     root_obj.insert("musicOffsetSec".into(), json!(bgm_start_sec));
     let mut timeline = Value::Object(root_obj);
     crate::duration::apply(&mut timeline, audio_map.as_ref(), Some(target_total_sec), bgm_start_sec);
-    fs::write(&tl_path, serde_json::to_string_pretty(&timeline)?)?;
-
-    let (_, msg) = validate_report(root, &tl_path)?;
+    if let Ok(raw)=fs::read(&tl_path){
+        if let Ok(prev)=serde_json::from_slice::<Value>(&raw){
+            if let Some(old)=prev["scenes"].as_array(){
+              for (i,sc) in old.iter().enumerate(){
+                if sc["locked"]==true {
+                  if i>=timeline["scenes"].as_array().map_or(0,Vec::len){anyhow::bail!("잠긴 장면을 유지할 수 없어 구성을 보존합니다");}
+                  timeline["scenes"][i]=sc.clone();
+                }else if !sc["direction"].is_null() && timeline["scenes"].get(i).is_some(){
+                  timeline["scenes"][i]["direction"]=sc["direction"].clone();
+                }
+              }
+            }
+        }
+    }
+    let tmp=crate::safe::temp(&tl_path)?;
+    crate::safe::atomic(&tmp,serde_json::to_vec_pretty(&timeline)?)?;
+    let (_,msg)=validate_report(root,&tmp).inspect_err(|_|{let _=fs::remove_file(&tmp);})?;
+    fs::rename(tmp,&tl_path)?;
     Ok(msg)
 }
 

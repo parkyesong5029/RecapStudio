@@ -7,6 +7,7 @@ mod duration;
 mod media;
 mod render;
 mod server;
+mod safe;
 mod templates;
 mod validate;
 mod verify;
@@ -176,6 +177,21 @@ pub fn find_workspace_root() -> Result<PathBuf> {
 }
 
 fn main() -> Result<()> {
+    if let Some(app)=std::env::current_exe()?.parent().and_then(std::path::Path::parent){
+        if app.join("runtime/node.exe").is_file(){
+            let mut paths=vec![app.join("runtime"),app.join("bin")];
+            paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+            std::env::set_var("PATH",std::env::join_paths(paths)?);
+            std::env::set_var("RECAP_APP",app);
+            if app.join("installed-v3").is_file(){
+                let mut launcher=std::process::Command::new(app.join("runtime/node.exe"));
+                #[cfg(windows)] {use std::os::windows::process::CommandExt;launcher.creation_flags(0x08000000);}
+                let bootstrap=launcher.arg(app.join("scripts/bootstrap.cjs")).current_dir(app).output()?;
+                if !bootstrap.status.success(){anyhow::bail!("{}",String::from_utf8_lossy(&bootstrap.stderr))}
+                std::env::set_current_dir(String::from_utf8(bootstrap.stdout)?.trim())?;
+            }
+        }
+    }
     let cli = Cli::parse();
     let root = find_workspace_root()?;
 

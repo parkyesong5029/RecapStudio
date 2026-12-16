@@ -69,7 +69,7 @@ fn http_check_health(port: u16) -> bool {
     }
     let mut buf = String::new();
     let _ = stream.read_to_string(&mut buf);
-    buf.contains("recap-studio")
+    buf.contains("recap-studio") && buf.contains(env!("CARGO_PKG_VERSION"))
 }
 
 fn send_shutdown(port: u16) {
@@ -139,7 +139,7 @@ fn main() {
         } else {
             let p = pick_free_port();
             let child = spawn_backend(&core_bin, &root, p);
-            let deadline = Instant::now() + Duration::from_secs(6);
+            let deadline = Instant::now() + Duration::from_secs(90);
             while Instant::now() < deadline {
                 if http_check_health(p) {
                     break;
@@ -149,6 +149,7 @@ fn main() {
             (p, true, child)
         };
 
+    if !http_check_health(port){return;}
     let url = format!("http://127.0.0.1:{}", port);
 
     if let Some(browser) = find_app_browser() {

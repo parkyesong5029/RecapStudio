@@ -27,6 +27,7 @@ use crate::validate::validate_detailed;
 use crate::win_dialog;
 
 // Embedded Studio GUI assets (compiled directly into binary)
+#[path="studio.rs"] mod studio;
 const INDEX_HTML: &str = include_str!("../../gui/index.html");
 const STYLES_CSS: &str = include_str!("../../gui/styles.css");
 const APP_JS: &str = include_str!("../../gui/app.js");
@@ -301,7 +302,7 @@ pub(crate) struct StudioSettings {
     #[serde(default = "default_nb_auth_mode")]
     nb_auth_mode: String,
     #[serde(default = "default_project_id")]
-    active_project_id: String,
+    pub(crate) active_project_id: String,
     #[serde(default)]
     pub(crate) target_duration_sec: Option<f64>,
     #[serde(default = "default_template_id")]
@@ -664,6 +665,8 @@ fn sanitize_project_id(raw: &str) -> Option<String> {
 }
 
 fn guess_mime(path: &Path) -> &'static str {
+    if path.extension().is_some_and(|e|e=="css"){return "text/css";}
+    if path.extension().is_some_and(|e|e=="woff2"){return "font/woff2";}
     match path
         .extension()
         .and_then(|s| s.to_str())
@@ -1067,64 +1070,25 @@ fn non_empty_env(key: &str) -> bool {
 }
 
 fn detect_agent_auth(id: &str, root: Option<&Path>) -> (&'static str, &'static str) {
-    let homes = find_home_dirs();
-    let settings = root.map(load_settings);
-    match id {
-        "claude" => {
-            if non_empty_env("ANTHROPIC_API_KEY")
-                || homes.iter().any(|h| {
-                    has_nonempty_file(&h.join(".claude/.credentials.json"), 10)
-                        || has_nonempty_file(&h.join(".claude/credentials.json"), 10)
-                        || has_nonempty_file(&h.join(".claude.json"), 20)
-                })
-            {
-                ("ready", "설치됨")
-            } else {
-                ("login_needed", "로그인 필요")
+    let homes=find_home_dirs();
+    let settings=root.map(load_settings);
+    match id{
+        "claude"|"codex"=>{
+          if let Some(loc)=resolve_cli(id){
+            let args=if id=="codex"{vec!["login".into(),"status".into()]}else{vec!["auth".into(),"status".into()]};
+            let mut cmd=build_cli_command(&loc,&args,root.unwrap_or(Path::new(".")));
+            if let Ok(mut child)=cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn(){
+              let start=Instant::now();
+              while start.elapsed()<Duration::from_secs(4){
+               if let Ok(Some(code))=child.try_wait(){return if code.success(){("ready","연동 확인")}else{("login_needed","로그인 필요")}}
+               std::thread::sleep(Duration::from_millis(50));
+              }
+              let _=child.kill();
             }
+          }
+          ("unknown","확인 대기")
         }
-        "agy" => {
-            let has_key = non_empty_env("GEMINI_API_KEY")
-                || settings
-                    .as_ref()
-                    .map(|s| !s.gemini_api_key.trim().is_empty())
-                    .unwrap_or(false);
-            let has_creds = homes.iter().any(|h| {
-                if let Ok(raw) = fs::read_to_string(h.join(".gemini/google_accounts.json")) {
-                    if let Ok(v) = serde_json::from_str::<Value>(&raw) {
-                        if v.get("active")
-                            .and_then(|x| x.as_str())
-                            .map(|s| !s.trim().is_empty())
-                            .unwrap_or(false)
-                        {
-                            return true;
-                        }
-                    }
-                }
-                has_nonempty_file(&h.join(".gemini/oauth_creds.json"), 20)
-                    || has_nonempty_file(&h.join(".gemini/antigravity-cli/oauth_creds.json"), 20)
-            });
-            if has_key || has_creds {
-                ("ready", "설치됨")
-            } else {
-                ("login_needed", "로그인 필요")
-            }
-        }
-        "codex" => {
-            let has_key = non_empty_env("OPENAI_API_KEY")
-                || settings
-                    .as_ref()
-                    .map(|s| !s.openai_api_key.trim().is_empty())
-                    .unwrap_or(false);
-            let has_auth = homes
-                .iter()
-                .any(|h| has_nonempty_file(&h.join(".codex/auth.json"), 10));
-            if has_key || has_auth {
-                ("ready", "설치됨")
-            } else {
-                ("login_needed", "로그인 필요")
-            }
-        }
+        "agy"=>("unknown","공식 앱에서 로그인 확인"),
         "gemini" => {
             // 2026-06-18 이후 개인 Google 계정 대신 GEMINI_API_KEY 사용 권장
             let has_key = non_empty_env("GEMINI_API_KEY")
@@ -1359,7 +1323,7 @@ pub(crate) fn save_settings(root: &Path, settings: &StudioSettings) -> Result<()
     if let Some(p) = path.parent() {
         fs::create_dir_all(p)?;
     }
-    fs::write(&path, serde_json::to_string_pretty(settings)?)?;
+    crate::safe::atomic(&path, serde_json::to_string_pretty(settings)?)?;
     Ok(())
 }
 
@@ -1749,45 +1713,6 @@ fn clear_dir_non_hidden(dir: &Path) {
     }
 }
 
-fn move_dir_contents(src: &Path, dst: &Path) {
-    if !src.is_dir() {
-        return;
-    }
-    let _ = fs::create_dir_all(dst);
-    let Ok(entries) = fs::read_dir(src) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let sp = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name == ".gitkeep" {
-            continue;
-        }
-        let dp = dst.join(&name);
-        if fs::rename(&sp, &dp).is_err() {
-            if sp.is_file() {
-                if fs::copy(&sp, &dp).is_ok() {
-                    let _ = fs::remove_file(&sp);
-                }
-            }
-        }
-    }
-}
-
-fn move_single_file(src: &Path, dst: &Path) {
-    if !src.is_file() {
-        return;
-    }
-    if let Some(p) = dst.parent() {
-        let _ = fs::create_dir_all(p);
-    }
-    if fs::rename(src, dst).is_err() {
-        if fs::copy(src, dst).is_ok() {
-            let _ = fs::remove_file(src);
-        }
-    }
-}
-
 fn collect_active_project_meta(root: &Path, id: &str, name_override: Option<String>) -> ProjectMeta {
     let settings = load_settings(root);
     let brief = parse_brief(root);
@@ -1853,73 +1778,12 @@ fn ensure_default_project(root: &Path) -> StudioSettings {
     settings
 }
 
-fn stash_active_project(root: &Path, id: &str) {
-    let p_dir = root.join("projects").join(id);
-    let _ = fs::create_dir_all(&p_dir);
-    let meta = collect_active_project_meta(root, id, None);
-    if let Ok(txt) = serde_json::to_string_pretty(&meta) {
-        let _ = fs::write(p_dir.join("project.json"), txt);
-    }
-
-    move_dir_contents(&root.join("input/media"), &p_dir.join("media"));
-    move_dir_contents(&root.join("input/bgm"), &p_dir.join("bgm"));
-    move_dir_contents(&root.join("work/sheets"), &p_dir.join("sheets"));
-    move_dir_contents(&root.join("video-engine/public/media"), &p_dir.join("public_media"));
-    move_dir_contents(&root.join("video-engine/public/bgm"), &p_dir.join("public_bgm"));
-    move_dir_contents(&root.join("video-engine/public/cutouts"), &p_dir.join("public_cutouts"));
-
-    move_single_file(&root.join("input/brief.md"), &p_dir.join("brief.md"));
-    move_single_file(&root.join("work/audio_map.json"), &p_dir.join("audio_map.json"));
-    move_single_file(&root.join("work/media_manifest.json"), &p_dir.join("media_manifest.json"));
-    move_single_file(
-        &root.join("video-engine/src/data/timeline.json"),
-        &p_dir.join("timeline.json"),
-    );
-}
-
-fn clear_active_project_workspace(root: &Path) {
-    clear_dir_non_hidden(&root.join("input/media"));
-    clear_dir_non_hidden(&root.join("input/bgm"));
-    clear_dir_non_hidden(&root.join("work/sheets"));
-    clear_dir_non_hidden(&root.join("video-engine/public/media"));
-    clear_dir_non_hidden(&root.join("video-engine/public/bgm"));
-    clear_dir_non_hidden(&root.join("video-engine/public/cutouts"));
-    let _ = fs::remove_file(root.join("input/brief.md"));
-    let _ = fs::remove_file(root.join("work/audio_map.json"));
-    let _ = fs::remove_file(root.join("work/media_manifest.json"));
-    let _ = fs::remove_file(root.join("video-engine/src/data/timeline.json"));
-}
-
-fn restore_project(root: &Path, id: &str) -> Result<ProjectMeta> {
-    let p_dir = root.join("projects").join(id);
-    if !p_dir.is_dir() {
-        bail!("프로젝트 폴더를 찾을 수 없습니다: {}", id);
-    }
-    clear_active_project_workspace(root);
-
-    let _ = fs::create_dir_all(root.join("input/media"));
-    let _ = fs::create_dir_all(root.join("input/bgm"));
-    let _ = fs::create_dir_all(root.join("work/sheets"));
-    let _ = fs::create_dir_all(root.join("video-engine/public/media"));
-    let _ = fs::create_dir_all(root.join("video-engine/public/bgm"));
-    let _ = fs::create_dir_all(root.join("video-engine/public/cutouts"));
-    let _ = fs::create_dir_all(root.join("video-engine/src/data"));
-
-    move_dir_contents(&p_dir.join("media"), &root.join("input/media"));
-    move_dir_contents(&p_dir.join("bgm"), &root.join("input/bgm"));
-    move_dir_contents(&p_dir.join("sheets"), &root.join("work/sheets"));
-    move_dir_contents(&p_dir.join("public_media"), &root.join("video-engine/public/media"));
-    move_dir_contents(&p_dir.join("public_bgm"), &root.join("video-engine/public/bgm"));
-    move_dir_contents(&p_dir.join("public_cutouts"), &root.join("video-engine/public/cutouts"));
-
-    move_single_file(&p_dir.join("brief.md"), &root.join("input/brief.md"));
-    move_single_file(&p_dir.join("audio_map.json"), &root.join("work/audio_map.json"));
-    move_single_file(&p_dir.join("media_manifest.json"), &root.join("work/media_manifest.json"));
-    move_single_file(
-        &p_dir.join("timeline.json"),
-        &root.join("video-engine/src/data/timeline.json"),
-    );
-
+fn change_project(root:&Path,id:&str)->Result<ProjectMeta>{
+ let current=load_settings(root).active_project_id;
+ let p_dir=root.join("projects").join(id);
+ if !p_dir.join("project.json").is_file(){bail!("프로젝트가 없습니다");}
+ let old_meta=collect_active_project_meta(root,&current,None);
+ crate::safe::atomic(&root.join("projects").join(&current).join("project.json"),serde_json::to_vec_pretty(&old_meta)?)?;
     let meta: ProjectMeta = fs::read_to_string(p_dir.join("project.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -1936,25 +1800,7 @@ fn restore_project(root: &Path, id: &str) -> Result<ProjectMeta> {
     if !meta.aspect_ratio.trim().is_empty() {
         settings.aspect_ratio = meta.aspect_ratio.clone();
     }
-    let _ = save_settings(root, &settings);
-
-    if !root.join("input/brief.md").is_file() {
-        let blank = BriefData {
-            title: meta.name.clone(),
-            theme: if meta.theme.is_empty() {
-                "warm-retreat".to_string()
-            } else {
-                meta.theme.clone()
-            },
-            template_id: settings.template_id.clone(),
-            aspect_ratio: settings.aspect_ratio.clone(),
-            audio_mode: "duck".to_string(),
-            target_duration_sec: meta.target_duration_sec,
-            ..Default::default()
-        };
-        let _ = fs::write(root.join("input/brief.md"), serialize_brief(&blank));
-    }
-
+    crate::safe::switch(root,&current,id,||save_settings(root,&settings))?;
     Ok(meta)
 }
 
@@ -2581,7 +2427,7 @@ fn preflight_timeline_bgm_sync(root: &Path) {
 
     if dirty {
         if let Ok(pretty) = serde_json::to_string_pretty(&val) {
-            let _ = fs::write(&tl_path, pretty);
+            let _ = crate::safe::atomic(&tl_path, pretty);
         }
     }
 }
@@ -2658,6 +2504,14 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
 
     let build_result: Result<()> = (|| {
         match req.action.as_str() {
+            "local-create" => {
+                push_normal(&mut steps,"사진과 영상 분석",self_step(vec!["index-media".into()]));
+                if !list_dir_files(&ctx.root.join("input/bgm")).is_empty(){
+                   push_normal(&mut steps,"음악 구간 분석",self_step(vec!["analyze-audio".into(),"--sync-public".into()]));
+                }
+                push_normal(&mut steps,"내 컴퓨터에서 장면 구성",self_step(vec!["auto-timeline".into(),"--force".into()]));
+                push_normal(&mut steps,"영상 점검",self_step(vec!["validate".into()]));
+            }
             "demo" => {
                 let out_path = resolve_output_dir(&ctx.root).join("demo_recap_optimized.mp4");
                 push_normal(&mut steps, "샘플 사진 & BGM 생성", self_step(vec!["demo-assets".into()]));
@@ -5266,6 +5120,27 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
         .map(|(p, q)| (p.to_string(), q.to_string()))
         .unwrap_or((raw_url, String::new()));
 
+    if req.method()==&Method::Get && matches!(path.as_str(),"/monitor.js"|"/studio.js"|"/studio.css"){
+      let file=ctx.root.join("gui").join(&path[1..]);
+      let r=match fs::read(file){Ok(buf)=>bytes_resp(200,if path.ends_with(".js"){"application/javascript"}else{"text/css"},&buf),Err(_)=>err_resp(404,"빌드 파일이 없습니다")};
+      let _=req.respond(r);return;
+    }
+    if matches!(req.method(),Method::Get|Method::Head)&&path.starts_with("/studio-public/"){
+       let base=ctx.root.join("video-engine/public");
+       let rel=urlencoding::decode(&path[15..]).unwrap_or_default();
+       if let (Ok(root),Ok(file))=(base.canonicalize(),base.join(rel.as_ref()).canonicalize()){
+         if file.starts_with(root)&&file.is_file(){
+           let response=serve_file_with_range(&req,&file,req.method()==&Method::Head);
+           let _=req.respond(response);return;
+         }
+       }
+       let _=req.respond(err_resp(404,"소재를 찾을 수 없습니다"));return;
+    }
+    static WRITER: Mutex<()> = Mutex::new(());
+    let _write=if !matches!(req.method(),Method::Get|Method::Head)||path=="/api/timeline"{Some(WRITER.lock().unwrap_or_else(|e|e.into_inner()))}else{None};
+    if req.method()==&Method::Post && matches!(path.as_str(),"/api/jobs/run"|"/api/templates/apply"|"/api/custom-templates/apply"){
+       if let Err(e)=crate::safe::snapshot(&ctx.root,&load_settings(&ctx.root).active_project_id){let _=req.respond(err_resp(409,&e.to_string()));return;}
+    }
     // Static GUI assets
     if req.method() == &Method::Get {
         match path.as_str() {
@@ -5474,8 +5349,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
 
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
+        (Method::Post,"/api/studio")=>match studio::rpc(&mut req,&ctx.root){Ok(data)=>json_resp(200,data),Err(e)=>err_resp(409,&e.to_string())},
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "2.8.1" }))
+            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "3.0.0-rc.1" }))
         }
         (Method::Get, "/api/fonts") => {
             json_resp(200, json!({ "fonts": list_custom_fonts(&ctx.root) }))
@@ -5529,7 +5405,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "2.8.1",
+                    "version": "3.0.0-rc.1",
                     "workspaceRoot": if is_help_capture_mode() { "C:\\RecapDemo".into() } else { ctx.root.to_string_lossy().to_string() },
                     "outputDir": if is_help_capture_mode() { "C:\\RecapDemo\\out".into() } else { out_dir.to_string_lossy().to_string() },
                     "outputName": settings.output_name,
@@ -5637,7 +5513,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     brief.theme = spec.theme.to_string();
                 }
                 let _ = fs::create_dir_all(ctx.root.join("input"));
-                let _ = fs::write(ctx.root.join("input/brief.md"), serialize_brief(&brief));
+                let _ = crate::safe::atomic(&ctx.root.join("input/brief.md"), serialize_brief(&brief));
 
                 let p_dir = ctx.root.join("projects").join(&settings.active_project_id);
                 if p_dir.is_dir() {
@@ -5674,7 +5550,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                     obj.insert("lookPreset".into(), json!(spec.look_preset));
                                 }
                                 if let Ok(pretty) = serde_json::to_string_pretty(&tl_val) {
-                                    let _ = fs::write(&tl_path, pretty);
+                                    let _ = crate::safe::atomic(&tl_path, pretty);
                                 }
                             }
                         }
@@ -5716,9 +5592,6 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                             err_resp(400, "프로젝트 이름을 입력하세요.")
                         } else {
                             let mut settings = ensure_default_project(&ctx.root);
-                            stash_active_project(&ctx.root, &settings.active_project_id);
-                            clear_active_project_workspace(&ctx.root);
-
                             let new_id = format!("p_{}", now_ms());
                             let tpl_id = body
                                 .template_id
@@ -5746,25 +5619,30 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                 target_duration_sec: body.target_duration_sec,
                                 ..Default::default()
                             };
-                            let _ = fs::create_dir_all(ctx.root.join("input/media"));
-                            let _ = fs::create_dir_all(ctx.root.join("input/bgm"));
-                            let _ = fs::write(ctx.root.join("input/brief.md"), serialize_brief(&brief));
-
+                            let current=settings.active_project_id.clone();
                             settings.active_project_id = new_id.clone();
                             settings.bgm_playlist.clear();
                             settings.output_name = sanitize_filename(name).unwrap_or_default();
                             settings.target_duration_sec = body.target_duration_sec;
                             settings.template_id = tpl_id;
                             settings.aspect_ratio = aspect;
-                            let _ = save_settings(&ctx.root, &settings);
-
-                            let p_dir = ctx.root.join("projects").join(&new_id);
-                            let _ = fs::create_dir_all(&p_dir);
-                            let _ = fs::write(p_dir.join(".duration-v281"), b"new");
-                            let meta = collect_active_project_meta(&ctx.root, &new_id, Some(name.to_string()));
-                            if let Ok(txt) = serde_json::to_string_pretty(&meta) {
-                                let _ = fs::write(p_dir.join("project.json"), txt);
-                            }
+                            let p_dir=ctx.root.join("projects").join(&new_id);
+                            let mut meta=collect_active_project_meta(&ctx.root,&new_id,Some(name.to_string()));
+                            let create=(||->Result<()>{
+                              let prev=collect_active_project_meta(&ctx.root,&current,None);
+                              crate::safe::atomic(&ctx.root.join("projects").join(&current).join("project.json"),serde_json::to_vec_pretty(&prev)?)?;
+                              fs::create_dir(&p_dir)?;
+                              crate::safe::atomic(&p_dir.join(".duration-v281"),b"new")?;
+                              crate::safe::atomic(&p_dir.join("brief.md"),serialize_brief(&brief))?;
+                              crate::safe::switch(&ctx.root,&current,&new_id,||{
+                               meta=collect_active_project_meta(&ctx.root,&new_id,Some(name.to_string()));
+                               meta.bgm_playlist.clear();
+                               meta.output_name=settings.output_name.clone();
+                               crate::safe::atomic(&p_dir.join("project.json"),serde_json::to_vec_pretty(&meta)?)?;
+                               save_settings(&ctx.root,&settings)
+                              })
+                            })();
+                            if let Err(e)=create{let _=req.respond(err_resp(409,&e.to_string()));return;}
                             json_resp(200, json!({ "ok": true, "project": meta }))
                         }
                     }
@@ -5789,14 +5667,9 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                             let _ = req.respond(json_resp(200, json!({ "ok": true, "project": meta })));
                             return;
                         }
-                        stash_active_project(&ctx.root, &settings.active_project_id);
-                        match restore_project(&ctx.root, &target_id) {
-                            Ok(meta) => json_resp(200, json!({ "ok": true, "project": meta })),
-                            Err(e) => {
-                                // Rollback restore of previous active project cleanly
-                                let _ = restore_project(&ctx.root, &settings.active_project_id);
-                                err_resp(404, &e.to_string())
-                            }
+                        match change_project(&ctx.root,&target_id){
+                            Ok(meta)=>json_resp(200,json!({"ok":true,"project":meta})),
+                            Err(e)=>err_resp(409,&e.to_string())
                         }
                     }
                     Err(e) => err_resp(400, &format!("Invalid JSON: {}", e)),
@@ -5833,42 +5706,13 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                     let _ = req.respond(err_resp(400, "Invalid project ID"));
                     return;
                 };
-                let mut settings = ensure_default_project(&ctx.root);
-                let target_dir = ctx.root.join("projects").join(&pid);
-                if target_dir.is_dir() {
-                    let _ = fs::remove_dir_all(&target_dir);
+                let settings=ensure_default_project(&ctx.root);
+                if settings.active_project_id==pid{
+                  let _=req.respond(err_resp(409,"다른 프로젝트를 먼저 열고 보관하세요."));return;
                 }
-                if settings.active_project_id == pid {
-                    clear_active_project_workspace(&ctx.root);
-                    let next_existing = fs::read_dir(ctx.root.join("projects"))
-                        .ok()
-                        .and_then(|rd| {
-                            rd.flatten()
-                                .find(|e| e.path().is_dir())
-                                .map(|e| e.file_name().to_string_lossy().to_string())
-                        });
-                    if let Some(next_id) = next_existing {
-                        let _ = restore_project(&ctx.root, &next_id);
-                    } else {
-                        let fresh_id = "default".to_string();
-                        settings.active_project_id = fresh_id.clone();
-                        settings.bgm_playlist.clear();
-                        settings.target_duration_sec = None;
-                        settings.output_name.clear();
-                        let _ = save_settings(&ctx.root, &settings);
-                        let _ = fs::create_dir_all(ctx.root.join("input/media"));
-                        let _ = fs::create_dir_all(ctx.root.join("input/bgm"));
-                        let _ = fs::write(
-                            ctx.root.join("input/brief.md"),
-                            serialize_brief(&BriefData {
-                                title: "새 회고 프로젝트".into(),
-                                theme: "warm-retreat".into(),
-                                audio_mode: "duck".into(),
-                                ..Default::default()
-                            }),
-                        );
-                        ensure_default_project(&ctx.root);
-                    }
+                let trash=ctx.root.join("archived");
+                if let Err(e)=fs::create_dir_all(&trash).and_then(|_|fs::rename(ctx.root.join("projects").join(&pid),trash.join(format!("{}-{}",pid,now_ms())))){
+                  let _=req.respond(err_resp(409,&e.to_string()));return;
                 }
                 json_resp(200, json!({ "ok": true }))
             }
@@ -6345,6 +6189,8 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                 200,
                                 json!({
                                     "exists": true,
+                                    "revision":crate::safe::revision(raw.as_bytes()),
+                                    "project":load_settings(&ctx.root).active_project_id,
                                     "timeline": tl,
                                     "valid": valid,
                                     "validationOutput": msg,
@@ -6394,6 +6240,12 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
             }
             json_resp(200, json!({ "exists": false, "timeline": Value::Null, "valid": false, "validationOutput": "", "friendlySummary": "", "errors": [], "warnings": [] }))
         }
+        (Method::Get,"/api/versions")=>{
+          let dir=crate::safe::history(&ctx.root,&load_settings(&ctx.root).active_project_id);
+          let mut files:Vec<_>=list_dir_files(&dir).into_iter().map(|x|x.0).filter(|n|n.starts_with("v3-")&&n.ends_with(".json")).collect();files.sort();files.reverse();
+          let data=files.iter().find(|n|query==format!("name={}",n)).and_then(|n|fs::read(dir.join(n)).ok()).and_then(|b|serde_json::from_slice::<Value>(&b).ok());
+          json_resp(200,json!({"files":files,"timeline":data}))
+        }
         (Method::Post, "/api/timeline") => match read_json_body::<Value>(&mut req) {
             Ok(tl_val) => {
                 let tl_path = ctx.root.join("video-engine/src/data/timeline.json");
@@ -6402,11 +6254,18 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 }
                 match serde_json::to_string_pretty(&tl_val) {
                     Ok(pretty) => {
-                        if let Err(e) = fs::write(&tl_path, pretty) {
+                        let active=load_settings(&ctx.root).active_project_id;
+                        let rev=crate::safe::revision(&fs::read(&tl_path).unwrap_or_default());
+                        let stale=req.headers().iter().any(|h|(h.field.equiv("X-Recap-Project")&&h.value.as_str()!=active)||(h.field.equiv("X-Recap-Revision")&&h.value.as_str()!=rev));
+                        if stale || ctx.jobs.lock().unwrap().current_job.as_ref().is_some_and(|j|j.status=="running"){
+                          let _=req.respond(err_resp(409,"다른 편집이나 작업이 진행됐습니다. 변경본을 복사하고 다시 열어주세요."));return;
+                        }
+                        let candidate=tl_path.with_file_name(".candidate-v3.json");
+                        if let Err(e) = crate::safe::atomic(&candidate, &pretty) {
                             err_resp(500, &format!("Write failed: {}", e))
                         } else {
                             let _ = sync_custom_registry(&ctx.root);
-                            let (valid, msg, errs, warns) = match validate_detailed(&ctx.root, &tl_path) {
+                            let (valid, msg, errs, warns) = match validate_detailed(&ctx.root, &candidate) {
                                 Ok(rep) => {
                                     let is_ok = rep.errors.is_empty();
                                     let out_msg = if is_ok {
@@ -6418,11 +6277,16 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                                 }
                                 Err(e) => (false, format!("[ERROR] {}", e), Vec::new(), Vec::new()),
                             };
+                            if valid {
+                                if let Err(e)=crate::safe::snapshot(&ctx.root,&active).and_then(|_|Ok(fs::rename(&candidate,&tl_path)?)){
+                                  let _=req.respond(err_resp(409,&e.to_string()));return;
+                                }
+                            }else{let _=fs::remove_file(&candidate);}
                             let friendly = build_friendly_timeline_summary(Some(&tl_val), if valid { None } else { Some(msg.as_str()) });
                             json_resp(
                                 200,
                                 json!({
-                                    "ok": valid,
+                                    "revision":if valid{crate::safe::revision(pretty.as_bytes())}else{rev},"ok": valid,
                                     "valid": valid,
                                     "validationOutput": msg,
                                     "friendlySummary": friendly,
@@ -6470,6 +6334,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                             "레벨 3 AI 커스텀 템플릿 창작 ({})",
                             job_req.agent_id.as_deref().unwrap_or("agent")
                         ),
+                        "local-create" => "로컬 초안 생성".to_string(),
                         "full-pipeline" => "원클릭 자동 제작".to_string(),
                         other => other.to_string(),
                     };
@@ -6865,6 +6730,10 @@ fn open_browser_url(url: &str) {
 }
 
 pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
+    fs::create_dir_all(root.join("work"))?;
+    let guard=fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("work/.studio-v3.lock"))?;
+    guard.try_lock().map_err(|_|anyhow::anyhow!("작업 공간이 이미 열려 있습니다"))?;
+    crate::safe::recover(root)?;
     migrate_legacy_sample_brief(root);
     ensure_default_project(root);
 
@@ -6874,7 +6743,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v2.8.1 GUI server running at {}", url);
+    println!("[OK] Recap Studio v3.0.0-rc.1 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
