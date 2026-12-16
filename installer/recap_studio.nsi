@@ -7,7 +7,7 @@ SetCompress off
 !define APP "Recap Studio ${VERSION}"
 !define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio3-${VERSION}"
 Name "${APP}"
-OutFile "..\dist\RecapStudio-Setup-${VERSION}.exe"
+OutFile "..\dist\rc1\RecapStudio-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\RecapStudio\${VERSION}"
 RequestExecutionLevel user
 !define MUI_ICON "..\assets\recap_studio.ico"
@@ -27,7 +27,8 @@ Section
   DetailPrint "로컬 영상 엔진과 오프라인 글꼴 설치 중"
   File /oname=$PLUGINSDIR\studio.zip "..\dist\RecapStudio-${VERSION}-win64-portable.zip"
   ${DisableX64FSRedirection}
-  ExecWait '"$SYSDIR\tar.exe" -xf "$PLUGINSDIR\studio.zip" -C "$INSTDIR"' $0
+  nsExec::ExecToLog '"$SYSDIR\tar.exe" -xf "$PLUGINSDIR\studio.zip" -C "$INSTDIR"'
+  Pop $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
     SetErrorLevel 3

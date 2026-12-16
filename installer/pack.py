@@ -4,6 +4,7 @@ from pathlib import Path as P
 os.chdir(P(__file__).resolve().parents[1])
 ver='3.0.0-rc.1'
 dist=P('dist');dist.mkdir(exist_ok=True)
+(dist/'rc1').mkdir(exist_ok=True)
 work=P('work');work.mkdir(exist_ok=True)
 manifest={}
 def write(z,src,dest=None):

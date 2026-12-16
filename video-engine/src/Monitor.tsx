@@ -14,7 +14,7 @@ function show(host:HTMLElement,raw:unknown,frame:number,controls=false,stop?:num
   durationInFrames={total} fps={tl.fps} compositionWidth={tl.width} compositionHeight={tl.height}
   controls={controls} initialFrame={start} initiallyMuted={!controls} autoPlay={false}
   inFrame={stop?start:undefined} outFrame={stop?Math.min(stop,total-1):undefined}
-  style={{width:'100%',height:'100%'}} acknowledgeRemotionLicense={false}
+  style={{width:'100%',height:'100%',lineHeight:'normal',letterSpacing:'normal',fontStyle:'normal',fontWeight:'normal'}} acknowledgeRemotionLicense={false}
   errorFallback={({error})=><div role="alert">{error.message}</div>}/>);
  requestAnimationFrame(()=>{ref.current?.pause();ref.current?.seekTo(start)});
  return ref;

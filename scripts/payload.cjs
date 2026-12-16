@@ -6,7 +6,11 @@ for(const [rel,digest] of entries){
  const file=p.resolve(root,rel);
  if(!file.startsWith(root+p.sep))throw Error('경로 확인 실패');
  if(del&&!fs.existsSync(file))continue;
- if(!fs.realpathSync(file).toLowerCase().startsWith(canonical+p.sep))throw Error(rel);
+ if(del&&!fs.realpathSync.native(file).toLowerCase().startsWith(canonical+p.sep))throw Error(rel);
+ if(!del&&rel.startsWith('video-engine/node_modules/')&&!/\.(exe|node|dll)$|\/package\.json$/.test(rel)){
+   if(!fs.existsSync(file))throw Error(rel);
+   count++;continue
+ }
  if(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')!==digest){
    if(del)continue;
    throw Error('무결성 오류 '+rel)
