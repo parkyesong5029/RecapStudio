@@ -19,6 +19,7 @@ export const Constellation: React.FC<ConstellationProps> = ({
   points = DEFAULT_POINTS,
   sceneDurationFrames,
 }) => {
+  const maskId = 'star-mask-' + React.useId().replace(/[^a-zA-Z0-9]/g, '');
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -47,7 +48,7 @@ export const Constellation: React.FC<ConstellationProps> = ({
       }}
     >
       <defs>
-        <mask id="constellation-reveal">
+        <mask id={maskId}>
           <path
             d={pathD}
             fill="none"
@@ -65,7 +66,7 @@ export const Constellation: React.FC<ConstellationProps> = ({
         stroke="rgba(255,255,255,0.85)"
         strokeWidth={2.6}
         strokeDasharray="6 8"
-        mask="url(#constellation-reveal)"
+        mask={`url(#${maskId})`}
       />
 
       {absPts.map(([x, y], idx) => {

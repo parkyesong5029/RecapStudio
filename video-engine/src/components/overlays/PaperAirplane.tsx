@@ -54,7 +54,7 @@ export const PaperAirplane: React.FC<PaperAirplaneProps> = ({
   );
 
   // Use SVG mask or strokeDashoffset on a second path? Note: for dashed trail, we can animate clip-path or strokeDashoffset on an overlay mask!
-  const maskId = `plane-mask-${preset}`;
+  const maskId = 'plane-mask-' + React.useId().replace(/[^a-zA-Z0-9]/g, '');
 
   return (
     <svg

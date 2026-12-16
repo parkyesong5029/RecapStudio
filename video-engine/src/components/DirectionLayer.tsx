@@ -13,7 +13,8 @@ export const DirectionLayer:React.FC<{plan:Direction;frames:number;start:number;
  const fade=Math.min(1,t*2.8,(frames-frame)/fps*3);
  const pulse=(beats||[]).reduce((m,b)=>b<=start+t?Math.max(m,Math.exp(-(start+t-b)*6)):m,0);
  const ink=wedding?'#f9dbab':travel?'#a8efdf':'#f8e8c6';
- const id='dir-'+identity.replace(/[^a-zA-Z0-9]/g,'');
+ // 동시에 열린 편집기와 비교 화면에서 다른 SVG의 그라디언트를 참조하지 않는다.
+ const id='dir-'+React.useId().replace(/[^a-zA-Z0-9]/g,'')+'-'+identity.replace(/[^a-zA-Z0-9]/g,'');
  const camera=new PerspectiveCamera(40,w/h,.2,60);
  camera.position.set((p-.5)*.82,.12*Math.sin(p*Math.PI),6-.52*p);
  camera.lookAt(0,0,0);camera.updateMatrixWorld();
