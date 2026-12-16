@@ -2517,6 +2517,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 push_normal(&mut steps, "샘플 사진 & BGM 생성", self_step(vec!["demo-assets".into()]));
                 push_normal(&mut steps, "오디오 비트 분석", self_step(vec!["analyze-audio".into(), "--sync-public".into()]));
                 push_normal(&mut steps, "미디어 SIMD 인덱싱", self_step(vec!["index-media".into()]));
+                push_normal(&mut steps, "데모 장면 만들기", self_step(vec!["auto-timeline".into(),"--force".into()]));
                 push_normal(&mut steps, "타임라인 검증", self_step(vec!["validate".into()]));
                 let mut r_args = vec![
                     "render".into(),
@@ -5137,7 +5138,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
        let _=req.respond(err_resp(404,"소재를 찾을 수 없습니다"));return;
     }
     static WRITER: Mutex<()> = Mutex::new(());
-    let _write=if (!matches!(req.method(),Method::Get|Method::Head)&&path!="/api/studio")||matches!(path.as_str(),"/api/timeline"|"/api/projects"){Some(WRITER.lock().unwrap_or_else(|e|e.into_inner()))}else{None};
+    let _write=if !matches!(req.method(),Method::Get|Method::Head)||matches!(path.as_str(),"/api/timeline"|"/api/projects"){Some(WRITER.lock().unwrap_or_else(|e|e.into_inner()))}else{None};
     if req.method()==&Method::Post && matches!(path.as_str(),"/api/jobs/run"|"/api/templates/apply"|"/api/custom-templates/apply"){
        if let Err(e)=crate::safe::snapshot(&ctx.root,&load_settings(&ctx.root).active_project_id){let _=req.respond(err_resp(409,&e.to_string()));return;}
     }

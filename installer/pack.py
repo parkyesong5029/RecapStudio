@@ -39,13 +39,14 @@ shutil.copyfile(deps,dest)
 with zipfile.ZipFile(dest,'a',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
  tracked=subprocess.check_output(['git','ls-files','-z']).decode().strip('\0').split('\0')
  for n in sorted(set(tracked+['gui/monitor.js'])):
+  if n=='video-engine/src/data/timeline.json':continue
   if n.startswith(('scripts/help_capture/','scripts/checks/','video-engine/models/')):continue
   if n.startswith(('gui/','assets/','.claude/','.agents/','video-engine/src/','scripts/')) or n in ['AGENTS.md','CLAUDE.md','README.md','input/brief.md','video-engine/package.json','video-engine/package-lock.json','video-engine/tsconfig.json','video-engine/remotion.config.ts','video-engine/analyze.cjs','video-engine/prepare.cjs']:
    write(z,P(n))
  for exe in ('recap-core.exe','recap-studio.exe'):
   write(z,P('rust-core/target/release')/exe,'bin/'+exe)
  z.writestr('payload-v3.json',json.dumps(manifest,ensure_ascii=False))
- for folder in ['input/media','input/bgm','out','projects','custom_templates','video-engine/public/fonts','video-engine/public/media','video-engine/public/bgm','video-engine/public/cutouts','video-engine/public/custom_assets']:
+ for folder in ['video-engine/src/data','input/media','input/bgm','out','projects','custom_templates','video-engine/public/fonts','video-engine/public/media','video-engine/public/bgm','video-engine/public/cutouts','video-engine/public/custom_assets']:
   z.writestr(folder+'/',b'')
 with zipfile.ZipFile(dest) as z:
  assert not z.testzip()

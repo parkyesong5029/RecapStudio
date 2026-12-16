@@ -167,7 +167,7 @@ pub fn run_demo_assets(root: &Path) -> Result<()> {
         for entry in fs::read_dir(dir)? {
             let p = entry?.path();
             if p.is_file() && p.file_name().and_then(|n| n.to_str()) != Some(".gitkeep") {
-                let _ = fs::remove_file(&p);
+                anyhow::bail!("현재 프로젝트에 원본이 있어 보호했습니다. 데모는 새 빈 프로젝트에서 실행하세요.");
             }
         }
     }

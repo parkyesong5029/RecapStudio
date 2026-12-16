@@ -21,7 +21,8 @@ function run(){
  for(const rel of ['scripts','gui','AGENTS.md','CLAUDE.md','assets','video-engine/package.json','video-engine/tsconfig.json','video-engine/remotion.config.ts','video-engine/models','video-engine/analyze.cjs'])sync(rel);
  if(!fs.existsSync(stamp)){
    const existing=fs.existsSync(at('work/.studio_settings.json'));
-   if(!existing){for(const rel of ['input/brief.md','video-engine/src/data'])sync(rel,true);}
+   if(!existing)sync('input/brief.md',true);
+   fs.mkdirSync(at('video-engine/src/data'),{recursive:true});
  }
  sync('video-engine/src/components/custom',true);
  for(const rel of ['video-engine/src','video-engine/src/components']){

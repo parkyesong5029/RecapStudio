@@ -155,7 +155,7 @@ window.createRecapStudio=({state,apiJson,toast,goToScene,loadAgents,loadTimeline
  }
  act('vCompare',()=>compare());
  function plan(seed=tl()){
-  if(!current()){
+  if(!current()||tl()?.demoOnly){
    panel('새 영상 구성','<p>기본 정보, 사진과 음악을 먼저 넣어 주세요. 로컬에서 편집 초안을 만든 뒤 고품질 연출을 선택할 수 있어요.</p>',btn('vAuto','로컬 초안 생성',true));
    act('vAuto',()=>{dlg.close();return startJob({action:'local-create'})});return
   }
