@@ -461,6 +461,9 @@ struct SettingsPatch {
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct AgentPromptOptions {
+    audio_mode: Option<String>,
+    target_duration_sec: Option<f64>,
+    bgm_start_sec: Option<f64>,
     beat_sync: Option<bool>,
     auto_captions: Option<bool>,
     decorations: Option<bool>,
@@ -483,6 +486,10 @@ struct RunJobRequest {
     prompt: Option<String>,
     custom_template: Option<String>,
     auto_approve: Option<bool>,
+    editorial_consent: Option<bool>,
+    project_id: Option<String>,
+    media_names: Option<Vec<String>>,
+    bgm_names: Option<Vec<String>>,
     file: Option<String>,
     sec: Option<f64>,
     nvenc: Option<bool>,
@@ -618,6 +625,12 @@ fn header(name: &str, value: &str) -> Header {
         .unwrap_or_else(|_| Header::from_bytes(&b"X-Header"[..], &b"invalid"[..]).unwrap())
 }
 
+// Match the launcher's identities without exposing absolute user paths.
+fn health_path_id(path: &Path) -> String {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::safe::revision(path.to_string_lossy().as_bytes())
+}
+
 fn json_resp(status: u16, value: Value) -> Response<Cursor<Vec<u8>>> {
     let body = serde_json::to_vec(&value).unwrap_or_else(|_| b"{}".to_vec());
     Response::from_data(body)
@@ -688,7 +701,9 @@ fn guess_mime(path: &Path) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
         "webp" => "image/webp",
+        "svg" => "image/svg+xml",
         "gif" => "image/gif",
+        "tiff" => "image/tiff",
         "ttf" => "font/ttf",
         "otf" => "font/otf",
         "woff2" => "font/woff2",
@@ -699,7 +714,13 @@ fn guess_mime(path: &Path) -> &'static str {
 }
 
 fn is_image_ext(ext: &str) -> bool {
-    matches!(ext, "jpg" | "jpeg" | "png" | "webp" | "bmp" | "heic" | "heif" | "gif")
+    // Keep uploads, the consent list and the Rust indexer's IMAGE_EXTS in sync.
+    matches!(ext, "jpg" | "jpeg" | "png" | "webp" | "bmp" | "tiff" | "heic" | "heif")
+}
+
+fn is_preview_image_ext(ext: &str) -> bool {
+    // Existing manual scenes and outputs can still contain browser-playable GIFs.
+    ext == "gif" || is_image_ext(ext)
 }
 
 fn is_video_ext(ext: &str) -> bool {
@@ -1420,10 +1441,8 @@ pub(crate) fn migrate_legacy_sample_brief(root: &Path) {
     let Ok(raw) = fs::read_to_string(&path) else {
         return;
     };
-    let is_legacy_default = raw.contains("2026 여름 제주 수련회 & 여행 회고")
-        && raw.contains("blue / summer memories")
-        && raw.contains("우리가 함께 걸었던 여름의 기록")
-        && raw.contains("내년에도, 같은 마음으로 함께 걷자.");
+    let is_legacy_default = raw.trim_start_matches('\u{feff}').lines()
+        .eq(include_str!("../fixtures/legacy-brief.md").lines());
     if is_legacy_default {
         let blank = BriefData {
             theme: "warm-retreat".to_string(),
@@ -1432,7 +1451,7 @@ pub(crate) fn migrate_legacy_sample_brief(root: &Path) {
             audio_mode: "duck".to_string(),
             ..Default::default()
         };
-        let _ = fs::write(&path, serialize_brief(&blank));
+        let _ = crate::safe::atomic(&path, serialize_brief(&blank));
     }
 }
 
@@ -2374,6 +2393,31 @@ fn compose_level3_template_prompt(
     )
 }
 
+// Compare the selection shown in the consent dialog to this project before indexing.
+fn approved_inputs(root: &Path, active: &str, req: &RunJobRequest) -> Result<(Vec<String>, Option<String>)> {
+    anyhow::ensure!(req.project_id.as_deref() == Some(active), "프로젝트가 변경되었습니다.");
+    let mut expected = req.media_names.clone().context("전송에 동의한 소재 목록이 없습니다.")?;
+    let media = root.join("input/media");
+    let mut names: Vec<_> = list_dir_files(&media).into_iter().map(|row| row.0)
+        .filter(|name| {
+            let ext = Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+            is_image_ext(&ext) || is_video_ext(&ext)
+        }).collect();
+    expected.sort();
+    names.sort();
+    anyhow::ensure!(!names.is_empty() && names.len() <= 200, "사진·영상 1~200개를 추가해 주세요.");
+    anyhow::ensure!(names == expected, "동의한 소재 목록이 변경되었습니다.");
+    for name in &names {
+        anyhow::ensure!(media.join(name).symlink_metadata()?.is_file(), "바로가기 대신 실제 원본을 추가하세요.");
+    }
+    let bgm = match req.bgm_names.as_deref().unwrap_or_default() {
+        [] => None,
+        [name] if list_dir_files(&root.join("input/bgm")).iter().any(|row| row.0 == *name) => Some(name.clone()),
+        _ => anyhow::bail!("선택한 배경음악이 변경되었습니다."),
+    };
+    Ok((names, bgm))
+}
+
 fn preflight_timeline_bgm_sync(root: &Path) {
     let tl_path = root.join("video-engine/src/data/timeline.json");
     if !tl_path.is_file() {
@@ -2388,6 +2432,7 @@ fn preflight_timeline_bgm_sync(root: &Path) {
         return;
     };
 
+    if val.pointer("/editorial/version").is_some() { return; }
     let mut dirty = had_bom;
     if let Some(scenes) = val.get_mut("scenes").and_then(|v| v.as_array_mut()) {
         for sc in scenes.iter_mut() {
@@ -2502,6 +2547,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
         .unwrap_or_else(|| settings.custom_agent_template.clone());
     let auto_approve = req.auto_approve.unwrap_or(true);
 
+    let mut edited_output: Option<(PathBuf, Vec<u8>, u64)> = None;
     let build_result: Result<()> = (|| {
         match req.action.as_str() {
             "local-create" => {
@@ -2553,16 +2599,19 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
             }
             "render-draft" | "render-final" => {
                 let is_draft = req.action == "render-draft";
+                let timeline_bytes = fs::read(ctx.root.join(crate::safe::TL)).unwrap_or_default();
+                let editorial = serde_json::from_slice::<Value>(&timeline_bytes)
+                    .is_ok_and(|v| v.pointer("/editorial/version").is_some());
                 let has_raw_media = !list_dir_files(&ctx.root.join("input/media")).is_empty();
                 let has_pub_media = !list_dir_files(&ctx.root.join("video-engine/public/media")).is_empty();
                 let has_raw_bgm = !list_dir_files(&ctx.root.join("input/bgm")).is_empty();
                 let has_pub_bgm = !list_dir_files(&ctx.root.join("video-engine/public/bgm")).is_empty();
                 let has_timeline = ctx.root.join("video-engine/src/data/timeline.json").is_file();
 
-                if !has_raw_media && !has_pub_media {
+                if !editorial && !has_raw_media && !has_pub_media {
                     anyhow::bail!("아직 사진이나 동영상이 없습니다. 좌측 '사진·영상' 탭에 파일을 올리거나 상단 '데모 체험' 버튼을 먼저 눌러주세요.");
                 }
-                if has_raw_media
+                if !editorial && has_raw_media
                     && (!has_pub_media
                         || dir_has_newer_files(
                             &ctx.root.join("input/media"),
@@ -2571,7 +2620,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 {
                     push_normal(&mut steps, "소재 자동 정리 (사전 준비)", self_step(vec!["index-media".into()]));
                 }
-                if has_raw_bgm
+                if !editorial && has_raw_bgm
                     && (!has_pub_bgm
                         || dir_has_newer_files(
                             &ctx.root.join("input/bgm"),
@@ -2603,11 +2652,20 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     preflight_timeline_bgm_sync(&ctx.root);
                 }
 
-                let out_path = if is_draft {
+                let export_stamp = now_ms();
+                let out_path = if editorial {
+                    let label = if is_draft { "preview" } else { "edit" };
+                    let out = resolve_output_dir(&ctx.root).join(format!("AI-Recap-{}-{}.mp4", label, export_stamp));
+                    anyhow::ensure!(!out.exists(), "같은 이름의 영상이 있습니다. 다시 출력하세요.");
+                    out
+                } else if is_draft {
                     build_output_file_path(&ctx.root, "draft_recap.mp4", true)
                 } else {
                     build_output_file_path(&ctx.root, "final_recap.mp4", false)
                 };
+                if editorial && !is_draft {
+                    edited_output = Some((out_path.clone(), timeline_bytes, export_stamp));
+                }
 
                 let mut args = vec![
                     "render".into(),
@@ -2787,6 +2845,52 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                     }
                 }
             }
+            "editorial-pipeline" => {
+                if agent_id != "codex" || req.editorial_consent != Some(true) {
+                    anyhow::bail!("원본 기반 자동 편집은 Codex 선택과 사진·대표 프레임 외부 전송 동의가 필요합니다.");
+                }
+                let (approved, bgm_file) = approved_inputs(&ctx.root, &settings.active_project_id, &req)?;
+                let codex = resolve_cli("codex").context("Codex CLI를 설치하고 로그인해 주세요.")?;
+                let node = crate::render::resolve_node_exe().context("Node.js 실행 파일을 찾지 못했습니다.")?;
+                let ffmpeg = crate::render::resolve_ffmpeg_bin(&ctx.root)
+                    .context("대표 프레임 추출에 필요한 FFmpeg를 찾지 못했습니다.")?;
+                let opts = req.options.as_ref();
+                let template = opts.and_then(|v| v.template_id.as_deref()).unwrap_or("auto");
+                let moodboard = if let Some(t) = TEMPLATE_CATALOG.iter().find(|t| t.id == template) {
+                    json!({
+                        "root": ctx.root.join("gui/assets"),
+                        "imageSrc": t.preview_image.trim_start_matches("/assets/"),
+                        "description": format!("{}: {}", t.name_ko, t.description_ko)
+                    })
+                } else if let Some(slug) = template.strip_prefix("custom:") {
+                    if let Some(t) = list_custom_templates(&ctx.root).into_iter().find(|t| t.slug == slug) {
+                        json!({
+                            "root": ctx.root.join("custom_templates").join(sanitize_slug(slug)),
+                            "imageSrc": "preview.jpg",
+                            "description": format!("{}: {} {}", t.name_ko, t.description_ko, t.style_prompt)
+                        })
+                    } else { anyhow::bail!("선택한 사용자 템플릿이 없습니다. 다시 선택해 주세요.") }
+                } else if template.is_empty() || template == "auto" {
+                    Value::Null
+                } else { anyhow::bail!("선택한 연출 참고 자료를 찾을 수 없습니다. 다시 선택해 주세요.") };
+                let payload = json!({
+                    "root": ctx.root, "core": ctx.exe_path,
+                    "ffmpeg": ffmpeg, "codex": codex.path, "agentId": "codex", "allowTransfer": true,
+                    "projectId": settings.active_project_id, "bgmFile": bgm_file, "templateId":template,
+                    "moodboard": moodboard, "prompt": req.prompt.as_deref().unwrap_or(""),
+                    "mediaNames": approved,
+                    "audioMode": opts.and_then(|v| v.audio_mode.as_deref()).unwrap_or("duck"),
+                    "targetDurationSec": opts.and_then(|v| v.target_duration_sec),
+                    "bgmStartSec": opts.and_then(|v| v.bgm_start_sec),
+                    "aspectRatio": opts.and_then(|v| v.aspect_ratio.as_deref()).unwrap_or(&settings.aspect_ratio),
+                    "outputDir": resolve_output_dir(&ctx.root), "noLoudnorm": !settings.auto_loudnorm,
+                });
+                let mut cmd = Command::new(node);
+                cmd.arg(ctx.root.join("scripts/editorial-job.cjs"))
+                    .current_dir(&ctx.root).env("RECAP_EDITORIAL_JOB", payload.to_string());
+                configure_no_window(&mut cmd);
+                push_normal(&mut steps, "Codex 원본 분석 · 편집 · MP4 저장", cmd);
+            }
             "full-pipeline" => {
                 if list_dir_files(&ctx.root.join("input/media")).is_empty() {
                     anyhow::bail!("먼저 좌측 '사진·영상' 탭에 회고 영상에 쓸 사진을 올려주세요.");
@@ -2840,7 +2944,11 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
 
     if let Err(e) = build_result {
         let mut st = ctx.jobs.lock().unwrap();
-        st.push_log("err", &format!("[안내] {}", e));
+        if req.action == "editorial-pipeline" {
+            st.push_log("err", &format!("[AI 오류] 연결·입력 확인 실패 · {} 확인 후 자동 편집을 다시 실행하세요.", e));
+        } else {
+            st.push_log("err", &format!("[안내] {}", e));
+        }
         final_status = "failed".to_string();
         final_code = Some(-1);
     } else {
@@ -3107,6 +3215,30 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
         }
     }
 
+    if let Some((path, source, stamp)) = edited_output.filter(|_| final_status == "succeeded") {
+        let update = (|| -> Result<()> {
+            let active = ctx.root.join(crate::safe::TL);
+            anyhow::ensure!(
+                load_settings(&ctx.root).active_project_id == settings.active_project_id
+                    && fs::read(&active)? == source,
+                "출력 중 편집본이 변경되어 새 MP4를 연결하지 않았습니다. 현재 편집본을 다시 출력하세요."
+            );
+            let mut saved: Value = serde_json::from_slice(&source)?;
+            anyhow::ensure!(path.is_file() && saved["editorial"].is_object(), "저장한 편집본을 확인하세요.");
+            saved["editorial"]["outputName"] = json!(path.file_name().unwrap().to_string_lossy());
+            let bytes = serde_json::to_vec_pretty(&saved)?;
+            let version = crate::safe::history(&ctx.root, &settings.active_project_id)
+                .join(format!("v3-{}-edit-editorial.json", stamp));
+            anyhow::ensure!(!version.exists(), "같은 시각의 출력 기록이 있습니다. 다시 시도하세요.");
+            crate::safe::atomic(&version, &bytes)?;
+            crate::safe::atomic(&active, bytes)
+        })();
+        if let Err(e) = update {
+            ctx.jobs.lock().unwrap().push_log("err", &format!("[오류] 재출력 MP4 연결 실패: {}",e));
+            final_status = "failed".to_string();
+            final_code = Some(-1);
+        }
+    }
     if final_status == "succeeded" && req.action == "create-custom-template" {
         let auto_save = req
             .options
@@ -3146,6 +3278,11 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
     if final_status == "succeeded" {
         st.push_log("ok", &format!("[OK] 완료: {}", label));
     }
+    let reason = if req.action == "editorial-pipeline" {
+        Some(st.logs.iter().rev().take_while(|l| !l.text.starts_with("=== 작업 시작"))
+            .find_map(|l| l.text.strip_prefix("[AI 오류] ").map(String::from))
+            .unwrap_or_else(|| "자동 편집 실행 실패 · 로그에서 마지막 단계를 확인한 뒤 다시 실행하세요.".to_string()))
+    } else { None };
     if let Some(rec) = &mut st.current_job {
         if rec.id == job_id {
             if final_status == "succeeded" {
@@ -3158,7 +3295,7 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
                 rec.sub_detail = "사용자가 작업을 중지했습니다.".to_string();
             } else {
                 rec.eta_sec = None;
-                rec.sub_detail = "작업 중 확인이 필요한 오류가 발생했습니다.".to_string();
+                rec.sub_detail = reason.unwrap_or_else(|| "작업 중 확인이 필요한 오류가 발생했습니다.".to_string());
             }
             rec.status = final_status;
             rec.exit_code = final_code;
@@ -3167,6 +3304,73 @@ fn run_job_thread(ctx: Arc<SharedCtx>, req: RunJobRequest, label: String, job_id
     }
     st.active_pid = None;
     st.stop_requested = false;
+}
+
+// Reserve the name in the filesystem. An existence check followed by File::create
+// would let simultaneous uploads truncate each other or an existing project asset.
+fn save_new_upload(
+    target: &Path,
+    requested: &str,
+    body: impl Read,
+    expected: Option<u64>,
+    limit: u64,
+) -> std::io::Result<(String, u64)> {
+    use std::io::{Error, ErrorKind, Write};
+    if sanitize_filename(requested).as_deref() != Some(requested)
+        || requested.starts_with('.') || requested.contains(':') || requested.chars().any(char::is_control)
+    {
+        return Err(Error::new(ErrorKind::InvalidInput, "올바른 파일 이름이 아닙니다."));
+    }
+    let too_large = || Error::new(ErrorKind::InvalidData, "파일 크기는 200MB 이하여야 합니다.");
+    if expected.is_some_and(|n| n > limit) {
+        return Err(too_large());
+    }
+    fs::create_dir_all(target)?;
+    let path = Path::new(requested);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(requested);
+    let suffix = &requested[stem.len()..];
+    let mut name = requested.to_owned();
+    let mut counter = 1u64;
+    let file = loop {
+        match fs::OpenOptions::new().create_new(true).write(true).open(target.join(&name)) {
+            Ok(file) => break file,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                counter += 1;
+                name = format!("{stem}_{counter}{suffix}");
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let result = (|| {
+        let mut writer = BufWriter::new(file);
+        let bytes = std::io::copy(&mut body.take(limit.saturating_add(1)), &mut writer)?;
+        if bytes == 0 {
+            return Err(Error::new(ErrorKind::InvalidData, "빈 파일입니다."));
+        }
+        if bytes > limit {
+            return Err(too_large());
+        }
+        if expected.is_some_and(|n| n != bytes) {
+            return Err(Error::new(ErrorKind::UnexpectedEof, "파일 전송이 중간에 끊겼습니다."));
+        }
+        writer.flush()?;
+        writer.get_ref().sync_all()?;
+        Ok(bytes)
+    })();
+    // The writer has been dropped before cleanup, including on Windows.
+    if result.is_err() {
+        let _ = fs::remove_file(target.join(&name));
+    }
+    result.map(|bytes| (name, bytes))
+}
+
+fn upload_error(error: std::io::Error) -> Response<Cursor<Vec<u8>>> {
+    use std::io::ErrorKind;
+    let status = match error.kind() {
+        ErrorKind::InvalidData | ErrorKind::InvalidInput | ErrorKind::UnexpectedEof => 400,
+        _ => 500,
+    };
+    err_resp(status, &format!("파일을 저장하지 못했습니다. {error}"))
 }
 
 fn handle_upload(req: &mut Request, target_dir: &Path) -> Response<Cursor<Vec<u8>>> {
@@ -3184,18 +3388,18 @@ fn handle_upload(req: &mut Request, target_dir: &Path) -> Response<Cursor<Vec<u8
         return err_resp(400, "Invalid X-Filename header");
     };
 
-    if let Err(e) = fs::create_dir_all(target_dir) {
-        return err_resp(500, &format!("Failed creating directory: {}", e));
+    let ext = Path::new(&filename).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    if target_dir.ends_with("bgm") {
+        if !is_audio_ext(&ext) && ext != "lrc" {
+            return err_resp(400, "지원하는 음악 또는 LRC 가사 파일만 추가할 수 있습니다.");
+        }
+    } else if !is_image_ext(&ext) && !is_video_ext(&ext) {
+        return err_resp(400, "원본 분석을 지원하는 사진 또는 영상 파일만 추가할 수 있습니다.");
     }
-
-    let dest = target_dir.join(&filename);
-    let Ok(file) = File::create(&dest) else {
-        return err_resp(500, "Failed creating output file");
-    };
-    let mut writer = BufWriter::new(file);
-    let Ok(bytes) = std::io::copy(req.as_reader(), &mut writer) else {
-        let _ = fs::remove_file(&dest);
-        return err_resp(500, "Failed streaming upload body");
+    let expected = req.body_length().map(|n| n as u64);
+    let (filename, bytes) = match save_new_upload(target_dir, &filename, req.as_reader(), expected, u64::MAX) {
+        Ok(saved) => saved,
+        Err(e) => return upload_error(e),
     };
 
     json_resp(
@@ -3282,7 +3486,7 @@ fn handle_upload_scene_media(req: &mut Request, root: &Path) -> Response<Cursor<
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let kind = if is_image_ext(&ext) {
+    let kind = if is_preview_image_ext(&ext) {
         "image"
     } else if is_video_ext(&ext) {
         "video"
@@ -3292,39 +3496,23 @@ fn handle_upload_scene_media(req: &mut Request, root: &Path) -> Response<Cursor<
 
     let input_dir = root.join("input/media");
     let pub_dir = root.join("video-engine/public/media");
-    if let Err(e) = fs::create_dir_all(&input_dir) {
-        return err_resp(500, &format!("폴더 생성 실패: {}", e));
-    }
-    if let Err(e) = fs::create_dir_all(&pub_dir) {
-        return err_resp(500, &format!("미디어 공개 폴더 생성 실패: {}", e));
-    }
-
-    let raw_dest = input_dir.join(&orig_name);
     const MAX_MEDIA_BYTES: u64 = 200 * 1024 * 1024;
-    let Ok(file) = File::create(&raw_dest) else {
-        return err_resp(500, "파일 생성에 실패했습니다.");
+    let expected = req.body_length().map(|n| n as u64);
+    let (orig_name, bytes) = match save_new_upload(&input_dir, &orig_name, req.as_reader(), expected, MAX_MEDIA_BYTES) {
+        Ok(saved) => saved,
+        Err(e) => return upload_error(e),
     };
-    let mut writer = BufWriter::new(file);
-    let Ok(bytes) = std::io::copy(&mut req.as_reader().take(MAX_MEDIA_BYTES + 1), &mut writer) else {
-        let _ = fs::remove_file(&raw_dest);
-        return err_resp(500, "업로드 데이터를 저장하지 못했습니다.");
+    let raw_dest = input_dir.join(&orig_name);
+    let public = File::open(&raw_dest).and_then(|file| {
+        save_new_upload(&pub_dir, &format!("UP_{}.{}", now_ms(), ext), file, Some(bytes), MAX_MEDIA_BYTES)
+    });
+    let pub_name = match public {
+        Ok((name, _)) => name,
+        Err(e) => {
+            let _ = fs::remove_file(&raw_dest);
+            return err_resp(500, &format!("장면용 미디어 복사 실패: {}", e));
+        }
     };
-    drop(writer);
-    if bytes == 0 {
-        let _ = fs::remove_file(&raw_dest);
-        return err_resp(400, "빈 파일입니다.");
-    }
-    if bytes > MAX_MEDIA_BYTES {
-        let _ = fs::remove_file(&raw_dest);
-        return err_resp(400, "파일 크기는 200MB 이하여야 합니다.");
-    }
-
-    let ts = now_ms();
-    let pub_name = format!("UP_{}.{}", ts, ext);
-    let pub_dest = pub_dir.join(&pub_name);
-    if let Err(e) = fs::copy(&raw_dest, &pub_dest) {
-        return err_resp(500, &format!("장면용 미디어 복사 실패: {}", e));
-    }
 
     json_resp(
         200,
@@ -4331,7 +4519,7 @@ fn load_media_candidates_for_layout(root: &Path) -> Vec<MediaCandidateScore> {
             .to_ascii_lowercase();
         let kind = if is_video_ext(&ext) {
             "video"
-        } else if is_image_ext(&ext) {
+        } else if is_preview_image_ext(&ext) {
             "image"
         } else {
             continue;
@@ -5139,6 +5327,12 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
     }
     static WRITER: Mutex<()> = Mutex::new(());
     let _write=if !matches!(req.method(),Method::Get|Method::Head)||matches!(path.as_str(),"/api/timeline"|"/api/projects"){Some(WRITER.lock().unwrap_or_else(|e|e.into_inner()))}else{None};
+    if !matches!(req.method(),Method::Get|Method::Head) && path != "/api/jobs/stop"
+        && ctx.jobs.lock().unwrap().current_job.as_ref()
+            .is_some_and(|j| j.status=="running" && j.label=="Codex 원본 기반 자동 편집") {
+        let _ = req.respond(err_resp(409, "자동 편집 중입니다. 완료하거나 중지한 뒤 변경해 주세요."));
+        return;
+    }
     if req.method()==&Method::Post && matches!(path.as_str(),"/api/jobs/run"|"/api/templates/apply"|"/api/custom-templates/apply"){
        if let Err(e)=crate::safe::snapshot(&ctx.root,&load_settings(&ctx.root).active_project_id){let _=req.respond(err_resp(409,&e.to_string()));return;}
     }
@@ -5350,9 +5544,27 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
 
     // REST API Routes
     let resp = match (req.method().clone(), path.as_str()) {
+        (Method::Post,"/api/editorial/graphic") => {
+            let project = load_settings(&ctx.root).active_project_id;
+            let header = |key: &'static str, value: &str| req.headers().iter()
+                .any(|h|h.field.equiv(key) && h.value.as_str()==value);
+            if !header("X-Recap-Editorial","1") || !header("X-Recap-Project",&project) {
+                err_resp(403,"현재 프로젝트에서 그래픽을 다시 열어 주세요.")
+            } else {
+                match read_json_body::<Value>(&mut req).and_then(|v|
+                    studio::local_script(&ctx.root,"scripts/editorial-plan.cjs","revise",&v)) {
+                    Ok(data)=>json_resp(200,data),
+                    Err(e)=>err_resp(400,&format!("그래픽의 크기·문구와 색을 확인하세요. {}", e))
+                }
+            }
+        }
         (Method::Post,"/api/studio")=>match studio::rpc(&mut req,&ctx.root){Ok(data)=>json_resp(200,data),Err(e)=>err_resp(409,&e.to_string())},
         (Method::Get, "/api/health") => {
-            json_resp(200, json!({ "ok": true, "app": "recap-studio", "version": "3.0.0-rc.1" }))
+            json_resp(200, json!({
+                "ok": true, "app": "recap-studio", "version": env!("CARGO_PKG_VERSION"),
+                "workspaceId": health_path_id(&ctx.root),
+                "coreId": health_path_id(&ctx.exe_path)
+            }))
         }
         (Method::Get, "/api/fonts") => {
             json_resp(200, json!({ "fonts": list_custom_fonts(&ctx.root) }))
@@ -5406,7 +5618,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                 200,
                 json!({
                     "ok": true,
-                    "version": "3.0.0-rc.1",
+                    "version": "3.0.0-ai.2",
                     "workspaceRoot": if is_help_capture_mode() { "C:\\RecapDemo".into() } else { ctx.root.to_string_lossy().to_string() },
                     "outputDir": if is_help_capture_mode() { "C:\\RecapDemo\\out".into() } else { out_dir.to_string_lossy().to_string() },
                     "outputName": settings.output_name,
@@ -5858,7 +6070,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         .to_ascii_lowercase();
                     let kind = if is_video_ext(&ext) {
                         "video"
-                    } else if is_image_ext(&ext) {
+                    } else if is_preview_image_ext(&ext) {
                         "image"
                     } else {
                         return None;
@@ -6122,7 +6334,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         .to_ascii_lowercase();
                     let kind = if is_video_ext(&ext) {
                         "video"
-                    } else if is_image_ext(&ext) {
+                    } else if is_preview_image_ext(&ext) {
                         "image"
                     } else {
                         return None;
@@ -6245,7 +6457,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
         (Method::Get,"/api/versions")=>{
           let dir=crate::safe::history(&ctx.root,&load_settings(&ctx.root).active_project_id);
           let mut files:Vec<_>=list_dir_files(&dir).into_iter().map(|x|x.0).filter(|n|n.starts_with("v3-")&&n.ends_with(".json")).collect();files.sort();files.reverse();
-          let data=files.iter().find(|n|query==format!("name={}",n)).and_then(|n|fs::read(dir.join(n)).ok()).and_then(|b|serde_json::from_slice::<Value>(&b).ok());
+            let data=files.iter().find(|n|query==format!("name={}",n)).and_then(|n|fs::read_to_string(dir.join(n)).ok()).and_then(|b|serde_json::from_str::<Value>(b.trim_start_matches('\u{feff}')).ok());
           json_resp(200,json!({"files":files,"timeline":data}))
         }
         (Method::Post, "/api/timeline") => match read_json_body::<Value>(&mut req) {
@@ -6305,6 +6517,12 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
         },
         (Method::Post, "/api/jobs/run") => match read_json_body::<RunJobRequest>(&mut req) {
             Ok(job_req) => {
+                if job_req.action == "editorial-pipeline" &&
+                    (!req.headers().iter().any(|h| h.field.equiv("X-Recap-Editorial") && h.value.as_str() == "1")
+                    || job_req.editorial_consent != Some(true)) {
+                    let _ = req.respond(err_resp(403, "편집 화면에서 Codex 전송 동의를 확인해 주세요."));
+                    return;
+                }
                 let mut st = ctx.jobs.lock().unwrap();
                 let is_running = st
                     .current_job
@@ -6338,6 +6556,7 @@ fn dispatch(mut req: Request, ctx: &Arc<SharedCtx>) {
                         ),
                         "local-create" => "로컬 초안 생성".to_string(),
                         "full-pipeline" => "원클릭 자동 제작".to_string(),
+                        "editorial-pipeline" => "Codex 원본 기반 자동 편집".to_string(),
                         other => other.to_string(),
                     };
                     st.current_job = Some(JobRecord {
@@ -6745,7 +6964,7 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("Failed binding {}: {}", bind_addr, e))?,
     );
     let url = format!("http://127.0.0.1:{}", port);
-    println!("[OK] Recap Studio v3.0.0-rc.1 GUI server running at {}", url);
+    println!("[OK] Recap Studio v3.0.0-ai.2 GUI server running at {}", url);
     println!("     Workspace: {}", root.display());
 
     if !no_open {
@@ -6789,7 +7008,78 @@ pub fn run_gui_server(root: &Path, port: u16, no_open: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn editorial_consent_is_bound_to_current_project_and_selection() {
+        let temp = std::env::temp_dir().join(format!("recap-consent-{}", std::process::id()));
+        std::fs::create_dir_all(temp.join("input/media")).unwrap();
+        std::fs::write(temp.join("input/media/P.jpg"), b"placeholder").unwrap();
+        let mut req: super::RunJobRequest = serde_json::from_value(serde_json::json!({
+            "action":"editorial-pipeline", "projectId":"active", "mediaNames":["P.jpg"], "bgmNames":[]
+        })).unwrap();
+        assert!(super::approved_inputs(&temp,"other",&req).is_err());
+        assert!(super::approved_inputs(&temp,"active",&req).is_ok());
+        req.bgm_names=Some(vec!["private.mp3".into()]);
+        assert!(super::approved_inputs(&temp,"active",&req).is_err());
+        req.bgm_names=None;
+        std::fs::write(temp.join("input/media/extra.mp4"), b"placeholder").unwrap();
+        assert!(super::approved_inputs(&temp,"active",&req).is_err());
+        std::fs::remove_dir_all(temp).unwrap();
+    }
     use super::*;
+
+    #[test]
+    fn upload_collisions_preserve_originals_and_partial_writes_are_rolled_back() {
+        let dir = std::env::temp_dir().join(format!("recap-upload-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir(&dir).unwrap();
+        let first = "제주.바다.JPG";
+        fs::write(dir.join(first), b"original").unwrap();
+        fs::write(dir.join("제주.바다_2.JPG"), b"second").unwrap();
+        let saved = save_new_upload(&dir, first, &b"new"[..], Some(3), u64::MAX).unwrap();
+        assert_eq!(saved, ("제주.바다_3.JPG".to_string(), 3));
+        assert_eq!(fs::read(dir.join(&saved.0)).unwrap(), b"new");
+        assert!(save_new_upload(&dir, first, &b""[..], None, 10).is_err());
+        assert!(save_new_upload(&dir, first, &b"short"[..], Some(9), 10).is_err());
+        assert!(save_new_upload(&dir, first, &b"too long"[..], None, 3).is_err());
+        assert!(save_new_upload(&dir, "clip.mp4:part.jpg", &b"bad"[..], None, 10).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        assert_eq!(fs::read(dir.join(first)).unwrap(), b"original");
+        assert_eq!(fs::read(dir.join("제주.바다_2.JPG")).unwrap(), b"second");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn simultaneous_scene_copies_have_distinct_public_names_and_complete_bytes() {
+        let dir = std::env::temp_dir().join(format!("recap-public-upload-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir(&dir).unwrap();
+        std::thread::scope(|scope| {
+            for id in 1u8..=4 {
+                let dir = &dir;
+                scope.spawn(move || {
+                    let payload = vec![id; 12801];
+                    let (name, size) = save_new_upload(dir, "UP_123.mp4", payload.as_slice(), None, 20000).unwrap();
+                    assert_eq!(size, payload.len() as u64);
+                    assert_eq!(fs::read(dir.join(name)).unwrap(), payload);
+                });
+            }
+        });
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn editorial_selection_matches_indexable_photos_and_keeps_manual_gif_preview() {
+        let root = std::env::temp_dir().join(format!("recap-index-ext-{}-{}", std::process::id(), now_ms()));
+        let input = root.join("input/media");
+        fs::create_dir_all(&input).unwrap();
+        fs::write(input.join("photo.TIFF"), b"image").unwrap();
+        fs::write(input.join("old.gif"), b"preview").unwrap();
+        let req: RunJobRequest = serde_json::from_value(json!({
+            "action":"editorial-pipeline", "projectId":"project", "mediaNames":["photo.TIFF"], "bgmNames":[]
+        })).unwrap();
+        assert_eq!(approved_inputs(&root, "project", &req).unwrap().0, vec!["photo.TIFF"]);
+        assert!(is_preview_image_ext("gif"));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn test_agent_trigger_is_ascii_single_line_safe() {
@@ -6880,7 +7170,7 @@ mod tests {
         // 2) 구버전 기본 샘플과 일치하면 빈 템플릿으로 마이그레이션
         fs::write(
             tmp.join("input/brief.md"),
-            "- **주제 / 이벤트명**: 2026 여름 제주 수련회 & 여행 회고\n- **메인 타이틀**: blue / summer memories\n- **서브 타이틀**: 우리가 함께 걸었던 여름의 기록\n- 엔딩: \"내년에도, 같은 마음으로 함께 걷자.\"\n",
+            include_str!("../fixtures/legacy-brief.md"),
         )
         .unwrap();
         migrate_legacy_sample_brief(&tmp);
@@ -6897,6 +7187,11 @@ mod tests {
         migrate_legacy_sample_brief(&tmp);
         let preserved = parse_brief(&tmp);
         assert_eq!(preserved.title, "2026 겨울 부산 가족 여행");
+
+        let edited_sample = format!("{}\n개인 메모\n", include_str!("../fixtures/legacy-brief.md"));
+        fs::write(tmp.join("input/brief.md"), &edited_sample).unwrap();
+        migrate_legacy_sample_brief(&tmp);
+        assert_eq!(fs::read_to_string(tmp.join("input/brief.md")).unwrap(), edited_sample);
 
         let _ = fs::remove_dir_all(&tmp);
     }

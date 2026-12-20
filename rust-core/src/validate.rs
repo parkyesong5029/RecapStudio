@@ -106,6 +106,7 @@ pub struct BgmValidation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineSummary {
+    pub editorial: Option<serde_json::Value>,
     #[serde(default)]
     pub demo_only: Option<bool>,
     #[serde(default)]
@@ -885,7 +886,8 @@ pub fn validate_detailed(root: &Path, timeline_path: &Path) -> Result<Validation
                 }
             }
             let max_allowed = if has_overlap { 2 } else { 3 };
-            if count > max_allowed {
+            // One long recording may provide many disjoint shots. Still reject overlapping trims.
+            if count > max_allowed && tl.editorial.is_none() {
                 errors.push(ValidationIssue {
                     code: "media_repetition".into(),
                     severity: "error".into(),
@@ -930,7 +932,7 @@ pub fn validate_detailed(root: &Path, timeline_path: &Path) -> Result<Validation
             let prev = &pair[0];
             let curr = &pair[1];
             let gap = curr.scene_idx.saturating_sub(prev.scene_idx);
-            if gap < 4 {
+            if gap < 4 && !(kind == "video" && tl.editorial.is_some()) {
                 errors.push(ValidationIssue {
                     code: "media_gap_too_short".into(),
                     severity: "error".into(),
@@ -1040,7 +1042,7 @@ pub fn validate_detailed(root: &Path, timeline_path: &Path) -> Result<Validation
                     asset: None,
                 });
             }
-            if same_run == 3 {
+            if same_run == 3 && tl.editorial.is_none() {
                 rep_report.consecutive_type_warnings += 1;
                 rep_report.warning_count += 1;
                 warnings.push(ValidationIssue {

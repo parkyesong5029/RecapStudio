@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recap Studio v3.0.0-rc.1 — 감성 회고영상 제작 스튜디오</title>
+  <title>Recap Studio v3.0.0-ai.2 — 원본 기반 자동 편집</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="/studio-public/type/local.css" />
   <link rel="stylesheet" href="/styles.css" />
@@ -857,6 +857,7 @@
           </div>
 
           <div class="job-mini-steps" id="jobMiniSteps" hidden></div>
+          <div id="editorialNotices" role="status" hidden></div>
           <div class="job-friendly-err" id="jobFriendlyError" hidden></div>
         </div>
 
@@ -870,13 +871,24 @@
             </span>
           </summary>
           <div class="console-log" id="consoleLog" aria-live="polite">
-            <div class="log-line info">Recap Studio v2.7 준비 완료.</div>
+            <div class="log-line info">Recap Studio v3.0.0-ai.2 준비 완료.</div>
           </div>
         </details>
 
         <!-- Friendly Non-Technical Checkboxes + Composer -->
         <div class="composer-box">
-          <div class="ai-options-card">
+          <div class="edit-mode" role="group" aria-label="제작 방식">
+            <button type="button" id="modeEditorial" aria-pressed="false">AI 자동 편집</button>
+            <button type="button" id="modeClassic" aria-pressed="true">기존 편집 · 템플릿</button>
+          </div>
+          <div id="editorialSetup" hidden>
+            <div class="reference-row">
+              <button type="button" id="openReference" class="reference-preview" aria-label="템플릿에서 연출 참고 선택"></button>
+              <div><label for="editorialReference">연출 참고</label><select id="editorialReference"></select></div>
+            </div>
+            <p id="editorialHint"></p>
+          </div>
+          <div class="ai-options-card" id="classicOptions">
             <div class="ai-options-grid">
               <label class="toggle-inline"><input type="checkbox" id="optBeatSync" checked data-help-id="dock.opt-beat" /><span>음악 박자 맞춤</span></label>
               <label class="toggle-inline"><input type="checkbox" id="optAutoCaptions" checked data-help-id="dock.opt-captions" /><span>한글 자막 자동</span></label>
@@ -893,7 +905,7 @@
             </div>
           </div>
 
-          <div class="quick-prompts">
+          <div class="quick-prompts" id="classicPrompts">
             <button type="button" class="chip-btn" data-quick="full" data-help-id="dock.quick-action" title="전체 자동 제작 빠른 요청 문구 넣기" aria-label="전체 자동 제작"><span class="btn-label">전체 자동 제작</span></button>
             <button type="button" class="chip-btn" data-quick="direct" data-help-id="dock.quick-action" title="장면 재구성 빠른 요청 문구 넣기" aria-label="장면 재구성"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-layout-grid"></use></svg><span class="btn-label">장면 재구성</span></button>
             <button type="button" class="chip-btn" data-quick="captions" data-help-id="dock.quick-action" title="자막 다듬기 빠른 요청 문구 넣기" aria-label="자막 다듬기"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-captions"></use></svg><span class="btn-label">자막 다듬기</span></button>
@@ -905,6 +917,7 @@
             placeholder="원하는 구성을 적어요 (Ctrl+Enter)" data-help-id="dock.prompt"></textarea>
 
           <div class="composer-actions">
+            <button type="button" class="btn btn-primary flex-1" id="btnEditorialAuto" hidden title="Codex로 원본을 분석하고 편집본과 MP4 저장 (Ctrl+Enter)">원본으로 자동 편집 · MP4</button>
             <button class="btn btn-primary flex-1" id="btnRunAgent" title="에이전트 요청 보내기 (Ctrl+Enter)" data-help-id="dock.run-agent" aria-label="요청 보내기 (Ctrl+Enter)">요청 보내기</button>
             <button class="btn btn-danger" id="btnStopJob" disabled data-help-id="dock.stop-job" title="실행 중인 작업 중지" aria-label="중지">중지</button>
           </div>
@@ -920,10 +933,33 @@
         <span class="statusbar-sep" aria-hidden="true">·</span>
         <span class="wb-agent-active statusbar-item" id="wbAgentSummary">에이전트 확인 중</span>
         <span class="statusbar-sep" aria-hidden="true">·</span>
-        <span class="statusbar-ver">v3.0.0-rc.1</span>
+        <span class="statusbar-ver">v3.0.0-ai.2</span>
       </div>
     </footer>
   </div>
+
+  <dialog id="editorialConsent" class="v-modal" aria-labelledby="consentTitle">
+    <form method="dialog">
+      <header><h2 id="consentTitle">OpenAI Codex로 보낼 자료</h2></header>
+      <section>
+        <div id="consentSummary"></div>
+        <p>이 PC에서 원본을 분석한 뒤 아래 정보를 Codex CLI를 통해 OpenAI로 보냅니다. 편집안 검증에 실패하면 같은 자료로 한 번 더 요청할 수 있어요. 총 2회까지 계정 사용량이나 요금이 적용될 수 있습니다.</p>
+        <ul>
+          <li>저해상도 사진과 영상 대표 프레임, 상대적 순서, 영상 내 시간과 화면 정보</li>
+          <li>소리가 있는 구간과 시간 표시가 있는 음성 전사문 또는 내장 자막(가능한 경우), 선택한 음악의 강약 정보</li>
+          <li>입력한 기본 정보와 요청, 화면 비율, 길이와 음향 설정, 선택한 템플릿의 대표 이미지와 설명</li>
+        </ul>
+        <div id="consentReference" class="reference-row"></div>
+        <details><summary>사진·영상과 음악 목록</summary><div class="v-list" id="consentFiles"></div></details>
+        <details id="consentTextBox"><summary>기본 정보와 요청 원문</summary><div class="v-list" id="consentText"></div></details>
+        <p class="v-muted">동영상 파일과 음원 파일 자체는 보내지 않습니다. 편집본과 MP4는 새 버전으로 저장하며 잠긴 장면은 유지합니다.</p>
+      </section>
+      <footer>
+        <button type="submit" class="btn btn-secondary" value="cancel" autofocus>취소</button>
+        <button type="submit" class="btn btn-primary" value="agree">전송에 동의하고 편집 시작</button>
+      </footer>
+    </form>
+  </dialog>
 
   <!-- Project Manager Modal (Premiere Pro Style) -->
   <div class="modal-backdrop" id="projectModal" hidden>

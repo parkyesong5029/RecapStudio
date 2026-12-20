@@ -98,10 +98,12 @@ pub(super) fn rpc(req: &mut Request, root: &Path) -> Result<Value> {
     if method == "import" || method == "prepare" {
         crate::safe::snapshot(root, &load_settings(root).active_project_id)?;
     }
+    local_script(root, "scripts/studio.cjs", method, &body)
+}
+
+pub(super) fn local_script(root: &Path, script: &str, method: &str, body: &Value) -> Result<Value> {
     let mut cmd = Command::new("node");
-    cmd.arg(root.join("scripts/studio.cjs"))
-        .arg(method)
-        .current_dir(root)
+    cmd.arg(root.join(script)).arg(method).current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

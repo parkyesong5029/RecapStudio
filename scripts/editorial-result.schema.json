@@ -1,0 +1,521 @@
+{
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "blue-letter",
+        "warm-retreat",
+        "sunny-travel",
+        "autumn-memory",
+        "cinema-teal",
+        "film-kodak",
+        "neon-pulse",
+        "editorial-mono",
+        "city-night",
+        "minimal-sand",
+        "pastel-wes",
+        "vivid-adventure"
+      ]
+    },
+    "musicVolume": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string"
+          },
+          "durationSec": {
+            "type": "number"
+          },
+          "startSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transitionIn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "fade",
+                  "light-leak"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transitionDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "musicUnderLive": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "musicGain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "movement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "zoom-in",
+                  "zoom-out",
+                  "pan-left",
+                  "pan-right"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "focusX": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "focusY": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "quote",
+                      "title"
+                    ]
+                  },
+                  "transcriptIndex": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "text": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "position": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "lower-third",
+                          "top-left",
+                          "bottom-center"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "transcriptIndex",
+                  "text",
+                  "position"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "graphic": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "width": {
+                    "type": "number"
+                  },
+                  "height": {
+                    "type": "number"
+                  },
+                  "shapes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "rect",
+                            "line",
+                            "circle",
+                            "text"
+                          ]
+                        },
+                        "color": {
+                          "type": "string"
+                        },
+                        "x": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "y": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "height": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "radius": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "x1": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "x2": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "y1": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "y2": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "fontFamily": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "sans",
+                                "serif",
+                                "mono"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "fontSize": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "color",
+                        "x",
+                        "y",
+                        "width",
+                        "height",
+                        "radius",
+                        "x1",
+                        "x2",
+                        "y1",
+                        "y2",
+                        "text",
+                        "fontFamily",
+                        "fontSize"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "fadeInSec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height",
+                  "shapes",
+                  "fadeInSec"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audioTailSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cover",
+                  "contain"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matteColor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "assetId",
+          "durationSec",
+          "startSec",
+          "transitionIn",
+          "transitionDurationSec",
+          "volume",
+          "musicUnderLive",
+          "musicGain",
+          "movement",
+          "focusX",
+          "focusY",
+          "caption",
+          "graphic",
+          "audioTailSec",
+          "fit",
+          "matteColor"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "lookPreset": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "clean",
+            "cinema-grade",
+            "vintage-35mm",
+            "bright-airy",
+            "moody-night",
+            "pastel-film"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "musicFadeInSec": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "musicFadeOutSec": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "theme",
+    "musicVolume",
+    "scenes",
+    "lookPreset",
+    "musicFadeInSec",
+    "musicFadeOutSec"
+  ],
+  "additionalProperties": false
+}

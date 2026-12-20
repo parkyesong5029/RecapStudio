@@ -89,6 +89,12 @@ export const PortraitModeSchema = z.enum([
 ]);
 
 export const MediaItemSchema = z.object({
+  originalName: z.string().optional(),
+  sourceDurationSec: z.number().positive().optional(),
+  sourceSoundRanges: z.array(z.tuple([z.number().nonnegative(), z.number().nonnegative()])).optional(),
+  audioTailSec: z.number().min(0).max(15).optional(),
+  fit: z.enum(['cover', 'contain']).optional(),
+  matteColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
   soundWindows:z.array(z.tuple([z.number().nonnegative(),z.number().nonnegative()])).optional(),
   preserveFrame:z.boolean().optional(),
   lightGain:z.number().min(.9).max(1.1).optional(),
@@ -112,6 +118,7 @@ export const MediaItemSchema = z.object({
 export type MediaItem = z.infer<typeof MediaItemSchema>;
 
 export const ImageOverlaySchema = z.object({
+  fadeInSec: z.number().min(0).max(2).optional(),
   id: z.string().min(1),
   src: z.string().min(1),
   x: z.number().min(-400).max(3840),
@@ -129,6 +136,7 @@ export const ImageOverlaySchema = z.object({
 export type ImageOverlayConfig = z.infer<typeof ImageOverlaySchema>;
 
 export const CaptionSchema = z.object({
+  transcriptSource: z.enum(['embedded-subtitles','local-whisper','supplied']).optional(),
   text: z.string().min(1),
   position: z
     .enum(['bottom-center', 'top-left', 'center', 'lower-third', 'mid-left'])
@@ -136,6 +144,7 @@ export const CaptionSchema = z.object({
   style: z.enum(['handwritten', 'clean', 'note-tag']).default('handwritten'),
   fontFamily: FontFamilyIdSchema.optional(),
   delaySec: z.number().min(0).optional(),
+  endSec: z.number().positive().optional(),
   offsetX: z.number().min(-900).max(900).optional(),
   offsetY: z.number().min(-900).max(900).optional(),
 });
@@ -197,6 +206,8 @@ export const DirectionSchema=z.object({
 });
 export type Direction=z.infer<typeof DirectionSchema>;
 export const SceneSchema = z.object({
+  editorial: z.boolean().optional(),
+  musicGain: z.number().min(0).max(1).optional(),
   locked:z.boolean().optional(),
   direction:DirectionSchema.optional(),
   id: z.string().min(1),
@@ -304,6 +315,7 @@ export const BgmTrackSchema = z.object({
 export type BgmTrack = z.infer<typeof BgmTrackSchema>;
 
 export const TimelineSchema = z.object({
+  editorial: z.object({version: z.literal(1)}).passthrough().optional(),
   demoOnly: z.boolean().optional(),
   title: z.string().optional(),
   templateId: z.string().optional(),
@@ -335,6 +347,53 @@ export const TimelineSchema = z.object({
 export type TimelineData = z.infer<typeof TimelineSchema>;
 
 export function computeTotalFrames(timeline: TimelineData): number {
-  const totalSec = timeline.scenes.reduce((acc, s) => acc + s.durationSec, 0);
-  return Math.max(1, Math.round(totalSec * timeline.fps));
+  // Match each Sequence and editor cut boundary, including short fractional cuts.
+  return timeline.scenes.reduce((frames, scene) =>
+    frames + Math.max(1, Math.round(scene.durationSec * timeline.fps)), 0);
+}
+
+type MusicCue = {
+  scene: Pick<SceneConfig, 'musicGain' | 'locked'>;
+  startFrame: number;
+  durationFrames: number;
+};
+
+// Smooth on the louder side of each cut. A silent scene must stay silent for
+// its entire length, even when the adjacent clip resumes at full volume.
+export function sceneMusicGain(cues: MusicCue[], frame: number, fps: number): number {
+  const i = cues.findIndex(c => frame >= c.startFrame && frame < c.startFrame + c.durationFrames);
+  if (i < 0) return 1;
+  const {scene, startFrame, durationFrames} = cues[i];
+  const gain = scene.musicGain ?? 1;
+  if (gain === 0 || scene.locked) return gain;
+  const ramp = Math.min(Math.round(0.16 * fps), Math.floor((durationFrames - 1) / 2));
+  if (ramp <= 0) return gain;
+  const local = frame - startFrame;
+  const atStart = local < ramp;
+  const distance = atStart ? local : durationFrames - 1 - local;
+  const other = cues[atStart ? i-1 : i+1]?.scene;
+  if (!other || distance >= ramp) return gain;
+  const edge = Math.min(gain, other.musicGain ?? 1);
+  return edge + (gain - edge) * Math.max(0, distance) / ramp;
+}
+
+// L-cuts are one continuous audio take. A later manual trim or a scene lock
+// must not extend that take beyond its source or over another speaker.
+export function audioTailFrames(timeline: TimelineData, index: number): number {
+  const { scenes, fps } = timeline;
+  const scene = scenes[index];
+  const media = scene.media;
+  if (scene.type !== 'single' || media?.kind !== 'video' || !media.audioTailSec ||
+      !media.sourceDurationSec || !media.volume) return 0;
+  const remaining = Math.floor(media.sourceDurationSec * fps + 1e-6)
+    - Math.round((media.startFromSec ?? 0) * fps) - Math.round(scene.durationSec * fps);
+  const desired = Math.min(remaining, Math.round(media.audioTailSec * fps));
+  let available = 0;
+  for (let i = index + 1; available < desired && i < scenes.length; i++) {
+    const next = scenes[i];
+    if (next.locked || next.type !== 'single' || !next.media ||
+        (next.media.kind === 'video' && (next.media.volume ?? (next.media.duckBgm ? 1 : 0)) > 0)) break;
+    available += Math.max(1, Math.round(next.durationSec * fps));
+  }
+  return Math.max(0, Math.min(available, desired));
 }

@@ -87,6 +87,9 @@ pub(crate) fn detect_browser(explicit: Option<String>) -> Option<String> {
     if let Some(b) = explicit {
         return Some(b);
     }
+    if let Ok(browser) = std::env::var("RECAP_BROWSER_EXECUTABLE") {
+        if Path::new(&browser).is_file() { return Some(browser); }
+    }
     if !cfg!(windows) {
         for cand in [
             "/usr/bin/google-chrome",
@@ -355,7 +358,7 @@ pub fn compute_engine_source_hash(engine_dir: &Path) -> Result<String> {
             // Changes to timeline.json are passed via --props and must NEVER bust bundle cache
             let rel = p.strip_prefix(engine_dir).unwrap_or(p);
             let rel_s = rel.to_string_lossy().replace('\\', "/");
-            if rel_s == "src/data/timeline.json" {
+            if rel_s == "src/data/timeline.json" || rel_s.starts_with("src/data/.editorial-") {
                 continue;
             }
             files.push(p.to_path_buf());

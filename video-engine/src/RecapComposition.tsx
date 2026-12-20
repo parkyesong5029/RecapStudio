@@ -12,6 +12,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import type { ImageOverlayConfig, SceneConfig, TimelineData } from './schema/timeline';
+import { audioTailFrames, sceneMusicGain } from './schema/timeline';
 import { resolvePalette } from './themes/palettes';
 import { ensureFontsLoaded, SceneFontProvider } from './utils/fonts';
 import { CustomSceneHost } from './components/custom/CustomSceneHost';
@@ -36,20 +37,23 @@ interface ScheduledScene {
   startFrame: number;
   durationFrames: number;
   startSec: number;
-  duckTarget: number;
+  tail: number;
 }
 
 const SceneImageOverlays: React.FC<{
   overlays?: ImageOverlayConfig[];
 }> = ({ overlays }) => {
   const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
   if (!overlays || overlays.length === 0) return null;
 
   return (
     <>
       {overlays.map((ov) => {
         const targetOp = Math.min(1, Math.max(0.05, ov.opacity ?? 1));
-        const op = interpolate(frame, [0, 12], [0, targetOp], {
+        const fade = ov.fadeInSec == null ? 12 :
+          Math.min(Math.floor(durationInFrames / 2), Math.round(fps * ov.fadeInSec));
+        const op = fade === 0 ? targetOp : interpolate(frame, [0, fade], [0, targetOp], {
           extrapolateLeft: 'clamp',
           extrapolateRight: 'clamp',
         });
@@ -209,7 +213,9 @@ const SceneContent: React.FC<{
   };
 
   // Gentle soft fade-in if transitionIn === 'fade'
-  const fadeFrames = Math.max(6, Math.round(Math.min(0.4, scene.transitionDurationSec ?? 0.4) * fps));
+  const fadeFrames = scene.editorial
+    ? Math.max(1, Math.min(Math.floor(durationFrames / 2), Math.round((scene.transitionDurationSec ?? 0.25) * fps)))
+    : Math.max(6, Math.round(Math.min(0.4, scene.transitionDurationSec ?? 0.4) * fps));
 
   return (
     <SceneFontProvider titleFontId={titleFontId} captionFontId={captionFontId}>
@@ -242,6 +248,7 @@ const SceneContent: React.FC<{
           {scene.caption && (
             <EmotionalCaption
               caption={scene.caption}
+              editorial={scene.editorial}
               sceneDurationFrames={durationFrames}
               palette={palette}
             />
@@ -396,10 +403,9 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
   const scheduled: ScheduledScene[] = [];
   const duckWindows:Array<[number,number,number]>=[];
   let cursor = 0;
-  let secCursor = 0;
-
-  for (const scene of props.scenes) {
+  for (const [index, scene] of props.scenes.entries()) {
     const durFrames = Math.max(1, Math.round(scene.durationSec * fps));
+    const tail = audioTailFrames(props, index);
     const allItems = [
       scene.media,
       scene.leftMedia,
@@ -411,26 +417,29 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
     let duckTarget = 1;
     for (const m of allItems) {
       if (!m) continue;
+      if (scene.editorial && m.volume === 0) continue;
       if (m.duckBgm || (typeof m.bgmDuckLevel === 'number' && m.bgmDuckLevel < 1)) {
         const level = Math.min(1, Math.max(0, m.bgmDuckLevel ?? 0.22));
-        if(m.soundWindows?.length){
-          for(const [a,b] of m.soundWindows){
-            const start=Math.round(a*fps),end=Math.min(durFrames,Math.round(b*fps));
-            if(end>start)duckWindows.push([cursor+start,cursor+end,level]);
+        const windows = m.soundWindows ?? m.sourceSoundRanges;
+        const offset = m.soundWindows ? 0 : (m.startFromSec ?? 0);
+        if (windows?.length) {
+          for (const [a,b] of windows) {
+            const start = Math.max(0, Math.round((a-offset)*fps));
+            const end = Math.min(durFrames + tail, Math.round((b-offset)*fps));
+            if (end > start) duckWindows.push([cursor+start,cursor+end,level]);
           }
-        }else duckTarget = Math.min(duckTarget, level);
+        } else duckTarget = Math.min(duckTarget, level);
       }
     }
     scheduled.push({
       scene,
       startFrame: cursor,
       durationFrames: durFrames,
-      startSec: secCursor,
-      duckTarget,
+      startSec: cursor / fps,
+      tail,
     });
-    if(duckTarget<.999)duckWindows.push([cursor,cursor+durFrames,duckTarget]);
+    if(duckTarget<.999)duckWindows.push([cursor,cursor+durFrames+tail,duckTarget]);
     cursor += durFrames;
-    secCursor += scene.durationSec;
   }
 
   const fadeInFrames = Math.round((props.bgm.fadeInSec ?? 1.0) * fps);
@@ -439,7 +448,8 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
 
   const bgmMultiplierAtGlobalFrame = (f: number) => {
     if(props.audition==='live')return 0;
-    let mult = 1;
+    let mult = sceneMusicGain(scheduled, f, fps);
+    if (mult === 0) return 0;
     if (fadeInFrames > 0 && f < fadeInFrames) {
       mult *= interpolate(f, [0, fadeInFrames], [0, 1], { extrapolateRight: 'clamp' });
     }
@@ -532,13 +542,21 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
             </Sequence>
           );
         })
-      ) : (
+      ) : (props.bgm.volume ?? 0.85) > 0 ? (
         <Audio
           src={staticFile(props.bgm.src)}
           startFrom={Math.round((props.bgm.startFromSec ?? 0) * fps)}
           volume={bgmVolume}
         />
-      )}
+      ) : null}
+
+      {scheduled.map(({ scene, tail, startFrame, durationFrames }) => tail && scene.media ? (
+        <Sequence key={'live-' + scene.id} from={startFrame} durationInFrames={durationFrames + tail}>
+          <Audio src={staticFile(scene.media.src)}
+            startFrom={Math.round((scene.media.startFromSec ?? 0) * fps)}
+            volume={scene.media.volume} />
+        </Sequence>
+      ) : null)}
 
       <LookGradeLayer lookPreset={props.lookPreset ?? 'clean'}>
         {scheduled.map((s) => (
@@ -548,7 +566,8 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
           durationInFrames={s.durationFrames}
         >
           <SceneContent
-            scene={s.scene}
+            scene={s.tail && s.scene.media
+              ? {...s.scene, media: {...s.scene.media, volume: 0}} : s.scene}
             durationFrames={s.durationFrames}
             startSec={s.startSec}
             beatTimesSec={props.beatTimesSec}
@@ -563,14 +582,16 @@ export const RecapComposition: React.FC<TimelineData> = (props) => {
 
       {/* Transition curtains centered over scene cut boundaries */}
       {scheduled.map((s, idx) => {
-        if (idx === 0) return null;
+        if (idx === 0 && !s.scene.editorial) return null;
         const tType = s.scene.transitionIn;
         if (tType === 'none' || tType === 'fade') return null;
 
         const rawTransSec = s.scene.transitionDurationSec ?? 0.4;
         const clampedTransSec = tType === 'light-leak' ? Math.min(rawTransSec, 0.6) : rawTransSec;
-        const transFrames = Math.max(8, Math.round(clampedTransSec * fps));
-        const half = Math.floor(transFrames / 2);
+        const transFrames = s.scene.editorial
+          ? Math.min(s.durationFrames, Math.max(2, Math.round(rawTransSec * fps)))
+          : Math.max(8, Math.round(clampedTransSec * fps));
+        const half = s.scene.editorial && scheduled[idx-1]?.scene.locked ? 0 : Math.floor(transFrames / 2);
         const fromFrame = Math.max(0, s.startFrame - half);
 
         return (

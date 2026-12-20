@@ -1,6 +1,6 @@
 [package]
 name = "recap-core"
-version = "3.0.0-rc.1"
+version = "3.0.0-ai.2"
 edition = "2021"
 description = "Native multi-threaded SIMD audio/media/render engine and Desktop Studio GUI for Recap Studio"
 

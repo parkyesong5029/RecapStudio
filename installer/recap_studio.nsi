@@ -3,7 +3,7 @@ SetCompress off
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
-!define VERSION "3.0.0-rc.1"
+!define VERSION "3.0.0-ai.2"
 !define APP "Recap Studio ${VERSION}"
 !define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\RecapStudio3-${VERSION}"
 Name "${APP}"

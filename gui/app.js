@@ -269,6 +269,10 @@
 
   const state = {
     selectedAgentId: 'claude',
+    editorialMode: false,
+    editorialReference: null,
+    editorialNotices: new Set(),
+    lastModeAgent: null,
     agents: [],
     briefTheme: 'warm-retreat',
     templateId: 'auto',
@@ -485,7 +489,8 @@
     } else if (isStopped) {
       head.innerHTML = `${icon('square', 'ic-sm')}<span>작업을 멈췄어요</span>`;
     } else {
-      head.textContent = isReadinessComplete() ? '제작할 수 있어요' : '소재를 추가해 주세요';
+      const ready = state.editorialMode ? $('pillMedia').classList.contains('ready') : isReadinessComplete();
+      head.textContent = ready ? '제작할 수 있어요' : '소재를 추가해 주세요';
     }
 
     if (sub) {
@@ -560,7 +565,7 @@
         const rawErr = `${job.subDetail || ''} ${job.label || ''}`;
         errEl.innerHTML = '';
         const msgSpan = document.createElement('span');
-        msgSpan.textContent = formatFriendlyErrorLine(job.subDetail || job.label);
+        msgSpan.textContent = isEditorialJob(job) ? job.subDetail : formatFriendlyErrorLine(job.subDetail || job.label);
         errEl.appendChild(msgSpan);
         const solveBtn = document.createElement('button');
         solveBtn.type = 'button';
@@ -574,6 +579,14 @@
           if (typeof window.__recapOpenHelp === 'function') window.__recapOpenHelp(anchor);
         });
         errEl.appendChild(solveBtn);
+        if (isEditorialJob(job)) {
+          const retry = document.createElement('button');
+          retry.className = 'help-solve-link';
+          retry.type = 'button';
+          retry.textContent = '전송 내용 확인 후 다시 시도';
+          retry.onclick = () => { setEditingMode(true); $('btnEditorialAuto').click(); };
+          errEl.appendChild(retry);
+        }
       } else {
         errEl.hidden = true;
         errEl.textContent = '';
@@ -670,9 +683,7 @@
     if (clean.startsWith('cutouts/')) {
       return `/api/file/cutouts/${encodeURIComponent(clean.slice('cutouts/'.length))}`;
     }
-    if (clean.startsWith('custom_assets/')) {
-      return `/api/file/custom-assets/${encodeURIComponent(clean.slice('custom_assets/'.length))}`;
-    }
+    if (clean.startsWith('custom_assets/')) return '/studio-public/' + clean.split('/').map(encodeURIComponent).join('/');
     return `/api/file/public-media/${encodeURIComponent(clean)}`;
   }
 
@@ -1187,7 +1198,10 @@
       }
     }
 
-    $('customAgentWrap').hidden = state.selectedAgentId !== 'custom';
+    if (state.lastModeAgent !== state.selectedAgentId) {
+      state.lastModeAgent = state.selectedAgentId;
+      setEditingMode(state.selectedAgentId === 'codex');
+    }
     const cur = state.agents.find((a) => a.id === state.selectedAgentId);
     if (cur) {
       const stTxt = cur.statusLabel || (cur.id === 'custom' ? '사용자 지정' : cur.installed ? '연결됨' : '설치 안 됨');
@@ -1219,6 +1233,7 @@
 
   function durationText() {
     const sec = getConfiguredDurationSec();
+    if (sec === null && state.editorialMode) return '원본에 맞춤';
     if (Number.isNaN(sec)) return '5초 이상으로 입력하세요';
     if (sec === null) return state.audioDurationSec ? `음악 전체 (${formatDurationKo(state.audioDurationSec)})` : '음악 전체';
     if (state.bgmStartSec != null) return `60초 하이라이트 (${durationClock(state.bgmStartSec)}~${durationClock(state.bgmStartSec + 60)})`;
@@ -1275,15 +1290,21 @@
       $('briefKeyScenes').value = b.keyScenes || '';
       $('briefAudioMode').value = b.audioMode || 'duck';
       state.templateId = b.templateId || 'auto';
+      if (state.durationProject !== b.projectId) {
+        state.editorialReference = state.timeline?.editorial?.templateId || null;
+        $('agentPromptInput').value = '';
+      }
       selectThemeCard(b.theme || 'warm-retreat');
       state.legacyCandidate = false;
       state.portraitSuggestion = false;
       state.durationChoiceConfirmed = b.durationChoiceConfirmed;
       state.durationProject = b.projectId;
       state.legacyShown = false;
-      syncAspectUi(b.aspectRatio || '16:9');
+      syncAspectUi((state.timeline?.editorial && state.timeline.aspectRatio) || b.aspectRatio || '16:9');
       state.legacyCandidate = b.legacyDuration && isPortrait(b.aspectRatio) && b.targetDurationSec === 60 && b.bgmStartSec == null;
       syncDurationInputs(b.targetDurationSec ?? null, b.bgmStartSec ?? null);
+      syncEditorialReference();
+      renderTemplatesTab();
       updateBriefTemplateCard();
     } catch (e) {
       console.error('loadBrief err', e);
@@ -1912,51 +1933,81 @@
   }
 
   // ---------- Preview & Output Storage Picker ----------
-  async function loadOutputs(forceReload = false) {
+  // The output directory is shared across projects. Only the timeline itself
+  // identifies its final AI export. A draft is tied to this specific request.
+  function chooseOutput(files, timeline, previous, completed) {
+    if (completed?.action === 'render-still') {
+      const still = files.find(f => f.name === 'still_preview.png');
+      if (still) return still;
+    }
+    if (timeline?.editorial) {
+      if (completed?.action === 'render-draft') {
+        const draft = files.find(f => /^AI-Recap-preview-\d+\.mp4$/i.test(f.name) && !completed.priorFiles.has(f.name));
+        if (draft) return draft;
+      }
+      return files.find(f => f.kind === 'video' && f.name === timeline.editorial.outputName);
+    }
+    const manual = files.filter(f => !/^AI-Recap-/i.test(f.name));
+    return manual.find(f => f.name === previous) || manual.find(f => f.kind === 'video') || manual[0];
+  }
+
+  async function restorePreview() {
+    state.editorialReference = state.timeline?.editorial?.templateId || null;
+    if (state.timeline?.aspectRatio) syncAspectUi(state.timeline.aspectRatio);
+    syncEditorialReference();
+    updateBriefTemplateCard();
+    renderTemplatesTab();
+    await loadOutputs();
+  }
+
+  async function loadOutputs(forceReload = false, completed = null) {
+    const token = state.outputsRequest = Symbol('outputs');
     try {
       const res = await apiJson('/api/outputs');
-      state.outputs = res.files || [];
-      const videos = state.outputs.filter((f) => f.kind === 'video');
-      const images = state.outputs.filter((f) => f.kind === 'image');
-
-      if (!state.outputs.length) {
-        $('previewToolbar').hidden = true;
-        $('videoPlayerWrap').hidden = true;
-        $('previewEmptyState').hidden = false;
-        return;
-      }
-
-      $('previewToolbar').hidden = false;
-      $('previewEmptyState').hidden = true;
-      $('videoPlayerWrap').hidden = false;
-
+      if (token !== state.outputsRequest) return;
+      state.outputs = (res.files || []).filter(f => !f.name.startsWith('.editorial-pending-'));
       const sel = $('outputSelect');
-      const prevVal = sel.value;
-      sel.innerHTML = state.outputs
+      const request = completed?.project === state.activeProjectId ? completed : null;
+      const target = chooseOutput(state.outputs, state.timeline, forceReload ? '' : sel.value, request);
+      sel.innerHTML = (target ? '' : '<option value="" disabled>현재 버전의 출력 없음</option>') + state.outputs
         .map(
           (f) =>
             `<option value="${escapeHtml(f.name)}">${f.kind === 'video' ? '영상' : '사진'} · ${escapeHtml(f.name)} (${formatBytes(f.sizeBytes)})</option>`
         )
         .join('');
 
-      const target = forceReload
-        ? (videos[0] || state.outputs.find((f) => f.name === prevVal) || images[0] || state.outputs[0])
-        : (state.outputs.find((f) => f.name === prevVal) || videos[0] || images[0] || state.outputs[0]);
-      sel.value = target.name;
-      displayOutput(target, forceReload);
+      sel.value = target?.name || '';
+      displayOutput(target, forceReload, request);
     } catch (e) {
+      if (token !== state.outputsRequest) return;
+      state.outputs = [];
+      $('outputSelect').innerHTML = '';
+      displayOutput();
+      toast('출력 목록을 열지 못했어요. 출력 폴더를 확인하고 다시 열어 주세요.', 'err');
       console.error('outputs err', e);
     }
   }
 
-  function displayOutput(fileObj, forceReload = false) {
-    if (!fileObj) return;
-    $('vJump').hidden = fileObj.kind !== 'video';
-    $('vStale').dataset.modified=String(fileObj.modifiedMs||0);
-    window.studioV3?.stale();
-    $('outputInfo').textContent = `${formatBytes(fileObj.sizeBytes)}`;
+  function displayOutput(fileObj, forceReload = false, request = null) {
+    $('previewToolbar').hidden = !state.outputs.length && !state.timeline?.editorial;
+    $('previewEmptyState').hidden = !!fileObj;
+    $('videoPlayerWrap').hidden = !fileObj;
+    $('outputInfo').textContent = fileObj ? formatBytes(fileObj.sizeBytes) : '';
+    window.studioV3?.setPreview(fileObj, request);
     const videoEl = $('mainVideoPlayer');
     const imgEl = $('mainStillViewer');
+    if (!fileObj) {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      delete videoEl.dataset.src;
+      delete videoEl.dataset.size;
+      videoEl.load();
+      imgEl.removeAttribute('src');
+      document.querySelector('#previewEmptyState .hero-empty-msg').textContent = state.timeline?.editorial
+        ? '현재 버전의 MP4가 출력 폴더에 없습니다. 폴더를 확인하거나 다시 내보내세요.'
+        : '소재를 추가하면 여기에 미리보기가 표시돼요';
+      return;
+    }
     if (fileObj.kind === 'video') {
       imgEl.hidden = true;
       videoEl.hidden = false;
@@ -2096,6 +2147,21 @@
   function assignMediaToSceneSlot(scene, slotIdx, src, kind, fx, fy) {
     if (!scene || !src) return;
     const targetKind = kind || 'image';
+    if (scene.editorial && scene.type === 'single' && src !== scene.media?.src) {
+      const copy = state.timeline.scenes.find(s => s.media?.src === src)?.media;
+      scene.media = { src, kind: targetKind, focusX: fx ?? 0.5, focusY: fy ?? 0.5, fit: 'cover',
+        originalName: copy?.originalName, sourceDurationSec: copy?.sourceDurationSec };
+      if (targetKind === 'video') {
+        Object.assign(scene.media, { startFromSec: 0, volume: 1, duckBgm: true });
+        if (copy?.sourceDurationSec) {
+          const fps = state.timeline.fps || 30;
+          scene.durationSec = Math.min(scene.durationSec, Math.floor(copy.sourceDurationSec * fps) / fps);
+        }
+      } else scene.media.kenBurns = 'none';
+      // Timed quotations only apply to the source in which they were heard.
+      if (scene.caption?.endSec != null) delete scene.caption;
+      return;
+    }
     if (scene.type === 'split') {
       const key = slotIdx === 1 ? 'rightMedia' : 'leftMedia';
       if (!scene[key]) scene[key] = { src, kind: targetKind, focusX: 0.5, focusY: 0.5 };
@@ -2149,7 +2215,7 @@
     }
     const posStyle = `width:100%;height:100%;object-fit:cover;object-position:${fx}% ${fy}%;display:block;${offsetCss}${extraStyle}`;
     if (item.kind === 'video') {
-      return `<video src="${escapeHtml(url)}#t=0.5" muted playsinline preload="metadata" draggable="false" style="${posStyle}"></video>`;
+      return `<video src="${escapeHtml(url)}#t=${Number(item.startFromSec || 0)}" muted playsinline preload="metadata" draggable="false" style="${posStyle}"></video>`;
     }
     return `<img src="${escapeHtml(url)}" alt="" draggable="false" style="${posStyle}" />`;
   }
@@ -3120,7 +3186,8 @@
       badge.textContent = String(total);
       badge.hidden = false;
     }
-    const totalSec = tl.scenes.reduce((a, s) => a + (Number(s.durationSec) || 0), 0);
+    const fps = tl.fps || 30;
+    const totalSec = tl.scenes.reduce((a, s) => a + Math.max(1, Math.round(s.durationSec * fps)), 0) / fps;
     const { w: tlW, h: tlH } = getTimelineDims();
     $('sceneTotalSpan').textContent = `/ ${total}`;
     $('sceneJumpInput').value = String(state.selectedSceneIdx + 1);
@@ -3153,11 +3220,11 @@
           const thumbUrl = mediaSrcToPreviewUrl(thumb.src);
           mediaHtml =
             thumb.kind === 'video'
-              ? `<video class="sb-film-img" src="${escapeHtml(thumbUrl)}#t=0.5" muted playsinline preload="metadata" draggable="false"></video>`
+              ? `<video class="sb-film-img" src="${escapeHtml(thumbUrl)}#t=${Number(thumb.startFromSec || 0) + Math.min(0.5, s.durationSec / 2)}" muted playsinline preload="metadata" draggable="false"></video>`
               : `<img class="sb-film-img" src="${escapeHtml(thumbUrl)}" alt="장면 ${i + 1}" loading="lazy" draggable="false" />`;
         }
         const durText = `${Number(s.durationSec || 0).toFixed(1)}초`;
-        const typeLabel = typeNames[s.type] || s.type || '장면';
+        const typeLabel = (s.locked ? '잠금 · ' : '') + (s.editorial ? (s.media?.kind === 'video' ? '영상' : '사진') : typeNames[s.type] || s.type || '장면');
         return `<button type="button" class="sb-film-item ${isActive ? 'active' : ''}" data-idx="${i}" draggable="true" role="option" aria-selected="${isActive}" title="#${i + 1} ${escapeHtml(typeLabel)} · ${durText}">${mediaHtml}<span class="sb-film-num">${i + 1}</span><span class="sb-film-meta"><span class="sb-film-type">${escapeHtml(typeLabel)}</span><span class="sb-film-dur">${durText}</span></span></button>`;
       })
       .join('');
@@ -3243,12 +3310,18 @@
     const overlays = Array.isArray(scene.overlays) ? scene.overlays : [];
     const hasOverlay = (t) => overlays.some((o) => o && o.type === t);
 
-    const activeSrcMissingFromPool = activeItem?.src && !state.publicMedia.some((m) => m.src === activeItem.src);
+    const mediaPool = new Map(state.publicMedia.map(m => [m.src, m]));
+    for (const s of tl.scenes) {
+      if (s.editorial && s.media?.src) mediaPool.set(s.media.src, {
+        src: s.media.src, kind: s.media.kind, name: s.media.originalName || s.media.src.split('/').pop(),
+      });
+    }
+    const activeSrcMissingFromPool = activeItem?.src && !mediaPool.has(activeItem.src);
     const mediaOptions = [
       ...(activeSrcMissingFromPool
         ? [`<option value="${escapeHtml(activeItem.src)}" data-kind="${escapeHtml(activeItem.kind || 'image')}" selected>현재 적용됨 (${escapeHtml(String(activeItem.src).split('/').pop())})</option>`]
         : []),
-      ...state.publicMedia.map(
+      ...Array.from(mediaPool.values()).map(
         (m) => `<option value="${escapeHtml(m.src)}" data-kind="${m.kind}" ${activeItem?.src === m.src ? 'selected' : ''}>${escapeHtml(m.name)} (${m.kind === 'video' ? '영상' : '사진'})</option>`
       ),
     ].join('');
@@ -3294,7 +3367,7 @@
     const aiOverlaysHtml = aiImageOverlays.length
       ? `
         <div class="insp-section">
-          <div class="insp-title"><span>이미지 스티커 (${aiImageOverlays.length})</span></div>
+          <div class="insp-title"><span>그래픽 · 이미지 (${aiImageOverlays.length})</span></div>
           ${aiImageOverlays
             .map(
               (ov, idx) => `
@@ -3302,6 +3375,7 @@
               <span class="ov-row-label" title="${escapeHtml(ov.prompt || ov.src)}">#${idx + 1} ${escapeHtml(ov.prompt || String(ov.src).split('/').pop())} (${Math.round(ov.width || 0)}px)</span>
               <button type="button" class="btn btn-ghost btn-xs btn-del-ai-overlay" data-ov-idx="${idx}">삭제</button>
             </div>
+            <div data-graphic-controls="${idx}"></div>
           `
             )
             .join('')}
@@ -3716,7 +3790,9 @@
       });
     }
 
-    $('inspDurRange').addEventListener('input', (e) => {
+    if (scene.editorial) {
+      window.studioV3.bindEditorialInspector(insp, scene, activeItem, renderSceneNavigator, renderSceneCanvas);
+    } else $('inspDurRange').addEventListener('input', (e) => {
       scene.durationSec = Number(e.target.value);
       $('inspDurVal').textContent = `${scene.durationSec.toFixed(1)}초`;
       renderSceneNavigator();
@@ -3881,10 +3957,7 @@
         const newKind = opt?.dataset.kind || 'image';
         if (!newSrc) return;
         const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
-        if (item) {
-          item.src = newSrc;
-          item.kind = newKind;
-        }
+        if (item) assignMediaToSceneSlot(scene, state.selectedPhotoIdx, newSrc, newKind);
         renderSceneNavigator();
         renderSceneCanvas();
         renderSceneInspector();
@@ -3995,7 +4068,8 @@
           const vid = document.createElement('video');
           vid.src = url;
           vid.crossOrigin = 'anonymous';
-          vid.currentTime = 0.2;
+          const start = Number(item.startFromSec || 0);
+          vid.currentTime = start;
           const Ctx = window.AudioContext || window.webkitAudioContext;
           if (Ctx) {
             if (!_clipPreviewAudioCtx) _clipPreviewAudioCtx = new Ctx();
@@ -4013,6 +4087,9 @@
           vid.onended = () => {
             stopClipAudioPreview();
             if ($('btnPreviewClipAudio')) setBtnLabel($('btnPreviewClipAudio'), '증폭 음량 미리듣기', 'volume-2');
+          };
+          vid.ontimeupdate = () => {
+            if (_clipPreviewVideoEl === vid && vid.currentTime >= start + scene.durationSec + (item.audioTailSec || 0)) vid.onended();
           };
           vid.play().catch((err) => {
             stopClipAudioPreview();
@@ -4036,6 +4113,7 @@
         const item = getActiveMediaItem(scene, state.selectedPhotoIdx);
         if (item) {
           item.duckBgm = e.target.checked;
+          if (!item.duckBgm) delete item.bgmDuckLevel;
           if (e.target.checked && (item.volume == null || Number(item.volume) === 0)) item.volume = 1.0;
           if (e.target.checked && item.bgmDuckLevel == null) item.bgmDuckLevel = 0.22;
           renderSceneInspector();
@@ -4355,10 +4433,10 @@
     renderSceneInspector();
   }
 
-  async function loadTimeline() {
+  async function loadTimeline(discardEdits = false) {
     try {
       const res = await apiJson('/api/timeline');
-      if (window.studioV3?.hasEdits() && res.project && state.activeProjectId===res.project) return;
+      if (!discardEdits && window.studioV3?.hasEdits() && res.project && state.activeProjectId===res.project) return;
       const banner = $('validationBanner');
       if (!res.exists || !res.timeline) {
         state.timeline = null;
@@ -4371,6 +4449,12 @@
         return;
       }
       state.timeline = res.timeline;
+      if (state.editorialReference == null && res.timeline.editorial?.templateId) {
+        state.editorialReference = res.timeline.editorial.templateId;
+        syncEditorialReference();
+        updateBriefTemplateCard();
+        renderTemplatesTab();
+      }
       window.studioV3?.reset(res);
       if (res.timeline.aspectRatio) syncAspectUi(res.timeline.aspectRatio);
       state.lastTimelineFriendlySummary = res.friendlySummary || formatFriendlyValidationText(res, res.timeline);
@@ -4711,6 +4795,8 @@
       $('sceneQuickAttachInput').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        const scene = state.timeline?.scenes?.[state.selectedSceneIdx];
+        const slotIdx = Math.max(0, state.selectedPhotoIdx || 0);
         try {
           const res = await fetch('/api/upload/scene-media', {
             method: 'POST',
@@ -4719,10 +4805,8 @@
           });
           const data = await res.json();
           if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-          await loadPublicMedia();
-          const scene = state.timeline?.scenes?.[state.selectedSceneIdx];
-          if (scene) {
-            const slotIdx = Math.max(0, state.selectedPhotoIdx || 0);
+          await Promise.all([loadPublicMedia(), loadMedia(), loadStatus()]);
+          if (scene && state.timeline?.scenes?.includes(scene)) {
             if (typeof assignMediaToSceneSlot === 'function') {
               assignMediaToSceneSlot(scene, slotIdx, data.src, data.kind);
             } else {
@@ -4753,14 +4837,19 @@
         toast('먼저 왼쪽 기본 정보에서 길이를 설정해요', 'err');
         return;
       }
-      const curTotal = tl.scenes.reduce((a, s) => a + (Number(s.durationSec) || 1), 0);
-      const ratio = target / Math.max(1, curTotal);
-      tl.scenes.forEach((s) => {
-        s.durationSec = Math.max(0.8, Math.round((Number(s.durationSec) || 2) * ratio * 10) / 10);
+      const adjustable = tl.scenes.filter(s => !s.locked && !(s.editorial && s.media?.kind === 'video'));
+      const fixed = tl.scenes.filter(s => !adjustable.includes(s)).reduce((a, s) => a + s.durationSec, 0);
+      if (!adjustable.length || target - fixed < adjustable.length * 0.35) {
+        toast('잠금과 원본 영상 구간을 보존하기 위해 길이를 바꾸지 않았어요. 장면별로 길이를 조정하세요.', 'err');
+        return;
+      }
+      const ratio = (target - fixed) / adjustable.reduce((a, s) => a + s.durationSec, 0);
+      adjustable.forEach(s => {
+        s.durationSec = Math.max(1, Math.round(Math.max(s.editorial ? 0.35 : 0.8, s.durationSec * ratio) * tl.fps)) / tl.fps;
       });
       renderSceneNavigator();
       renderSceneInspector();
-      toast(`전체 길이를 약 ${target}초로 맞췄어요. 상단 저장을 눌러 반영해요`);
+      toast(`전체 길이를 약 ${tl.scenes.reduce((a, s) => a + s.durationSec, 0).toFixed(1)}초로 맞췄어요. 상단 저장을 눌러 반영해요`);
     });
 
     if ($('btnFastVerify')) {
@@ -4771,11 +4860,12 @@
     $('btnQuickEditCaption').addEventListener('click', () => openInlineEdit('caption'));
     $('btnQuickRenderSceneStill').addEventListener('click', () => {
       if (!state.timeline?.scenes?.length) return;
-      let sec = 0;
+      const fps = state.timeline.fps || 30;
+      let frames = 0;
       for (let i = 0; i < state.selectedSceneIdx; i++) {
-        sec += Number(state.timeline.scenes[i].durationSec) || 0;
+        frames += Math.max(1, Math.round(state.timeline.scenes[i].durationSec * fps));
       }
-      sec += (Number(state.timeline.scenes[state.selectedSceneIdx].durationSec) || 2) * 0.5;
+      const sec = (frames + Math.floor(state.timeline.scenes[state.selectedSceneIdx].durationSec * fps / 2)) / fps;
       startJob({ action: 'render-still', sec: Number(sec.toFixed(2)) });
     });
 
@@ -5113,6 +5203,155 @@
   }
 
   // ---------- Jobs, Plain-Korean AI Options & Live Logs ----------
+  function editorialReferences() {
+    return [
+      ...state.templatesCatalog.map(t => ({ id: t.id, name: t.name_ko, image: t.preview_image, description: t.description_ko })),
+      ...state.customTemplates.map(t => ({ id: 'custom:' + t.slug, name: t.nameKo || t.slug,
+        image: '/api/custom-templates/' + encodeURIComponent(t.slug) + '/preview.jpg',
+        description: [t.descriptionKo, t.stylePrompt].filter(Boolean).join(' ') })),
+    ];
+  }
+
+  function selectedTemplate() {
+    return (state.editorialMode ? state.editorialReference : null) ?? state.templateId ?? 'auto';
+  }
+
+  function syncEditorialReference() {
+    const refs = editorialReferences();
+    const select = $('editorialReference');
+    const id = selectedTemplate();
+    select.replaceChildren(new Option('참고 없음 · 원본에 맞춤', 'auto'), ...refs.map(t => new Option(t.name, t.id)));
+    const item = refs.find(t => t.id === id);
+    if (id !== 'auto' && !item) select.add(new Option('참고할 템플릿을 다시 선택하세요', id));
+    select.value = id;
+    const thumbnail = $('openReference');
+    thumbnail.innerHTML = icon('layout-grid');
+    if (item?.image) {
+      const img = new Image();
+      img.alt = item.name;
+      img.onerror = () => {
+        if (thumbnail.contains(img)) {
+          thumbnail.innerHTML = icon('layout-grid');
+          $('editorialHint').textContent = '대표 이미지 미리보기를 읽지 못했어요. 편집 시에도 열리지 않으면 설명과 원본으로 진행합니다.';
+        }
+      };
+      thumbnail.replaceChildren(img);
+      img.src = item.image;
+    }
+    $('editorialHint').textContent = state.selectedAgentId !== 'codex'
+      ? '이 모드는 Codex를 지원합니다. 위의 에이전트 메뉴에서 Codex를 선택하세요.'
+      : item ? 'Codex가 이미지와 설명을 연출에 참고하고, 원본에서 장면과 이야기를 고릅니다.'
+             : 'Codex가 원본에서 이야기를 찾아 편집본과 MP4를 저장합니다. 음악은 선택 사항입니다.';
+    thumbnail.title = item?.description || '템플릿 갤러리 열기';
+  }
+
+  function setEditingMode(automatic) {
+    state.editorialMode = automatic;
+    $('modeEditorial').setAttribute('aria-pressed', String(automatic));
+    $('modeClassic').setAttribute('aria-pressed', String(!automatic));
+    $('editorialSetup').hidden = $('btnEditorialAuto').hidden = !automatic;
+    $('classicOptions').hidden = $('classicPrompts').hidden = $('btnRunAgent').hidden = automatic;
+    $('chkAutoApprove').closest('label').hidden = automatic;
+    $('customAgentWrap').hidden = automatic || state.selectedAgentId !== 'custom';
+    $('agentPromptInput').placeholder = automatic ? '원하는 장면이나 편집 방향 (선택 사항)' : '원하는 구성을 적어요 (Ctrl+Enter)';
+    $('briefDurationMode').options[0].text = automatic ? '원본에 맞춰 AI가 결정' : '배경음악 길이에 자동 맞춤';
+    syncEditorialReference();
+    updateDurationWarnings();
+    updateBriefTemplateCard();
+    renderTemplatesTab();
+    renderJobProgressUI(state.lastJob || { status: 'idle' });
+  }
+
+  function selectReference(id, ratio) {
+    state.editorialReference = id;
+    if (ratio) syncAspectUi(ratio);
+    syncEditorialReference();
+    updateBriefTemplateCard();
+    renderTemplatesTab();
+  }
+
+  // Snapshot the request before showing consent. The local server checks the
+  // project and file list again before starting analysis.
+  async function prepareEditorialJob() {
+    if (state.selectedAgentId !== 'codex') {
+      $('btnAgentMenuToggle').click();
+      throw Error('상단에서 Codex를 선택해 주세요. 설치나 로그인이 필요하면 AI 설정을 여세요.');
+    }
+    const opts = collectAiOptions();
+    if (Number.isNaN(opts.targetDurationSec)) {
+      $('pillDuration').click();
+      throw Error($('durationError').textContent);
+    }
+    const locked = state.timeline?.scenes?.filter(s => s.locked).length || 0;
+    if (locked && locked === state.timeline.scenes.length) throw Error('편집할 장면의 잠금을 먼저 해제하세요.');
+    if (locked && state.timeline.aspectRatio !== opts.aspectRatio) throw Error('잠금 장면과 같은 화면 비율을 선택하세요.');
+    const projectId = state.activeProjectId;
+    const mediaNames = state.mediaFiles.map(f => f.name);
+    if (!mediaNames.length) {
+      $('pillMedia').click();
+      throw Error('사진이나 영상을 먼저 추가하세요.');
+    }
+    if (mediaNames.length > 200) throw Error('한 번에 사진과 영상을 합쳐 200개까지 사용할 수 있어요.');
+    const bgmNames = state.bgmPlaylist.slice(0, 1);
+    const options = {
+      templateId: selectedTemplate(), aspectRatio: opts.aspectRatio, audioMode: $('briefAudioMode').value,
+      targetDurationSec: opts.targetDurationSec, bgmStartSec: opts.bgmStartSec,
+    };
+    const ref = editorialReferences().find(t => t.id === options.templateId);
+    if (!ref && options.templateId !== 'auto') throw Error('선택한 템플릿을 찾지 못했어요. 연출 참고를 다시 선택하세요.');
+    const brief = [
+      ['briefTitle', '제목'], ['briefMainTitle', '영문 제목'], ['briefSubTitle', '부제목'],
+      ['briefDateLocation', '날짜·장소'], ['briefTone', '분위기'], ['briefKeyScenes', '필수 장면'],
+      ['briefOpening', '오프닝 문구'], ['briefEnding', '엔딩 문구'], ['agentPromptInput', '편집 요청'],
+    ];
+    const prompt = brief.filter(([id]) => $(id).value.trim()).map(([id, label]) => label + ' — ' + $(id).value.trim()).join('\n');
+    if (prompt.length > 2700) throw Error('기본 정보와 요청을 합쳐 2,700자 이내로 줄여 주세요.');
+    const dialog = $('editorialConsent');
+    const videos = state.mediaFiles.filter(f => f.kind === 'video').length;
+    $('consentSummary').textContent = [
+      $('activeProjectName').textContent, '사진 ' + (mediaNames.length - videos) + '장', '영상 ' + videos + '개',
+      options.aspectRatio, durationText(), $('briefAudioMode').selectedOptions[0].text,
+      bgmNames.length ? '첫 곡 사용 · ' + bgmNames[0] : '배경음악 없음', locked ? '잠금 ' + locked + '개' : '',
+    ].filter(Boolean).join(' · ');
+    $('consentFiles').textContent = [...mediaNames, ...bgmNames].join('\n');
+    $('consentTextBox').hidden = !prompt;
+    $('consentText').textContent = prompt;
+    $('consentReference').replaceChildren();
+    if (ref) {
+      const img = new Image();
+      img.alt = '대표 이미지 없음 · 설명으로 진행';
+      img.src = ref.image;
+      const info = document.createElement('div');
+      info.textContent = ref.name + ' · ' + ref.description;
+      $('consentReference').append(img, info);
+    }
+    dialog.returnValue = 'cancel';
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    if (dialog.returnValue !== 'agree') return null;
+    return { action: 'editorial-pipeline', agentId: 'codex', projectId, mediaNames, bgmNames, options, prompt, editorialConsent: true };
+  }
+
+  const isEditorialJob = job => job?.label === 'Codex 원본 기반 자동 편집';
+
+  function updateEditorialJob(job, lines) {
+    const active = isEditorialJob(job);
+    const busy = active && job.status === 'running';
+    for (const id of ['centerTab-storyboard', 'centerTab-templates', 'studioPlan', 'modeClassic', 'modeEditorial', 'editorialSetup']) {
+      $(id).inert = busy;
+    }
+    document.querySelector('.pane-left').inert = busy;
+    const panel = $('editorialNotices');
+    if (active) {
+      for (const line of lines) {
+        if (line.text.includes('=== 작업 시작:')) state.editorialNotices.clear();
+        if (line.text.startsWith('[안내]')) state.editorialNotices.add(line.text.slice(4).trim());
+      }
+      panel.textContent = [...state.editorialNotices].join('\n');
+    }
+    panel.hidden = !active || !state.editorialNotices.size;
+  }
+
   function collectAiOptions() {
     return {
       beatSync: $('optBeatSync').checked,
@@ -5142,8 +5381,12 @@
   }
 
   async function pollLogs() {
+    const token = Symbol('log poll');
+    state.logToken = token;
     try {
       const res = await apiJson(`/api/logs?since=${state.logSeq}`);
+      if (state.logToken !== token) return;
+      updateEditorialJob(res.job, res.lines || []);
       if (Array.isArray(res.lines) && res.lines.length) res.lines.forEach(appendLogLine);
       if (typeof res.nextSeq === 'number') state.logSeq = res.nextSeq;
 
@@ -5154,17 +5397,33 @@
         renderJobProgressUI(job);
         $('btnStopJob').disabled = !state.isJobRunning;
         $('btnRunAgent').disabled = state.isJobRunning;
+        $('btnEditorialAuto').disabled = state.isJobRunning;
       } else {
         state.isJobRunning = false;
         renderJobProgressUI({ status: 'idle', progressPct: 0 });
         $('btnStopJob').disabled = true;
         $('btnRunAgent').disabled = false;
+        $('btnEditorialAuto').disabled = false;
       }
 
       if (wasRunning && !state.isJobRunning) {
-        await refreshWorkspace(true);
+        const editorial = isEditorialJob(job);
+        const success = job?.status === 'succeeded';
+        if (success && editorial) state.selectedSceneIdx = state.selectedPhotoIdx = 0;
+        const completed = success ? state.requestedRender : null;
+        state.requestedRender = null;
+        await refreshWorkspace(success, completed);
         if (job?.status === 'succeeded') {
           const scCount = state.timeline?.scenes?.length || 0;
+          if (editorial) {
+            document.querySelector('[data-center-tab="preview"]').click();
+            if (!scCount || !state.timeline?.editorial?.outputName || $('outputSelect').value !== state.timeline.editorial.outputName) {
+              toast('새 편집본과 MP4를 화면에 불러오지 못했어요. 프로젝트를 다시 열고 복원 목록과 출력 폴더를 확인하세요.', 'err');
+              return;
+            }
+            toast(`편집본과 MP4를 저장했어요. ${scCount}개 장면을 장면 편집에서 수정할 수 있습니다.`);
+            return;
+          }
           toast(
             scCount > 0
               ? `완료: ${job.label} (장면 ${scCount}개 반영)`
@@ -5177,13 +5436,21 @@
     } catch {
       // ignore transient shutdown polling errors
     } finally {
-      clearTimeout(state.pollTimer);
-      state.pollTimer = setTimeout(pollLogs, state.isJobRunning ? 400 : 1800);
+      if (state.logToken === token) {
+        clearTimeout(state.pollTimer);
+        state.pollTimer = setTimeout(pollLogs, state.isJobRunning ? 400 : 1800);
+      }
     }
   }
 
   async function startJob(payload) {
     try {
+      if (state.isJobRunning) throw Error('현재 작업이 끝난 뒤 다시 시도하세요.');
+      if (payload.action === 'editorial-pipeline') {
+        if ($('editorialConsent').open) return;
+        payload = await prepareEditorialJob();
+        if (!payload) return;
+      }
       if(state.selectedAgentId==='local'){
         if(payload.action==='full-pipeline')payload.action='local-create';
         if(['agent','create-custom-template'].includes(payload.action)){toast('AI 설정에서 로그인한 도구를 선택해 주세요','err');return;}
@@ -5194,27 +5461,35 @@
       if (
         ['agent', 'local-create', 'full-pipeline', 'create-custom-template', 'render-draft', 'render-final'].includes(
           payload.action
-        )
+        ) && !(payload.action.startsWith('render-') && state.timeline?.scenes?.some(s => s.editorial))
       ) {
         const offset = state.bgmStartSec == null ? '' : ' · 시작 ' + state.bgmStartSec + '초';
         appendLogLine({ level: 'info', text: '길이: ' + durationText() + offset });
-        if (!(await saveBrief(true))) return;
+        if (!(await saveBrief(true))) throw Error('기본 정보를 저장하지 못했어요. 길이와 장면 구성을 확인하세요.');
       }
-      const fullPayload = {
+      const fullPayload = payload.action === 'editorial-pipeline' ? payload : {
         agentId: state.selectedAgentId,
         customTemplate: $('customAgentInput').value.trim(),
         autoApprove: $('chkAutoApprove').checked,
         options: collectAiOptions(),
         ...payload,
       };
+      const requestedRender = payload.action.startsWith('render-') ? {
+        action: payload.action, project: state.activeProjectId,
+        priorFiles: new Set(state.outputs.map(f => f.name)),
+        draft: payload.action === 'render-draft' ? structuredClone(state.timeline) : null,
+      } : null;
       const res = await apiJson('/api/jobs/run', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(payload.action === 'editorial-pipeline' ? { 'X-Recap-Editorial': '1' } : {}) },
         body: JSON.stringify(fullPayload),
       });
+      state.requestedRender = requestedRender;
       state.isJobRunning = true;
+      updateEditorialJob({status: 'running', label: res.label}, []);
       $('btnStopJob').disabled = false;
       $('btnRunAgent').disabled = true;
+      $('btnEditorialAuto').disabled = true;
       renderJobProgressUI({
         status: 'running',
         label: res.label || '진행 중',
@@ -5234,11 +5509,15 @@
   }
 
   function initControls() {
+    $('modeEditorial').onclick = () => setEditingMode(true);
+    $('modeClassic').onclick = () => setEditingMode(false);
+    $('editorialReference').onchange = e => selectReference(e.target.value);
+    $('openReference').onclick = () => document.querySelector('[data-center-tab="templates"]').click();
     $('btnLoadDemo').addEventListener('click', () => startJob({ action: 'demo' }));
     $('btnHeroDemo').addEventListener('click', () => startJob({ action: 'demo' }));
     $('btnHeroFullAuto').addEventListener('click', () =>
       startJob({
-        action: 'full-pipeline',
+        action: state.editorialMode ? 'editorial-pipeline' : 'full-pipeline',
         prompt: '올린 사진·영상과 배경음악을 바탕으로 기본 정보에 맞춰 자연스럽고 감성적인 회고 영상을 만들어줘.',
       })
     );
@@ -5305,6 +5584,9 @@
       });
     });
 
+    $('btnEditorialAuto').addEventListener('click', () => {
+      startJob({ action: 'editorial-pipeline' });
+    });
     $('btnRunAgent').addEventListener('click', () => {
       const prompt = $('agentPromptInput').value.trim();
       if (!prompt) {
@@ -5317,7 +5599,7 @@
     $('agentPromptInput').addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
-        $('btnRunAgent').click();
+        $(state.editorialMode ? 'btnEditorialAuto' : 'btnRunAgent').click();
       }
     });
 
@@ -5421,15 +5703,16 @@
     const swatchEl = $('briefTplSwatch');
     if (!nameEl || !metaEl || !swatchEl) return;
 
-    const isAuto = !state.templateId || state.templateId === 'auto';
+    const chosen = selectedTemplate();
+    const isAuto = !chosen || chosen === 'auto';
     const recId = state.templateAnalysis?.recommended_template_id;
-    const effectiveId = isAuto ? (recId || 'blue-postcard') : state.templateId;
+    const effectiveId = isAuto ? (recId || 'blue-postcard') : chosen;
     const spec = state.templatesCatalog.find((t) => t.id === effectiveId);
     const customKey = effectiveId.startsWith('custom:') ? effectiveId.slice('custom:'.length) : effectiveId;
     const customSpec = (state.customTemplates || []).find((ct) => ct.slug === customKey || ct.id === effectiveId);
 
     if (isAuto) {
-      nameEl.textContent = spec ? `자동 추천 · ${spec.name_ko}` : '자동 추천';
+      nameEl.textContent = state.editorialMode ? '참고 없음 · 원본에 맞춤' : spec ? `자동 추천 · ${spec.name_ko}` : '자동 추천';
       metaEl.textContent = `비율 ${state.aspectRatio}`;
     } else if (customSpec) {
       nameEl.textContent = customSpec.nameKo || customSpec.slug;
@@ -5438,7 +5721,7 @@
       nameEl.textContent = spec.name_ko;
       metaEl.textContent = `${spec.subtitle_ko} · 비율 ${state.aspectRatio}`;
     } else {
-      nameEl.textContent = state.templateId;
+      nameEl.textContent = chosen;
       metaEl.textContent = `비율 ${state.aspectRatio}`;
     }
 
@@ -5503,7 +5786,7 @@
     cGrid.innerHTML = customList
       .map((ct) => {
         const key = `custom:${ct.slug}`;
-        const isSelected = state.templateId === ct.slug || state.templateId === key || state.timeline?.customTemplateId === ct.slug;
+        const isSelected = selectedTemplate() === key || selectedTemplate() === ct.slug;
         const activeAspect = state.templateCardAspects[key] || state.aspectRatio || ct.recommendedAspect || ct.aspectRatio || '16:9';
         const previewSrc = ct.previewImage || `/api/custom-templates/${encodeURIComponent(ct.slug)}/preview.jpg?t=${encodeURIComponent(ct.createdAtMs || ct.updatedAtMs || '')}`;
         const ratioPillsHtml = ratios
@@ -5536,7 +5819,7 @@
               </div>
             </div>
             <div class="tpl-card-foot">
-              <button type="button" class="btn btn-secondary btn-xs flex-1 custom-tpl-apply" data-custom-slug="${escapeHtml(ct.slug)}">적용</button>
+              <button type="button" class="btn btn-secondary btn-xs flex-1 custom-tpl-apply" data-custom-slug="${escapeHtml(ct.slug)}">${state.editorialMode ? '연출 참고' : '고정 적용'}</button>
               <button type="button" class="btn btn-ghost btn-xs btn-danger-subtle custom-tpl-del" data-custom-slug="${escapeHtml(ct.slug)}">삭제</button>
             </div>
           </div>
@@ -5556,6 +5839,7 @@
         const slug = b.dataset.customSlug;
         const ratio = b.dataset.ratio;
         state.templateCardAspects[`custom:${slug}`] = ratio;
+        if (state.editorialMode) return selectReference('custom:' + slug, ratio);
         renderTemplatesTab();
       });
     });
@@ -5563,6 +5847,7 @@
       b.addEventListener('click', () => {
         const slug = b.dataset.customSlug;
         const ratio = state.templateCardAspects[`custom:${slug}`] || state.aspectRatio;
+        if (state.editorialMode) return selectReference('custom:' + slug, ratio);
         applyCustomTemplateBySlug(slug, ratio, true, true);
       });
     });
@@ -5589,10 +5874,13 @@
     const autoBtn = $('btnUseAutoTemplate');
 
     if (autoBtn) {
-      const isAuto = !state.templateId || state.templateId === 'auto';
+      const isAuto = selectedTemplate() === 'auto';
       autoBtn.classList.toggle('active-mode', isAuto);
       autoBtn.setAttribute('aria-checked', String(isAuto));
-      setBtnLabel(autoBtn, '자동 선택');
+      const modeLabel = state.editorialMode ? '참고 없음' : '자동 선택';
+      setBtnLabel(autoBtn, modeLabel);
+      autoBtn.title = modeLabel;
+      autoBtn.setAttribute('aria-label', modeLabel);
     }
 
     if (analysis && ctxEl && sigEl) {
@@ -5605,7 +5893,7 @@
       topEl.innerHTML = analysis.top_recommendations
         .map((rec, i) => {
           const reason = (rec.reasons && rec.reasons[0]) || '';
-          const isCurrent = state.templateId === rec.template_id;
+          const isCurrent = selectedTemplate() === rec.template_id;
           const spec = (state.templatesCatalog || []).find((x) => x.id === rec.template_id);
           const thumbUrl = spec?.preview_image || '';
           return `
@@ -5622,7 +5910,7 @@
               </div>
               <div class="tpl-rec-actions">
                 <button type="button" class="btn btn-secondary btn-xs tpl-quick-apply" data-tpl-id="${escapeHtml(rec.template_id)}">
-                  ${isCurrent ? '선택됨 · 재생성' : '이 템플릿 적용'}
+                  ${state.editorialMode ? isCurrent ? '참고 중' : '연출 참고' : isCurrent ? '선택됨 · 재생성' : '이 템플릿 적용'}
                 </button>
               </div>
             </div>
@@ -5634,6 +5922,7 @@
         btn.addEventListener('click', () => {
           const tplId = btn.dataset.tplId;
           const ratio = state.templateCardAspects[tplId] || state.aspectRatio;
+          if (state.editorialMode) return selectReference(tplId, ratio);
           applyTemplateOrAspect({ templateId: tplId, aspectRatio: ratio, regenerateTimeline: true, jumpToStoryboard: true });
         });
       });
@@ -5657,7 +5946,7 @@
     gridEl.innerHTML = items
       .map((t) => {
         const sc = scoresMap[t.id];
-        const isSelected = state.templateId === t.id || (state.templateId === 'auto' && t.id === recId);
+        const isSelected = selectedTemplate() === t.id || (!state.editorialMode && state.templateId === 'auto' && t.id === recId);
         const badgeText = t.id === recId ? `추천 · ${sc?.score ?? 90}점` : `${sc?.score ?? 65}점`;
         const tagsHtml = (t.reference_tags || []).map((tag) => `<span class="tpl-tag">${escapeHtml(tag)}</span>`).join('');
         const activeCardAspect = state.templateCardAspects[t.id] || state.aspectRatio || t.recommended_aspect || '16:9';
@@ -5686,10 +5975,10 @@
             </div>
             <div class="tpl-card-foot">
               <button type="button" class="btn btn-ghost btn-xs flex-1 tpl-pick-btn" data-tpl-id="${escapeHtml(t.id)}">
-                ${state.templateId === t.id ? '선택됨' : '선택'}
+                ${state.editorialMode ? isSelected ? '참고 중' : '연출 참고' : state.templateId === t.id ? '선택됨' : '선택'}
               </button>
-              <button type="button" class="btn btn-secondary btn-xs flex-1 tpl-apply-btn" data-tpl-id="${escapeHtml(t.id)}">
-                적용
+              <button type="button" class="btn btn-secondary btn-xs flex-1 tpl-apply-btn" data-tpl-id="${escapeHtml(t.id)}" ${state.editorialMode ? 'hidden' : ''}>
+                고정 적용
               </button>
             </div>
           </div>
@@ -5736,6 +6025,7 @@
       state.templateAnalysis = res.analysis || null;
       if (res.activeTemplateId) state.templateId = res.activeTemplateId;
       if (res.activeAspectRatio) syncAspectUi(res.activeAspectRatio);
+      syncEditorialReference();
       updateBriefTemplateCard();
       renderTemplatesTab();
       if (showToast) toast('추천 목록을 새로고침했어요');
@@ -5746,12 +6036,15 @@
 
   async function applyCustomTemplateBySlug(slug, aspectRatio, regenerateTimeline = true, jumpToStoryboard = false) {
     try {
+      if (state.editorialMode) return selectReference('custom:' + slug, aspectRatio);
+      if (!canApplyClassicTemplate()) return;
       const res = await apiJson('/api/custom-templates/apply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slug, aspectRatio, regenerateTimeline }),
       });
       state.templateId = `custom:${slug}`;
+      state.editorialReference = null;
       if (aspectRatio) syncAspectUi(aspectRatio);
       updateBriefTemplateCard();
       renderTemplatesTab();
@@ -5766,8 +6059,20 @@
     }
   }
 
+  function canApplyClassicTemplate() {
+    if (state.isJobRunning) throw Error('진행 중인 작업이 끝난 뒤 적용하세요.');
+    if (state.timeline?.scenes?.some(s => s.locked)) throw Error('잠긴 장면이 있어 고정 템플릿을 적용할 수 없어요. AI 자동 편집에서는 잠긴 장면을 유지합니다.');
+    return !state.timeline?.scenes?.some(s => s.editorial) ||
+      confirm('현재 AI 편집본에 고정 템플릿 설정을 적용할까요? 이전 편집본은 장면 편집의 복원 목록에서 열 수 있습니다.');
+  }
+
   async function applyTemplateOrAspect({ templateId, aspectRatio, regenerateTimeline = false, jumpToStoryboard = false, clearCardOverrides = false }) {
     try {
+      if (state.editorialMode) {
+        if (clearCardOverrides) state.templateCardAspects = {};
+        return selectReference(templateId ?? selectedTemplate(), aspectRatio);
+      }
+      if (!canApplyClassicTemplate()) return;
       const payload = { regenerateTimeline };
       if (templateId !== undefined) payload.templateId = templateId;
       if (aspectRatio !== undefined) payload.aspectRatio = aspectRatio;
@@ -5783,6 +6088,7 @@
         state.templateCardAspects = {};
       }
       if (res.templateId) state.templateId = res.templateId;
+      if (templateId) state.editorialReference = null;
       if (res.aspectRatio) syncAspectUi(res.aspectRatio);
       if (isPortrait(res.aspectRatio) && !isPortrait(prevAspect)) {
         state.portraitSuggestion = getConfiguredDurationSec() === null;
@@ -5834,6 +6140,7 @@
 
     if ($('btnUseAutoTemplate')) {
       $('btnUseAutoTemplate').addEventListener('click', () => {
+        if (state.editorialMode) return selectReference('auto');
         const isAuto = !state.templateId || state.templateId === 'auto';
         const fallbackId = state.templateAnalysis?.recommended_template_id || state.templatesCatalog?.[0]?.id || 'warm-retreat';
         applyTemplateOrAspect({ templateId: isAuto ? fallbackId : 'auto', regenerateTimeline: !isAuto });
@@ -5905,7 +6212,7 @@
     });
   }
 
-  async function refreshWorkspace(forceReloadOutputs = false) {
+  async function refreshWorkspace(forceReloadOutputs = false, completed = null) {
     await Promise.all([
       loadStatus(),
       loadPublicMedia(),
@@ -5916,10 +6223,8 @@
       loadSheets(),
       loadTemplates(),
     ]);
-    await Promise.all([
-      loadTimeline(),
-      loadOutputs(forceReloadOutputs),
-    ]);
+    await loadTimeline();
+    await loadOutputs(forceReloadOutputs, completed);
   }
 
   // ---------- Offline Help Drawer, Button Inspector Mode & Onboarding ----------
@@ -6523,7 +6828,7 @@
     wireDropzone($('mediaDropzone'), $('mediaFileInput'), $('btnPickMedia'), '/api/upload/media', loadMedia);
     wireDropzone($('bgmDropzone'), $('bgmFileInput'), $('btnPickBgm'), '/api/upload/bgm', loadBgm);
 
-    window.studioV3=window.createRecapStudio({state,apiJson,toast,goToScene,loadAgents,loadTimeline,startJob,renderAgents,escapeHtml});
+    window.studioV3=window.createRecapStudio({state,apiJson,toast,goToScene,loadAgents,loadTimeline,restorePreview,startJob,renderAgents,renderSceneNavigator,escapeHtml});
     await loadAgents();
     await loadSettings();
     await loadBrief();

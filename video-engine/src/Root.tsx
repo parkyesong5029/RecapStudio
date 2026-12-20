@@ -1,10 +1,23 @@
 import React from 'react';
-import { Composition } from 'remotion';
+import { Composition, getInputProps } from 'remotion';
 import { RecapComposition } from './RecapComposition';
-import timelineJson from './data/timeline.json';
 import { TimelineSchema, computeTotalFrames, type TimelineData } from './schema/timeline';
 
-const defaultProps: TimelineData = TimelineSchema.parse(timelineJson);
+// A freshly installed or switched project may not have an active timeline yet.
+const workspaceJson = (require as NodeRequire & {
+  context: (folder: string, deep: boolean, filter: RegExp) =>
+    { (id: string): unknown; keys(): string[] };
+}).context('./data', false, /^\.\/timeline\.json$/);
+const emptyTimeline = {
+  bgm: { src: 'bgm/placeholder-silence.wav', volume: 0 },
+  showProgressBar: false,
+  scenes: [{ id: 'inactive', type: 'single', durationSec: 1 }],
+};
+const raw = getInputProps() as { scenes?: unknown };
+const defaultProps: TimelineData = TimelineSchema.parse(
+  Array.isArray(raw.scenes) ? raw :
+  workspaceJson.keys().includes('./timeline.json') ? workspaceJson('./timeline.json') : emptyTimeline,
+);
 
 export const RemotionRoot: React.FC = () => {
   return (

@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Build Windows ICO, NSIS BMP bitmaps, and Studio GUI web assets from Nano Banana 3 images."""
 
+import os
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-ARTIFACT_DIR = Path(
-    "/home/antigravity/.gemini/jetski/brain/v1/default/"
-    "jetski_remote_agents_3p_devbox/c2cc4fb6-bb58-4108-97f8-3ace020a69c0"
-)
+ARTIFACT_DIR = Path(os.environ.get("RECAP_ARTIFACT_DIR", ROOT / "work" / "gui-artwork"))
 
 ASSETS_DIR = ROOT / "assets"
 GUI_ASSETS_DIR = ROOT / "gui" / "assets"

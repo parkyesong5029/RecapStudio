@@ -17,13 +17,14 @@ use walkdir::WalkDir;
 use crate::contact_sheet::{build_contact_sheets, SheetTile};
 
 const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "bmp", "tiff", "heic", "heif"];
-const VIDEO_EXTS: &[&str] = &["mp4", "mov", "mkv", "webm", "m4v"];
+const VIDEO_EXTS: &[&str] = &["mp4", "mov", "mkv", "webm", "m4v", "avi"];
 
 #[derive(Debug, Clone)]
 struct ScannedAsset {
     kind: &'static str, // "image" | "video"
     src_path: PathBuf,
     capture_dt: NaiveDateTime,
+    capture_verified: bool,
     width: u32,
     height: u32,
     duration_sec: Option<f64>,
@@ -48,6 +49,7 @@ struct ManifestItem {
     original_file: String,
     public_src: String,
     capture_time: String,
+    capture_verified: bool,
     date: String,
     day_index: usize,
     width: u32,
@@ -480,6 +482,7 @@ pub fn run_index_media(
     out_arg: Option<PathBuf>,
     sheets_arg: Option<PathBuf>,
     public_arg: Option<PathBuf>,
+    keyframes_arg: Option<PathBuf>,
     max_image_px: u32,
 ) -> Result<()> {
     let t0 = Instant::now();
@@ -492,9 +495,12 @@ pub fn run_index_media(
         bail!("Media directory does not exist: {}", input_dir.display());
     }
 
+    let isolated = keyframes_arg.is_some();
     let mut raw_files: Vec<PathBuf> = WalkDir::new(&input_dir)
+        .max_depth(if isolated { 1 } else { usize::MAX })
         .into_iter()
         .filter_map(|e| e.ok())
+        .filter(|e| !isolated || (e.file_type().is_file() && !e.file_name().to_string_lossy().starts_with('.')))
         .map(|e| e.into_path())
         .filter(|p| {
             p.is_file()
@@ -520,11 +526,11 @@ pub fn run_index_media(
         }
     }
 
-    let kf_dir = root.join("work/keyframes");
-    if kf_dir.exists() {
+    let kf_dir = keyframes_arg.unwrap_or_else(|| root.join("work/keyframes"));
+    if !isolated && kf_dir.exists() {
         let _ = fs::remove_dir_all(&kf_dir);
     }
-    fs::create_dir_all(&kf_dir)?;
+    if isolated { fs::create_dir(&kf_dir)?; } else { fs::create_dir_all(&kf_dir)?; }
 
     // Pass 1: Parallel scan of capture timestamps & dimensions
     let mut scanned: Vec<ScannedAsset> = raw_files
@@ -553,6 +559,7 @@ pub fn run_index_media(
                     kind: "image",
                     src_path: src.clone(),
                     capture_dt: exif_dt.unwrap_or(fallback_dt),
+                    capture_verified: exif_dt.is_some(),
                     width: w,
                     height: h,
                     duration_sec: None,
@@ -567,6 +574,7 @@ pub fn run_index_media(
                     kind: "video",
                     src_path: src.clone(),
                     capture_dt: cdt.unwrap_or(fallback_dt),
+                    capture_verified: cdt.is_some(),
                     width: w,
                     height: h,
                     duration_sec: Some(dur),
@@ -690,6 +698,7 @@ pub fn run_index_media(
                     kind: "image".to_string(),
                     original_file: orig_rel,
                     public_src: format!("media/{}", out_name),
+                    capture_verified: item.capture_verified,
                     capture_time: item.capture_dt.format("%Y-%m-%dT%H:%M:%S").to_string(),
                     date: date_str,
                     day_index: *day_index,
@@ -787,6 +796,7 @@ pub fn run_index_media(
                     kind: "video".to_string(),
                     original_file: orig_rel,
                     public_src: format!("media/{}", out_name),
+                    capture_verified: item.capture_verified,
                     capture_time: item.capture_dt.format("%Y-%m-%dT%H:%M:%S").to_string(),
                     date: date_str,
                     day_index: *day_index,

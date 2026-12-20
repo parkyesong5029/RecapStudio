@@ -89,6 +89,7 @@ export const MediaView: React.FC<MediaViewProps> = ({
         <OffthreadVideo
           src={mediaSrc}
           startFrom={startFromFrames}
+          muted={muteOverride || videoVol === 0}
           volume={muteOverride ? 0 : videoVol}
           style={commonStyle}
         />
@@ -214,10 +215,11 @@ export const MediaView: React.FC<MediaViewProps> = ({
         width: '100%',
         height: '100%',
         overflow: 'hidden',
+        backgroundColor: item.fit === 'contain' ? (item.matteColor ?? '#101317') : undefined,
         ...style,
       }}
     >
-      {renderRawElement('cover')}
+      {renderRawElement(item.fit ?? 'cover')}
     </div>
   );
 };

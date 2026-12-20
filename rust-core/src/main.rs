@@ -68,6 +68,8 @@ enum Commands {
         sheets_dir: Option<PathBuf>,
         #[arg(long)]
         public_dir: Option<PathBuf>,
+        #[arg(long)]
+        keyframes_dir: Option<PathBuf>,
         #[arg(long, default_value_t = 2400)]
         max_image_px: u32,
     },
@@ -213,9 +215,10 @@ fn main() -> Result<()> {
             out,
             sheets_dir,
             public_dir,
+            keyframes_dir,
             max_image_px,
         } => {
-            media::run_index_media(&root, input, out, sheets_dir, public_dir, max_image_px)?;
+            media::run_index_media(&root, input, out, sheets_dir, public_dir, keyframes_dir, max_image_px)?;
         }
         Commands::AutoTimeline {
             force,

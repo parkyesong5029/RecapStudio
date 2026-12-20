@@ -140,6 +140,8 @@ pub fn apply(tl: &mut Value, map: Option<&AudioMap>, target: Option<f64>, start:
 }
 
 pub fn apply_brief(root: &Path, tl: &mut Value) {
+    // Editorial timings and the saved mix are already resolved against the selected source trims.
+    if tl.pointer("/editorial/version").is_some() { return; }
     let brief = parse_brief(root);
     let map = load_map(root);
     apply(
@@ -158,7 +160,7 @@ pub fn sync_saved(root: &Path) {
     let Ok(mut tl) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
         return;
     };
-    if !tl["scenes"].is_array() || !tl["bgm"].is_object() {
+    if tl.pointer("/editorial/version").is_some() || !tl["scenes"].is_array() || !tl["bgm"].is_object() {
         return;
     }
     apply_brief(root, &mut tl);

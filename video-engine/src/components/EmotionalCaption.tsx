@@ -8,12 +8,14 @@ interface EmotionalCaptionProps {
   caption: CaptionConfig;
   sceneDurationFrames: number;
   palette: ThemePalette;
+  editorial?: boolean;
 }
 
 export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
   caption,
   sceneDurationFrames,
   palette,
+  editorial,
 }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
@@ -34,26 +36,30 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
       ? resolveFontStack(caption.fontFamily, fallback)
       : resolveCaptionFont(fallback);
 
-  const delayFrames = Math.round((caption.delaySec ?? 0.35) * fps);
+  const delayFrames = Math.round((caption.delaySec ?? (editorial ? 0 : 0.35)) * fps);
   const localFrame = frame - delayFrames;
-  if (localFrame < 0) {
+  const captionEndFrame = caption.endSec == null ? sceneDurationFrames :
+    Math.min(sceneDurationFrames, Math.max(delayFrames + 1, Math.round(caption.endSec * fps)));
+  if (localFrame < 0 || frame >= captionEndFrame) {
     return null;
   }
 
-  const enter = spring({
+  // Show verbatim dialogue from its first audible frame through the last.
+  const immediate = editorial && caption.style === 'clean';
+  const enter = immediate ? 1 : spring({
     frame: localFrame,
     fps,
     config: { damping: 18, stiffness: 110 },
   });
 
-  const fadeOutStart = Math.max(delayFrames + 10, sceneDurationFrames - Math.round(0.45 * fps));
+  const fadeOutStart = Math.min(captionEndFrame - 1, Math.max(delayFrames + 10, captionEndFrame - Math.round(0.45 * fps)));
   const exitOpacity = interpolate(
     frame,
-    [fadeOutStart, sceneDurationFrames],
+    [fadeOutStart, captionEndFrame],
     [1, 0],
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
-  const combinedOpacity = enter * exitOpacity;
+  const combinedOpacity = immediate ? 1 : enter * exitOpacity;
 
   // 타이핑 효과는 최대 0.6초 이내로 완료
   const chars = Array.from(caption.text);
@@ -149,7 +155,7 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
   return (
     <>
       {/* 손글씨체·clean 자막 가독성 확보용 하단 30% 그라데이션 스크림 */}
-      <div
+      {!immediate && <div
         style={{
           position: 'absolute',
           left: 0,
@@ -162,7 +168,7 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
           zIndex: 54,
           pointerEvents: 'none',
         }}
-      />
+      />}
       <div data-recap-anchor="caption"
         style={{
           position: 'absolute',
@@ -181,7 +187,8 @@ export const EmotionalCaption: React.FC<EmotionalCaptionProps> = ({
             fontWeight: isClean ? 700 : 600,
             lineHeight: 1.38,
             textWrap:'balance',wordBreak:'keep-all',overflowWrap:'anywhere',
-            padding:'6px 18px', borderRadius:10, background:'rgba(11,17,25,.54)',
+            padding:'6px 18px', borderRadius:10,
+            background: immediate ? 'rgba(9,14,22,.78)' : 'rgba(11,17,25,.54)',
             color: '#FFFFFF',
             letterSpacing: isClean ? 0 : 0.5,
             WebkitTextStroke: '1px rgba(0,0,0,0.35)',

@@ -57,6 +57,7 @@ pub fn snapshot(root: &Path, id: &str) -> Result<()> {
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| n.ends_with(".json") && n.starts_with("v3-"))
+        .filter(|n| !n.ends_with("-editorial.json") && !n.ends_with("-before.json"))
         .collect::<Vec<_>>();
     names.sort();
     if names.last().is_some_and(|n| n.contains(&tag)) {
