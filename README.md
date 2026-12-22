@@ -1,4 +1,18 @@
-# Recap Studio 3.0.0-rc.1 · Windows x64
+# Recap Studio
+
+## ⬇️ [Windows 설치 파일 다운로드 (.exe)](https://github.com/parkyesong5029/RecapStudio/releases/download/v3.0.0-rc.2-windows/RecapStudio-Setup-3.0.0-rc.2.exe)
+
+**3.0.0 RC2 · Windows 64비트 · 약 370 MB · 테스트용 사전 배포판**
+
+파일을 내려받아 실행한 뒤 시작 메뉴에서 **Recap Studio 3**을 여세요. 기존 프로젝트는 설치 전에 백업하세요.
+
+[릴리스 상세 및 SHA-256 확인](https://github.com/parkyesong5029/RecapStudio/releases/tag/v3.0.0-rc.2-windows)
+
+> 다운로드되는 EXE는 RC2입니다. 현재 저장소의 `3.0.0-ai.2` 소스와는 다른 빌드입니다.
+
+---
+
+## Recap Studio 3.0.0-rc.1 · Windows x64: 이전 설치판 안내
 
 v3에서는 설치된 앱과 사용자 작업 공간을 분리합니다. 시작 메뉴에서 Recap Studio 3을 실행하세요. 설치 프로그램은 앱 전용 Node.js와 FFmpeg, 오프라인 한글 글꼴, 브라우저를 제공합니다. 프로젝트는 %LOCALAPPDATA%\RecapStudioData\Studio 에 저장합니다. 이전 버전의 제거 프로그램은 기존 프로젝트를 삭제할 수 있으므로 먼저 제거하지 마세요.
 
