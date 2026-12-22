@@ -1,14 +1,8 @@
 # Recap Studio
 
-## ⬇️ [Windows 설치 파일 다운로드 (.exe)](https://github.com/parkyesong5029/RecapStudio/releases/download/v3.0.0-rc.2-windows/RecapStudio-Setup-3.0.0-rc.2.exe)
+## Windows RC2 다운로드 일시 중단
 
-**3.0.0 RC2 · Windows 64비트 · 약 370 MB · 테스트용 사전 배포판**
-
-파일을 내려받아 실행한 뒤 시작 메뉴에서 **Recap Studio 3**을 여세요. 기존 프로젝트는 설치 전에 백업하세요.
-
-[릴리스 상세 및 SHA-256 확인](https://github.com/parkyesong5029/RecapStudio/releases/tag/v3.0.0-rc.2-windows)
-
-> 다운로드되는 EXE는 RC2입니다. 현재 저장소의 `3.0.0-ai.2` 소스와는 다른 빌드입니다.
+설치 파일은 검토가 끝날 때까지 제공하지 않습니다. 이미 받은 RC2 설치 파일은 실행하거나 공유하지 마세요.
 
 ---
 
